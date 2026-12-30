@@ -394,7 +394,7 @@ pub fn parse_meta_cognition(task: str, history: Vec<ChatMsg>) -> MetaCognitiveAs
     }
     MetaCognitiveAssessment {
         core_intent: "direct_local_task",
-        underlying_goal: task,
+        underlying_goal: task.clone(),
         is_ambiguous: ambiguous,
         clarification_question: clar,
         can_solve_locally: true,
