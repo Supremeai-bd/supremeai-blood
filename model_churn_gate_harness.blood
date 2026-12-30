@@ -1,0 +1,187 @@
+/// Parity harness for `model_churn_gate.blood` against `apps/gateway/model_churn_gate.py`.
+///
+/// Reads TSV operations from stdin (compact JSON fields contain no literal tabs or newlines):
+/// - `validate_ledger\t<ledger_json>`
+/// - `eval\t<candidate_json>\t<ledger_json>`
+/// - `slot_diff\t<old_reg_json>\t<new_reg_json>`
+/// - `load_cands\t<rel_path>=<json>...`
+/// - `run_check\t<ledger_json>\t<rel_path>=<json>...`
+/// - `run_diff_check\t<old_reg_json>\t<new_reg_json>\t<ledger_json>\t<rel_path>=<json>...`
+namespace model_churn_gate_harness
+
+priv fn parse_json_or_null(s: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(s)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn fmt_f64_6(v: f64) -> str {
+    if v.is_nan() {
+        "nan"
+    } else if v.is_infinite() {
+        if v > 0.0 { "inf" } else { "-inf" }
+    } else {
+        let clean = if v == 0.0 { 0.0 } else { v }
+        std.text.fmt_f64_fixed_ties_even(clean, 6u64)
+    }
+}
+
+priv fn join_or_dash(xs: [str], sep: str) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(sep)
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+priv fn split_first_eq(s: str) -> (str, str) {
+    let sb: [u8] = s
+    let i: u64 = 0
+    while i < sb.len() && sb[i] != 61u8 {
+        i += 1
+    }
+    if i >= sb.len() {
+        return (s.clone(), "")
+    }
+    (std.text.from_utf8_lossy(sb[0..i]), std.text.from_utf8_lossy(sb[(i + 1)..sb.len()]))
+}
+
+priv fn parse_candidate_files(f: [str], start: u64) -> Vec<model_churn_gate.CandidateFile> {
+    let out: Vec<model_churn_gate.CandidateFile> = []
+    let i = start
+    while i < f.len() {
+        if !f[i].is_empty() && f[i] != "-" {
+            let (name, content) = split_first_eq(f[i])
+            out.push(model_churn_gate.CandidateFile {
+                rel_path: "${model_churn_gate.CANDIDATE_DIR}/${name}",
+                content,
+            })
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn op_validate_ledger(f: [str]) -> str {
+    match model_churn_gate.parse_ledger(f[1]) {
+        .Valid { .. } => "valid",
+        .Invalid { error } => "invalid\t${error}",
+    }
+}
+
+priv fn op_eval(f: [str]) -> str {
+    let cand = parse_json_or_null(f[1])
+    let ledger = parse_json_or_null(f[2])
+    let v = model_churn_gate.evaluate_bump(cand, ledger)
+    let allowed_s = if v.allowed { "1" } else { "0" }
+    let base_s = match v.baseline_id {
+        .Some(b) => b.clone(),
+        .None => "<NONE>",
+    }
+    let metrics_s = match v.metrics {
+        .Some(m) => "${fmt_f64_6(m.output_growth)},${fmt_f64_6(m.churn_ratio)}",
+        .None => "none",
+    }
+    let reasons_s = join_or_dash(v.reasons, " || ")
+    let line = model_churn_gate.verdict_line(v)
+    "allowed=${allowed_s}\tkind=${v.kind}\tmodel=${v.model_id}\tbase=${base_s}\tmetrics=${metrics_s}\treasons=${reasons_s}\tline=${line}"
+}
+
+priv fn op_slot_diff(f: [str]) -> str {
+    let old_reg = parse_json_or_null(f[1])
+    let new_reg = parse_json_or_null(f[2])
+    let diff = model_churn_gate.registry_slot_changes(old_reg, new_reg)
+    let ch_parts: Vec<str> = []
+    for ch in diff.changes {
+        ch_parts.push("${ch.provider}.${ch.slot}:${ch.old_model}->${ch.new_model}")
+    }
+    "changes=${join_or_dash(ch_parts, ";")}\tnotes=${join_or_dash(diff.notes, " || ")}"
+}
+
+priv fn op_load_cands(f: [str]) -> str {
+    let files = parse_candidate_files(f, 1)
+    let loaded = model_churn_gate.load_candidates_from_files(files)
+    let key_parts: Vec<str> = []
+    for e in loaded.entries {
+        key_parts.push("${e.model_id}|${e.baseline_id}")
+    }
+    "keys=${join_or_dash(key_parts, ";")}\terrors=${join_or_dash(loaded.errors, " || ")}"
+}
+
+priv fn op_run_check(f: [str]) -> str {
+    let files = parse_candidate_files(f, 2)
+    let failures = model_churn_gate.run_check_pure(f[1], files)
+    "failures=${join_or_dash(failures, " || ")}"
+}
+
+priv fn op_run_diff_check(f: [str]) -> str {
+    let old_reg = parse_json_or_null(f[1])
+    let new_reg = parse_json_or_null(f[2])
+    let files = parse_candidate_files(f, 4)
+    let res = model_churn_gate.run_diff_check_pure(old_reg, new_reg, f[3], files)
+    "failures=${join_or_dash(res.failures, " || ")}\tinfo=${join_or_dash(res.info, " || ")}"
+}
+
+pub fn run(input: str) -> str {
+    let out = ""
+    for line in input.split("\n") {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let f = line.split("\t")
+        let op = f[0]
+        if op == "validate_ledger" {
+            out.push(op_validate_ledger(f))
+            out.push("\n")
+        } else if op == "eval" {
+            out.push(op_eval(f))
+            out.push("\n")
+        } else if op == "slot_diff" {
+            out.push(op_slot_diff(f))
+            out.push("\n")
+        } else if op == "load_cands" {
+            out.push(op_load_cands(f))
+            out.push("\n")
+        } else if op == "run_check" {
+            out.push(op_run_check(f))
+            out.push("\n")
+        } else if op == "run_diff_check" {
+            out.push(op_run_diff_check(f))
+            out.push("\n")
+        } else {
+            out.push("unknown ${op}\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
