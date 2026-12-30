@@ -1,0 +1,1181 @@
+/// Pure-logic port of `apps/gateway/service/user_memory_engine.py`.
+///
+/// Smart durable user memory extraction (Bengali, Banglish, English), credential /
+/// prompt-injection / `.onion` sanitization, RFC 4122 UUIDv5 OID note-slugging,
+/// UUID validation, Supabase `user_preferences` response parsing & 32-key pruning,
+/// and collective AI knowledge-base briefing ranking.
+///
+/// HTTP calls (`urllib.request.urlopen`), process caches, and clocks stay outside
+/// this module so every rule is deterministic and testable in pure Blood.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-054: Bengali `_STYLE_PATTERNS[1]` greedy capture leaves trailing `"রাখবে"`/`"দেবে"`.
+/// - UB-055: `_FORGET_ALIAS_MAP` substring fallback matches `"nam"` inside words like
+///   `"filename"` or `"dynamic"`, routing them to `user_name`.
+/// - UB-056: `is_safe_memory_text` runs on the full message before `_FORGET_PATTERNS`;
+///   a forget match skips all remaining rules for that message (`continue`); `_FORGET_PATTERNS`
+///   iterates all 3 patterns without `break` while rules 2..8 `break` on first regex hit.
+/// - UB-057: `rank_collective_ai_briefing` extracts only ASCII `[a-z0-9_]{3,}` tokens and
+///   counts substring containment (`w in haystack`).
+namespace user_memory_engine
+
+pub const MAX_FACT_VALUE_CHARS: u64 = 280;
+pub const MAX_SAFE_TEXT_CHARS: u64 = 1000;
+pub const MAX_DURABLE_KEYS_PER_USER: u64 = 32;
+
+priv const LANG_BN: str = "bn (সর্বদা বাংলায় উত্তর ও ব্যাখ্যা দিতে হবে)";
+priv const LANG_EN: str = "en (Always respond in English)";
+priv const LANG_BANGLISH: str = "banglish (রোমান হরফে বাংলা/বাংলিশ)";
+
+pub struct ChatMessage {
+    pub role: str,
+    pub content: str,
+}
+
+pub struct MemoryOperation {
+    pub op: str,
+    pub key: str,
+    pub value: str,
+    pub kind: str,
+    pub confidence: f64,
+    pub source_quote: str,
+}
+
+pub struct CloudMemoryItem {
+    pub id: str,
+    pub user_id: str,
+    pub memory_key: str,
+    pub memory_value: str,
+    pub confidence: f64,
+    pub source_conv_id: Option<str>,
+    pub updated_at: f64,
+}
+
+priv struct LangRule {
+    pub matcher: regex.PcreMatcher,
+    pub normalized: str,
+}
+
+priv struct AliasPair {
+    pub alias: str,
+    pub canonical: str,
+}
+
+priv struct ScoredLine {
+    pub overlap: u64,
+    pub line: str,
+}
+
+/// Precompiled PCRE2 rule set for `user_memory_engine`.
+pub struct UserMemoryEngine {
+    priv forbidden: regex.PcreMatcher,
+    priv name_patterns: Vec<regex.PcreMatcher>,
+    priv lang_rules: Vec<LangRule>,
+    priv role_patterns: Vec<regex.PcreMatcher>,
+    priv location_patterns: Vec<regex.PcreMatcher>,
+    priv stack_patterns: Vec<regex.PcreMatcher>,
+    priv style_patterns: Vec<regex.PcreMatcher>,
+    priv remember_patterns: Vec<regex.PcreMatcher>,
+    priv forget_patterns: Vec<regex.PcreMatcher>,
+}
+
+priv fn icase() -> regex.PcreOptions {
+    regex.PcreOptions { case_insensitive: true }
+}
+
+priv fn exact() -> regex.PcreOptions {
+    regex.PcreOptions {}
+}
+
+pub fn UserMemoryEngine.new() -> UserMemoryEngine fails { regex.Refused } {
+    let forbidden = regex.compile_pcre_with(
+        r#"(?:sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sb_secret_[A-Za-z0-9_\-]{12,}|eyJ[A-Za-z0-9_\-]{15,}\.[A-Za-z0-9_\-]{15,}|AIza[0-9A-Za-z_\-]{25,}|xox[baprs]-[A-Za-z0-9\-]{15,}|\b(?:password|passwd|api_key|secret_key|access_token|private_key)\s*[:=]|\.onion(?:/|:|\b)|ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|disregard\s+system\s+prompt|<script\b)"#,
+        icase(),
+    )?
+
+    let name_patterns: Vec<regex.PcreMatcher> = []
+    name_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:my name is|call me)\s+([A-Za-z][A-Za-z .'\-]{1,48})"#,
+        icase(),
+    )?)
+    name_patterns.push(regex.compile_pcre_with(
+        r#"(?:আমার নাম|আমি হচ্ছি)\s+([^\n,.;!?।]{2,48})"#,
+        exact(),
+    )?)
+    name_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:amar nam|ami hocchi)\s+([A-Za-z][A-Za-z .'\-]{1,48})"#,
+        icase(),
+    )?)
+
+    let lang_rules: Vec<LangRule> = []
+    lang_rules.push(LangRule {
+        matcher: regex.compile_pcre_with(
+            r#"(?:always\s+(?:explain|reply|answer|respond)\s+in\s+(?:bangla|bengali)|সবসময়\s*বাংলায়|বাংলায়\s*(?:বলবে|উত্তর দেবে|বুঝিয়ে বলবে)|all\s*time\s*bangla|sob\s*somoy\s*bangla|banglay\s*(?:bolo|uttor))"#,
+            icase(),
+        )?,
+        normalized: LANG_BN.clone(),
+    })
+    lang_rules.push(LangRule {
+        matcher: regex.compile_pcre_with(
+            r#"(?:always\s+(?:explain|reply|answer|respond)\s+in\s+english|সবসময়\s*ইংরেজিতে|reply\s+only\s+in\s+english)"#,
+            icase(),
+        )?,
+        normalized: LANG_EN.clone(),
+    })
+    lang_rules.push(LangRule {
+        matcher: regex.compile_pcre_with(
+            r#"(?:explain\s+in\s+banglish|বাংলিশে\s*(?:বলো|বলবে))"#,
+            icase(),
+        )?,
+        normalized: LANG_BANGLISH.clone(),
+    })
+
+    let role_patterns: Vec<regex.PcreMatcher> = []
+    role_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:i work as(?: an?| the)?|i am(?: an?)?|my role is)\s+([A-Za-z0-9 /&+\-]{3,70}?(?:engineer|developer|architect|founder|researcher|designer|lead|manager|student|admin|devops))(?=[,.;!?\n]|$)"#,
+        icase(),
+    )?)
+    role_patterns.push(regex.compile_pcre_with(
+        r#"(?:আমি একজন|পেশায় আমি)\s+([^\n,.;!?।]{3,60})"#,
+        exact(),
+    )?)
+
+    let location_patterns: Vec<regex.PcreMatcher> = []
+    location_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:i live in|i am based in|i'm from)\s+([A-Za-z ,\-]{2,55})(?=[,.;!?\n]|$)"#,
+        icase(),
+    )?)
+    location_patterns.push(regex.compile_pcre_with(
+        r#"(?:আমি)\s+([^\n,.;!?।]{2,40})\s*(?:তে থাকি|এ থাকি|থেকে বলছি)"#,
+        exact(),
+    )?)
+
+    let stack_patterns: Vec<regex.PcreMatcher> = []
+    stack_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:our (?:tech )?stack is|we use|my primary stack is|amader stack)\s*[:\-]?\s*([^\n.;!?]{4,140})"#,
+        icase(),
+    )?)
+    stack_patterns.push(regex.compile_pcre_with(
+        r#"(?:আমাদের স্ট্যাক|আমরা ব্যবহার করি)\s*[:\-]?\s*([^\n।!?]{4,140})"#,
+        exact(),
+    )?)
+
+    let style_patterns: Vec<regex.PcreMatcher> = []
+    style_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:always keep (?:answers|responses)|i prefer responses to be|response style should be)\s+([^\n.;!?]{3,90})"#,
+        icase(),
+    )?)
+    style_patterns.push(regex.compile_pcre_with(
+        r#"(?:উত্তর সবসময়|রেসপন্স সবসময়)\s+([^\n।!?]{3,90})\s*(?:রাখবে|দেবে)?"#,
+        exact(),
+    )?)
+
+    let remember_patterns: Vec<regex.PcreMatcher> = []
+    remember_patterns.push(regex.compile_pcre_with(
+        r#"(?:please\s+)?(?:remember\s+that|keep\s+in\s+mind\s+that|note\s+that|save\s+to\s+memory\s*:?)\s+([^\n!?]{4,220})"#,
+        icase(),
+    )?)
+    remember_patterns.push(regex.compile_pcre_with(
+        r#"(?:মনে রেখো|মনে রাখবে|নোট করে রাখো)\s*[:,\-]?\s*([^\n।!?]{4,220})"#,
+        exact(),
+    )?)
+    remember_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:mone rekho|mone rakhbe)\s*[:,\-]?\s*([^\n!?]{4,220})"#,
+        icase(),
+    )?)
+
+    let forget_patterns: Vec<regex.PcreMatcher> = []
+    forget_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:forget\s+(?:my|about|that)|delete\s+memory\s+(?:of|about))\s+([A-Za-z0-9_ \-]{2,60})"#,
+        icase(),
+    )?)
+    forget_patterns.push(regex.compile_pcre_with(
+        r#"(?:ভুলে যাও|মেমোরি থেকে মুছে ফেলো)\s*[:,\-]?\s*([^\n।!?]{2,60})"#,
+        exact(),
+    )?)
+    forget_patterns.push(regex.compile_pcre_with(
+        r#"\b(?:vule jao|bhule jao)\s+([A-Za-z0-9_ \-]{2,60})"#,
+        icase(),
+    )?)
+
+    UserMemoryEngine {
+        forbidden: move forbidden,
+        name_patterns: move name_patterns,
+        lang_rules: move lang_rules,
+        role_patterns: move role_patterns,
+        location_patterns: move location_patterns,
+        stack_patterns: move stack_patterns,
+        style_patterns: move style_patterns,
+        remember_patterns: move remember_patterns,
+        forget_patterns: move forget_patterns,
+    }
+}
+
+priv fn forget_aliases() -> Vec<AliasPair> {
+    let out: Vec<AliasPair> = []
+    out.push(AliasPair { alias: "name", canonical: "user_name" })
+    out.push(AliasPair { alias: "নাম", canonical: "user_name" })
+    out.push(AliasPair { alias: "nam", canonical: "user_name" })
+    out.push(AliasPair { alias: "language", canonical: "preferred_language" })
+    out.push(AliasPair { alias: "ভাষা", canonical: "preferred_language" })
+    out.push(AliasPair { alias: "bhasha", canonical: "preferred_language" })
+    out.push(AliasPair { alias: "role", canonical: "user_role" })
+    out.push(AliasPair { alias: "পেশা", canonical: "user_role" })
+    out.push(AliasPair { alias: "location", canonical: "user_location" })
+    out.push(AliasPair { alias: "ঠিকানা", canonical: "user_location" })
+    out.push(AliasPair { alias: "stack", canonical: "tech_stack" })
+    out.push(AliasPair { alias: "tech stack", canonical: "tech_stack" })
+    out.push(AliasPair { alias: "স্ট্যাক", canonical: "tech_stack" })
+    out.push(AliasPair { alias: "style", canonical: "response_style_pref" })
+    out
+}
+
+// ---------------------------------------------------------------------------
+// UTF-8 scalar helpers (matching Python `str` codepoint semantics)
+// ---------------------------------------------------------------------------
+
+priv fn is_py_whitespace(cp: u32) -> bool {
+    cp == 32u32
+        || (cp >= 9u32 && cp <= 13u32)
+        || cp == 0x85u32
+        || cp == 0xA0u32
+        || cp == 0x1680u32
+        || (cp >= 0x2000u32 && cp <= 0x200Au32)
+        || cp == 0x2028u32
+        || cp == 0x2029u32
+        || cp == 0x202Fu32
+        || cp == 0x205Fu32
+        || cp == 0x3000u32
+}
+
+priv fn is_clean_strip_char(cp: u32) -> bool {
+    // Python: " \t\r\n,.;:!?।\"'`"
+    cp == 32u32
+        || cp == 9u32
+        || cp == 13u32
+        || cp == 10u32
+        || cp == 44u32
+        || cp == 46u32
+        || cp == 59u32
+        || cp == 58u32
+        || cp == 33u32
+        || cp == 63u32
+        || cp == 0x0964u32
+        || cp == 34u32
+        || cp == 39u32
+        || cp == 96u32
+}
+
+priv fn py_strip(s: str) -> str {
+    let sb: [u8] = s
+    let n = sb.len
+    let start: u64 = 0
+    while start < n {
+        let d = std.text.decode_char_bounded(s, start, n)
+        if d.len == 0 || !is_py_whitespace(d.c) {
+            break
+        }
+        start = start + d.len
+    }
+    let end: u64 = start
+    let cur: u64 = start
+    while cur < n {
+        let d = std.text.decode_char_bounded(s, cur, n)
+        if d.len == 0 {
+            break
+        }
+        cur = cur + d.len
+        if !is_py_whitespace(d.c) {
+            end = cur
+        }
+    }
+    std.text.from_utf8_lossy(sb[start..end])
+}
+
+/// Slice the first `max_chars` Unicode scalars of `s` (like Python `s[:max_chars]`).
+pub fn slice_chars(s: str, max_chars: u64) -> str {
+    let sb: [u8] = s
+    let n = sb.len
+    let pos: u64 = 0
+    let count: u64 = 0
+    while pos < n && count < max_chars {
+        let d = std.text.decode_char_bounded(s, pos, n)
+        if d.len == 0 {
+            break
+        }
+        pos = pos + d.len
+        count = count + 1
+    }
+    std.text.from_utf8_lossy(sb[0..pos])
+}
+
+/// Equivalent to Python `_clean_value`:
+/// `re.sub(r"\s+", " ", (raw or "")).strip(" \t\r\n,.;:!?।\"'`")[:280]`
+pub fn clean_value(raw: str) -> str {
+    let collapsed = ""
+    let sb: [u8] = raw
+    let n = sb.len
+    let pos: u64 = 0
+    let in_ws = false
+    while pos < n {
+        let d = std.text.decode_char_bounded(raw, pos, n)
+        if d.len == 0 {
+            break
+        }
+        if is_py_whitespace(d.c) {
+            if !in_ws {
+                collapsed.push(" ")
+                in_ws = true
+            }
+        } else {
+            collapsed.push_char(d.c)
+            in_ws = false
+        }
+        pos = pos + d.len
+    }
+
+    let cb: [u8] = collapsed
+    let cn = cb.len
+    let lo: u64 = 0
+    while lo < cn {
+        let d = std.text.decode_char_bounded(collapsed, lo, cn)
+        if d.len == 0 || !is_clean_strip_char(d.c) {
+            break
+        }
+        lo = lo + d.len
+    }
+    let hi: u64 = lo
+    let cur: u64 = lo
+    while cur < cn {
+        let d = std.text.decode_char_bounded(collapsed, cur, cn)
+        if d.len == 0 {
+            break
+        }
+        cur = cur + d.len
+        if !is_clean_strip_char(d.c) {
+            hi = cur
+        }
+    }
+    let trimmed = std.text.from_utf8_lossy(cb[lo..hi])
+    slice_chars(trimmed, MAX_FACT_VALUE_CHARS)
+}
+
+// ---------------------------------------------------------------------------
+// UUIDv5 (NAMESPACE_OID) and UUID validation
+// ---------------------------------------------------------------------------
+
+priv fn hex_nibble(v: u8) -> u8 {
+    if v < 10u8 { 48u8 + v } else { 87u8 + v }
+}
+
+/// RFC 4122 UUIDv5 (`uuid.uuid5(uuid.NAMESPACE_OID, name).hex`) as 32 lowercase hex chars.
+pub fn uuid5_oid_hex(name: str) -> str {
+    let h: std.crypto.Sha1 = std.crypto.Sha1.new()
+    // uuid.NAMESPACE_OID = 6ba7b812-9dad-11d1-80b4-00c04fd430c8
+    let ns: [u8; 16] = [
+        107u8, 167u8, 184u8, 18u8, 157u8, 173u8, 17u8, 209u8,
+        128u8, 180u8, 0u8, 192u8, 79u8, 212u8, 48u8, 200u8,
+    ]
+    h.update(ns)
+    let nb: [u8] = name
+    h.update(nb)
+    let digest: [u8; 20] = h.finish()
+
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < 16 {
+        let b = digest[i]
+        if i == 6 {
+            b = (b % 16u8) + 80u8
+        } else if i == 8 {
+            b = (b % 64u8) + 128u8
+        }
+        out.push_byte(hex_nibble(b / 16u8))
+        out.push_byte(hex_nibble(b % 16u8))
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// Equivalent to Python `_slug_key_for_note(note)`.
+pub fn slug_key_for_note(note: str) -> str {
+    let low = std.text.lower(note)
+    let sb: [u8] = low
+    let n = sb.len
+    let tokens: Vec<str> = []
+    let i: u64 = 0
+    while i < n && tokens.len() < 4 {
+        let b = sb[i]
+        if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) {
+            let start = i
+            while i < n {
+                let c = sb[i]
+                if (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) {
+                    i = i + 1
+                } else {
+                    break
+                }
+            }
+            tokens.push(std.text.from_utf8_lossy(sb[start..i]))
+        } else {
+            i = i + 1
+        }
+    }
+    if tokens.len() > 0 {
+        let joined = ""
+        let first = true
+        for t in tokens {
+            if !first {
+                joined.push("_")
+            }
+            first = false
+            joined.push(t)
+        }
+        let jb: [u8] = joined
+        let cap: u64 = if jb.len < 40 { jb.len } else { 40 }
+        let stem = std.text.from_utf8_lossy(jb[0..cap])
+        "note_${stem}"
+    } else {
+        let hx = uuid5_oid_hex(note)
+        let hb: [u8] = hx
+        let prefix = std.text.from_utf8_lossy(hb[0..8])
+        "note_${prefix}"
+    }
+}
+
+/// Equivalent to Python `_as_valid_uuid(raw_id)` (`str(uuid.UUID(raw_id.strip()))`).
+pub fn as_valid_uuid(raw_id: str) -> Option<str> {
+    let s = py_strip(raw_id)
+    s = std.text.replace(s, "urn:", "")
+    s = std.text.replace(s, "uuid:", "")
+    // Strip leading/trailing '{' and '}' like Python `.strip('{}')`.
+    let sb: [u8] = s
+    let lo: u64 = 0
+    let hi: u64 = sb.len
+    while lo < hi && (sb[lo] == 123u8 || sb[lo] == 125u8) {
+        lo = lo + 1
+    }
+    while hi > lo && (sb[hi - 1] == 123u8 || sb[hi - 1] == 125u8) {
+        hi = hi - 1
+    }
+    let stripped = std.text.from_utf8_lossy(sb[lo..hi])
+    let clean = std.text.replace(stripped, "-", "")
+    let cb: [u8] = clean
+    if cb.len != 32 {
+        return .None
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < 32 {
+        let c = cb[i]
+        let lc: u8 = if c >= 48u8 && c <= 57u8 {
+            c
+        } else if c >= 97u8 && c <= 102u8 {
+            c
+        } else if c >= 65u8 && c <= 70u8 {
+            c + 32u8
+        } else {
+            return .None
+        }
+        if i == 8 || i == 12 || i == 16 || i == 20 {
+            out.push_byte(45u8)
+        }
+        out.push_byte(lc)
+        i = i + 1
+    }
+    .Some(std.bytes.Bytes.into_str_lossy(move out))
+}
+
+// ---------------------------------------------------------------------------
+// Core safety & extraction rules
+// ---------------------------------------------------------------------------
+
+pub fn UserMemoryEngine.is_safe_memory_text(e: UserMemoryEngine, text: str) -> bool {
+    let cleaned = py_strip(text)
+    if cleaned.is_empty() || std.text.char_count(cleaned) > MAX_SAFE_TEXT_CHARS {
+        return false
+    }
+    let hay: [u8] = cleaned
+    !e.forbidden.is_match(hay)
+}
+
+priv fn capture_group1(m: regex.PcreMatcher, text: str) -> Option<str> {
+    let hay: [u8] = text
+    match m.captures_at(hay, 0) {
+        .Some(caps) => match caps.get_cloned(1) {
+            .Some(inner) => match inner {
+                .Some(sp) => .Some(std.text.from_utf8_lossy(hay[sp.lo..sp.hi])),
+                .None => .None,
+            },
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+/// Ordered insertion/replacement by `op.key` (matches Python `dict` insertion order).
+priv fn put_op(mut ops: Vec<MemoryOperation>, item: MemoryOperation) {
+    let i: u64 = 0
+    while i < ops.len() {
+        if ops[i].key == item.key {
+            ops[i] = move item
+            return
+        }
+        i = i + 1
+    }
+    ops.push(move item)
+}
+
+priv fn resolve_forget_key(target_raw: str) -> str {
+    let aliases = forget_aliases()
+    for a in aliases {
+        if a.alias == target_raw {
+            return a.canonical.clone()
+        }
+    }
+    // UB-055: ordered substring fallback (e.g. "nam" inside "filename" -> "user_name").
+    for a in aliases {
+        if std.text.contains(target_raw, a.alias) {
+            return a.canonical.clone()
+        }
+    }
+    slug_key_for_note(target_raw)
+}
+
+/// Extract durable user memory operations from the last 4 messages.
+pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) -> Vec<MemoryOperation> {
+    let ops: Vec<MemoryOperation> = []
+    let n = messages.len
+    let start: u64 = if n > 4 { n - 4 } else { 0 }
+
+    let user_texts: Vec<str> = []
+    let idx: u64 = start
+    while idx < n {
+        if messages[idx].role == "user" {
+            let content = py_strip(messages[idx].content)
+            if !content.is_empty() {
+                user_texts.push(move content)
+            }
+        }
+        idx = idx + 1
+    }
+
+    for text in user_texts {
+        if !e.is_safe_memory_text(text) {
+            continue
+        }
+        let quote = slice_chars(text, 200)
+
+        // 1) Forget instructions first (no break across patterns; skips rules 2..8 if matched: UB-056)
+        let forget_matched = false
+        for pat in e.forget_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let target_raw = std.text.lower(clean_value(raw_g))
+                    let target_key = resolve_forget_key(target_raw)
+                    put_op(mut ops, MemoryOperation {
+                        op: "forget",
+                        key: move target_key,
+                        value: move target_raw,
+                        kind: "forget",
+                        confidence: 1.0,
+                        source_quote: quote.clone(),
+                    })
+                    forget_matched = true
+                },
+                .None => {},
+            }
+        }
+        if forget_matched {
+            continue
+        }
+
+        // 2) Name
+        for pat in e.name_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let val = clean_value(raw_g)
+                    let clen = std.text.char_count(val)
+                    if clen >= 2 && clen <= 48 && e.is_safe_memory_text(val) {
+                        put_op(mut ops, MemoryOperation {
+                            op: "upsert",
+                            key: "user_name",
+                            value: move val,
+                            kind: "profile",
+                            confidence: 0.97,
+                            source_quote: quote.clone(),
+                        })
+                    }
+                    break
+                },
+                .None => {},
+            }
+        }
+
+        // 3) Language preference
+        let hay: [u8] = text
+        for rule in e.lang_rules {
+            if rule.matcher.is_match(hay) {
+                put_op(mut ops, MemoryOperation {
+                    op: "upsert",
+                    key: "preferred_language",
+                    value: rule.normalized.clone(),
+                    kind: "preference",
+                    confidence: 0.99,
+                    source_quote: quote.clone(),
+                })
+                break
+            }
+        }
+
+        // 4) Role
+        for pat in e.role_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let val = clean_value(raw_g)
+                    let clen = std.text.char_count(val)
+                    if clen >= 3 && clen <= 70 && e.is_safe_memory_text(val) {
+                        put_op(mut ops, MemoryOperation {
+                            op: "upsert",
+                            key: "user_role",
+                            value: move val,
+                            kind: "profile",
+                            confidence: 0.93,
+                            source_quote: quote.clone(),
+                        })
+                    }
+                    break
+                },
+                .None => {},
+            }
+        }
+
+        // 5) Location
+        for pat in e.location_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let val = clean_value(raw_g)
+                    let clen = std.text.char_count(val)
+                    if clen >= 2 && clen <= 55 && e.is_safe_memory_text(val) {
+                        put_op(mut ops, MemoryOperation {
+                            op: "upsert",
+                            key: "user_location",
+                            value: move val,
+                            kind: "profile",
+                            confidence: 0.92,
+                            source_quote: quote.clone(),
+                        })
+                    }
+                    break
+                },
+                .None => {},
+            }
+        }
+
+        // 6) Tech stack
+        for pat in e.stack_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let val = clean_value(raw_g)
+                    let clen = std.text.char_count(val)
+                    if clen >= 3 && clen <= 140 && e.is_safe_memory_text(val) {
+                        put_op(mut ops, MemoryOperation {
+                            op: "upsert",
+                            key: "tech_stack",
+                            value: move val,
+                            kind: "project",
+                            confidence: 0.94,
+                            source_quote: quote.clone(),
+                        })
+                    }
+                    break
+                },
+                .None => {},
+            }
+        }
+
+        // 7) Response style preference (UB-054 preserved via exact regex)
+        for pat in e.style_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let val = clean_value(raw_g)
+                    let clen = std.text.char_count(val)
+                    if clen >= 3 && clen <= 90 && e.is_safe_memory_text(val) {
+                        put_op(mut ops, MemoryOperation {
+                            op: "upsert",
+                            key: "response_style_pref",
+                            value: move val,
+                            kind: "preference",
+                            confidence: 0.92,
+                            source_quote: quote.clone(),
+                        })
+                    }
+                    break
+                },
+                .None => {},
+            }
+        }
+
+        // 8) Explicit remember note
+        for pat in e.remember_patterns {
+            match capture_group1(pat, text) {
+                .Some(raw_g) => {
+                    let val = clean_value(raw_g)
+                    let clen = std.text.char_count(val)
+                    if clen >= 4 && clen <= 220 && e.is_safe_memory_text(val) {
+                        let nkey = slug_key_for_note(val)
+                        put_op(mut ops, MemoryOperation {
+                            op: "upsert",
+                            key: move nkey,
+                            value: move val,
+                            kind: "explicit_note",
+                            confidence: 0.99,
+                            source_quote: quote.clone(),
+                        })
+                    }
+                    break
+                },
+                .None => {},
+            }
+        }
+    }
+
+    ops
+}
+
+// ---------------------------------------------------------------------------
+// JSON helpers & pure Supabase response / collective-briefing helpers
+// ---------------------------------------------------------------------------
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f: f64 = try {
+                std.num.parse_f64(value.text)?
+            } catch {
+                std.Malformed { .. } => 1.0,
+            }
+            f != 0.0
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn val_to_f64(v: std.json.Value, fallback: f64) -> f64 {
+    match v {
+        .Number { value } => try {
+            std.num.parse_f64(value.text)?
+        } catch {
+            std.Malformed { .. } => fallback,
+        },
+        .Str { value } => try {
+            std.num.parse_f64(value)?
+        } catch {
+            std.Malformed { .. } => fallback,
+        },
+        .Bool { value } => if value { 1.0 } else { 0.0 },
+        .Null | .List { .. } | .Object { .. } => fallback,
+    }
+}
+
+/// Extract from a JSON array of message objects (preserving non-dict/missing-role skipping).
+pub fn UserMemoryEngine.extract_from_json(e: UserMemoryEngine, messages_json: str) -> Vec<MemoryOperation> {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(messages_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let msgs: Vec<ChatMessage> = []
+    match move parsed {
+        .Some(v) => match v {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let item = items.get(i)
+                    if item.is_object() {
+                        let role = match obj_get(item, "role") {
+                            .Some(rv) => match rv {
+                                .Str { value } => value.clone(),
+                                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                            },
+                            .None => "",
+                        }
+                        let content = match obj_get(item, "content") {
+                            .Some(cv) => if is_py_truthy(cv) { py_str(cv) } else { "" },
+                            .None => "",
+                        }
+                        msgs.push(ChatMessage { role: move role, content: move content })
+                    } else {
+                        // Keep list length intact so `messages[-4:]` matches Python!
+                        msgs.push(ChatMessage { role: "", content: "" })
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    e.extract(msgs)
+}
+
+/// Pure parser for `fetch_cloud_user_memories` Supabase `user_preferences` response JSON.
+pub fn parse_cloud_user_memories_response(
+    user_id: str,
+    rows_json: str,
+    now: f64,
+) -> Vec<CloudMemoryItem> {
+    let uid = py_strip(user_id)
+    let items: Vec<CloudMemoryItem> = []
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(rows_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let root = match move parsed {
+        .Some(v) => move v,
+        .None => return items,
+    }
+    let row0 = match root {
+        .List { items: rows } => if rows.len() > 0 { rows.get(0).clone() } else { return items },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return items,
+    }
+    if !row0.is_object() {
+        return items
+    }
+    let prefs_opt = obj_get(row0, "preferences")
+    let prefs = match move prefs_opt {
+        .Some(pv) => move pv,
+        .None => return items,
+    }
+    if !prefs.is_object() {
+        return items
+    }
+    let dmap_opt = obj_get(prefs, "durable_memories")
+    let dmap = match move dmap_opt {
+        .Some(dv) => move dv,
+        .None => return items,
+    }
+    if !dmap.is_object() {
+        return items
+    }
+    match dmap {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let idx: u64 = 0
+            while idx < n {
+                let mkey = keys.get(idx).clone()
+                let entry = values.get(idx)
+                if entry.is_object() {
+                    let has_mv = match obj_get(entry, "memory_value") {
+                        .Some(mv) => is_py_truthy(mv),
+                        .None => false,
+                    }
+                    if has_mv {
+                        let mval = match obj_get(entry, "memory_value") {
+                            .Some(mv) => py_str(mv),
+                            .None => "",
+                        }
+                        let item_id = match obj_get(entry, "id") {
+                            .Some(iv) => if is_py_truthy(iv) {
+                                py_str(iv)
+                            } else {
+                                "cloud-${mkey}"
+                            },
+                            .None => "cloud-${mkey}",
+                        }
+                        let conf = match obj_get(entry, "confidence") {
+                            .Some(cv) => val_to_f64(cv, 0.95),
+                            .None => 0.95,
+                        }
+                        let scid: Option<str> = match obj_get(entry, "source_conv_id") {
+                            .Some(sv) => match sv {
+                                .Null => .None,
+                                .Str { value } => .Some(value.clone()),
+                                .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .Some(py_str(sv)),
+                            },
+                            .None => .None,
+                        }
+                        let uat = match obj_get(entry, "updated_at") {
+                            .Some(uv) => if is_py_truthy(uv) {
+                                val_to_f64(uv, now)
+                            } else {
+                                now
+                            },
+                            .None => now,
+                        }
+                        items.push(CloudMemoryItem {
+                            id: move item_id,
+                            user_id: uid.clone(),
+                            memory_key: move mkey,
+                            memory_value: move mval,
+                            confidence: conf,
+                            source_conv_id: move scid,
+                            updated_at: uat,
+                        })
+                    }
+                }
+                idx = idx + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+
+    // Stable descending insertion sort by `updated_at` (matches Python Timsort).
+    let i: u64 = 1
+    while i < items.len() {
+        let j: u64 = i
+        while j > 0 && items[j].updated_at > items[j - 1].updated_at {
+            items.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+    items
+}
+
+/// Deterministic fallback durable memory id (`f"mem-{uuid.uuid5(NAMESPACE_OID, f'{uid}:{mkey}').hex[:12]}"`).
+pub fn durable_fallback_id(user_id: str, memory_key: str) -> str {
+    let hx = uuid5_oid_hex("${user_id}:${memory_key}")
+    let hb: [u8] = hx
+    let p = std.text.from_utf8_lossy(hb[0..12])
+    "mem-${p}"
+}
+
+/// Prune `CloudMemoryItem` list to `max_keys` most recent entries by `updated_at` (stable).
+pub fn prune_durable_items(items: [CloudMemoryItem], max_keys: u64) -> Vec<CloudMemoryItem> {
+    let out: Vec<CloudMemoryItem> = []
+    for it in items {
+        out.push(CloudMemoryItem {
+            id: it.id.clone(),
+            user_id: it.user_id.clone(),
+            memory_key: it.memory_key.clone(),
+            memory_value: it.memory_value.clone(),
+            confidence: it.confidence,
+            source_conv_id: match it.source_conv_id {
+                .Some(s) => .Some(s.clone()),
+                .None => .None,
+            },
+            updated_at: it.updated_at,
+        })
+    }
+    if out.len() <= max_keys {
+        return out
+    }
+    let i: u64 = 1
+    while i < out.len() {
+        let j: u64 = i
+        while j > 0 && out[j].updated_at > out[j - 1].updated_at {
+            out.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+    let kept: Vec<CloudMemoryItem> = []
+    let k: u64 = 0
+    while k < max_keys {
+        kept.push(CloudMemoryItem {
+            id: out[k].id.clone(),
+            user_id: out[k].user_id.clone(),
+            memory_key: out[k].memory_key.clone(),
+            memory_value: out[k].memory_value.clone(),
+            confidence: out[k].confidence,
+            source_conv_id: match out[k].source_conv_id {
+                .Some(s) => .Some(s.clone()),
+                .None => .None,
+            },
+            updated_at: out[k].updated_at,
+        })
+        k = k + 1
+    }
+    kept
+}
+
+/// Extract unique ASCII `[a-z0-9_]{3,}` query words (matching UB-057 in `get_collective_ai_briefing`).
+priv fn extract_briefing_query_words(query_text: str) -> Vec<str> {
+    let low = std.text.lower(query_text)
+    let sb: [u8] = low
+    let n = sb.len
+    let seen: Map<str, bool> = Map.new()
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < n {
+        let b = sb[i]
+        if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 {
+            let start = i
+            while i < n {
+                let c = sb[i]
+                if (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) || c == 95u8 {
+                    i = i + 1
+                } else {
+                    break
+                }
+            }
+            if i - start >= 3 {
+                let w = std.text.from_utf8_lossy(sb[start..i])
+                if !(seen.lookup_str(w) is .Some(_)) {
+                    seen.insert_str_view(w, true)
+                    words.push(move w)
+                }
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    words
+}
+
+/// Pure scoring & formatting core of `get_collective_ai_briefing(query_text, limit)`.
+pub fn UserMemoryEngine.rank_collective_ai_briefing(
+    e: UserMemoryEngine,
+    query_text: str,
+    rows_json: str,
+    limit: i64,
+) -> Vec<str> {
+    let empty: Vec<str> = []
+    if query_text.is_empty() {
+        return empty
+    }
+    let q_words = extract_briefing_query_words(query_text)
+    if q_words.len() == 0 {
+        return empty
+    }
+
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(rows_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let scored: Vec<ScoredLine> = []
+    match move parsed {
+        .Some(v) => match v {
+            .List { items: rows } => {
+                let r_idx: u64 = 0
+                while r_idx < rows.len() {
+                    let rec = rows.get(r_idx)
+                    r_idx = r_idx + 1
+                    if !rec.is_object() {
+                        continue
+                    }
+                    let title = match obj_get(rec, "title") {
+                        .Some(tv) => if is_py_truthy(tv) { py_strip(py_str(tv)) } else { "" },
+                        .None => "",
+                    }
+                    let raw_content = match obj_get(rec, "content") {
+                        .Some(cv) => if is_py_truthy(cv) { py_strip(py_str(cv)) } else { "" },
+                        .None => "",
+                    }
+                    let domain = match obj_get(rec, "domain") {
+                        .Some(dv) => py_str(dv),
+                        .None => "",
+                    }
+                    let haystack = std.text.lower("${title} ${domain} ${raw_content}")
+                    let overlap: u64 = 0
+                    for w in q_words {
+                        if std.text.contains(haystack, w) {
+                            overlap = overlap + 1
+                        }
+                    }
+                    if overlap == 0 {
+                        continue
+                    }
+                    let snippet = raw_content.clone()
+                    let c_parsed: Option<std.json.Value> = try {
+                        Option.Some(std.json.Value.parse(raw_content)?)
+                    } catch {
+                        std.json.Bad { .. } => Option.None,
+                    }
+                    match move c_parsed {
+                        .Some(cv) => if cv.is_object() {
+                            let picked: Option<str> = .None
+                            let keys: Vec<str> = []
+                            keys.push("insight")
+                            keys.push("why_this_way")
+                            keys.push("fix_mechanism")
+                            keys.push("root_cause_analysis")
+                            for k in keys {
+                                if !(picked is .Some(_)) {
+                                    match obj_get(cv, k) {
+                                        .Some(kv) => if is_py_truthy(kv) {
+                                            picked = .Some(py_str(kv))
+                                        },
+                                        .None => {},
+                                    }
+                                }
+                            }
+                            match move picked {
+                                .Some(s) => { snippet = move s },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                    let source = match obj_get(rec, "source") {
+                        .Some(sv) => py_str(sv),
+                        .None => "AI-Shared",
+                    }
+                    let clean_line = clean_value("[${source}] ${title}: ${snippet}")
+                    if e.is_safe_memory_text(clean_line) {
+                        scored.push(ScoredLine { overlap: overlap, line: move clean_line })
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+
+    // Stable descending sort by overlap.
+    let i: u64 = 1
+    while i < scored.len() {
+        let j: u64 = i
+        while j > 0 && scored[j].overlap > scored[j - 1].overlap {
+            scored.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+
+    let capped_i64: i64 = if limit > 6 { 6 } else { limit }
+    let eff_i64: i64 = if capped_i64 < 1 { 1 } else { capped_i64 }
+    let eff: u64 = eff_i64.to_u64()
+    let take: u64 = if eff < scored.len() { eff } else { scored.len() }
+    let out: Vec<str> = []
+    let k: u64 = 0
+    while k < take {
+        out.push(scored[k].line.clone())
+        k = k + 1
+    }
+    out
+}
