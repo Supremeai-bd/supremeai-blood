@@ -37,7 +37,7 @@ priv fn risk_arg(s: str) -> str {
     if s == "-" {
         return ""
     }
-    s
+    s.clone()
 }
 
 priv fn kind_of(s: str) -> governance.BudgetKind {
