@@ -1,0 +1,211 @@
+/// Parity harness for `gateway_config.blood` against `apps/gateway/config.py`.
+///
+/// Script lines (TAB-separated; compact JSON fields contain no literal tabs or newlines):
+/// - `has_cred\t<provider>[\tK=V ...]`
+/// - `split_keys\t<json_string>`
+/// - `parse\t<policy_json>[\tK=V ...]`
+/// - `chain_for\t<policy_json>\t<model>[\tK=V ...]`
+/// - `canonical[\tK=V ...]`
+namespace gateway_config_harness
+
+priv fn parse_json_or_null(s: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(s)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn split_first_eq(s: str) -> (str, str) {
+    let sb: [u8] = s
+    let i: u64 = 0
+    while i < sb.len() && sb[i] != 61u8 {
+        i += 1
+    }
+    if i >= sb.len() {
+        return (s.clone(), "")
+    }
+    (std.text.from_utf8_lossy(sb[0..i]), std.text.from_utf8_lossy(sb[(i + 1)..sb.len()]))
+}
+
+priv fn parse_env(f: [str], start: u64) -> Vec<gateway_config.EnvEntry> {
+    let out: Vec<gateway_config.EnvEntry> = []
+    let i = start
+    while i < f.len() {
+        let raw = f[i]
+        if !raw.is_empty() && raw != "-" {
+            let (k, v) = split_first_eq(raw)
+            out.push(gateway_config.EnvEntry { key: move k, value: move v })
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn join_or_dash(xs: [str], sep: str) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(sep)
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+priv fn fmt_opt_i64(v: Option<i64>) -> str {
+    match v {
+        .Some(n) => "${n}",
+        .None => "-",
+    }
+}
+
+priv fn fmt_opt_str(v: Option<str>) -> str {
+    match v {
+        .Some(s) => s.clone(),
+        .None => "-",
+    }
+}
+
+priv fn fmt_endpoints(eps: [gateway_config.Endpoint]) -> str {
+    let parts: Vec<str> = []
+    for ep in eps {
+        parts.push("${ep.provider}/${ep.model}")
+    }
+    join_or_dash(parts, ",")
+}
+
+priv fn fmt_config(cfg: gateway_config.GatewayConfig) -> str {
+    let chain_parts: Vec<str> = []
+    for ch in cfg.chains {
+        let eps_s = fmt_endpoints(ch.endpoints)
+        chain_parts.push("${ch.name}:${eps_s}")
+    }
+    let key_parts: Vec<str> = []
+    for rec in cfg.api_keys {
+        let sc_s = join_or_dash(rec.scopes, ",")
+        let env_s = fmt_opt_str(rec.env)
+        let max_s = fmt_opt_i64(rec.max_requests)
+        let win_s = fmt_opt_i64(rec.window_seconds)
+        let kt_s = fmt_opt_str(rec.key_type)
+        key_parts.push("${rec.key_id}|${rec.owner}|${sc_s}|${env_s}|${max_s}|${win_s}|${kt_s}")
+    }
+    let chains_s = join_or_dash(chain_parts, ";")
+    let keys_s = join_or_dash(key_parts, ";")
+    let skip_s = fmt_endpoints(cfg.skipped_endpoints)
+    let uncred_s = join_or_dash(cfg.uncredentialed_chains, ",")
+    "ok\tdef=${cfg.default_chain}\trl=${cfg.rate_limit_window_s}/${cfg.rate_limit_max_requests}\tchains=${chains_s}\tkeys=${keys_s}\tskip=${skip_s}\tuncred=${uncred_s}"
+}
+
+priv fn op_has_cred(f: [str]) -> str {
+    let env = parse_env(f, 2)
+    if gateway_config.provider_has_credentials(f[1], env) { "true" } else { "false" }
+}
+
+priv fn op_split_keys(f: [str]) -> str {
+    let raw_val = parse_json_or_null(f[1])
+    let raw = match raw_val {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+    }
+    let members = gateway_config.split_key_members(raw)
+    let parts: Vec<str> = []
+    for m in members {
+        if m.is_empty() {
+            parts.push("<EMPTY>")
+        } else {
+            parts.push(m.clone())
+        }
+    }
+    join_or_dash(parts, "|")
+}
+
+priv fn op_parse(f: [str]) -> str {
+    let raw = parse_json_or_null(f[1])
+    let env = parse_env(f, 2)
+    match gateway_config.parse_routing_policy(raw, env) {
+        .Ok { config } => fmt_config(config),
+        .Err { message } => "err\t${message}",
+    }
+}
+
+priv fn op_chain_for(f: [str]) -> str {
+    let raw = parse_json_or_null(f[1])
+    let model = f[2]
+    let env = parse_env(f, 3)
+    match gateway_config.parse_routing_policy(raw, env) {
+        .Err { message } => "err\t${message}",
+        .Ok { config } => match config.chain_for(model) {
+            .Ok { endpoints } => {
+                let eps_s = fmt_endpoints(endpoints)
+                "ok\t${eps_s}"
+            },
+            .Err { message } => "err\t${message}",
+        },
+    }
+}
+
+priv fn op_canonical(f: [str]) -> str {
+    let env = parse_env(f, 1)
+    let text = gateway_config.canonical_fixture_json()
+    match gateway_config.parse_routing_policy_json(text, env) {
+        .Ok { config } => fmt_config(config),
+        .Err { message } => "err\t${message}",
+    }
+}
+
+pub fn run(input: str) -> str {
+    let out = ""
+    for line in input.split("\n") {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let f = line.split("\t")
+        let op = f[0]
+        if op == "has_cred" {
+            out.push(op_has_cred(f))
+            out.push("\n")
+        } else if op == "split_keys" {
+            out.push(op_split_keys(f))
+            out.push("\n")
+        } else if op == "parse" {
+            out.push(op_parse(f))
+            out.push("\n")
+        } else if op == "chain_for" {
+            out.push(op_chain_for(f))
+            out.push("\n")
+        } else if op == "canonical" {
+            out.push(op_canonical(f))
+            out.push("\n")
+        } else {
+            out.push("unknown ${op}\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
