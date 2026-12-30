@@ -7,12 +7,14 @@ test "json_error escapes quotes and backslashes" {
 
 test "json_success with no message is only the success flag" {
     let none: Vec<JsonField> = []
-    assert json_success("", none) == "{\"success\": true}"
+    let r = json_success("", none)?
+    assert r == "{\"success\": true}"
 }
 
 test "json_success keeps non-ASCII text unescaped" {
     let none: Vec<JsonField> = []
-    assert json_success("সফল", none) == "{\"success\": true, \"message\": \"সফল\"}"
+    let r = json_success("সফল", none)?
+    assert r == "{\"success\": true, \"message\": \"সফল\"}"
 }
 
 test "a message field among the extra fields is refused" {

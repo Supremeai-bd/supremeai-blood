@@ -99,7 +99,7 @@ priv fn unescape_msg(s: str) -> str {
 /// `KEY=RAW` to a field. The corpus guarantees exactly one `=`.
 priv fn field_of(part: str) -> json_helpers.JsonField {
     let kv = part.split("=")
-    json_helpers.JsonField { key: kv[0], raw: kv[1] }
+    json_helpers.JsonField { key: kv[0].clone(), raw: kv[1].clone() }
 }
 
 priv fn run(text: str) -> str {
