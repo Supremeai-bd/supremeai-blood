@@ -265,6 +265,7 @@ priv fn op_exec(mut cb: circuit_breaker.CircuitBreaker, f: [str]) -> str {
 
 priv fn op_rotate(f: [str]) -> str {
     let ep = provider_chain.Endpoint { provider: f[1].clone(), model: f[2].clone() }
+    let ep_cb = ep.clone()
     let specs: Vec<str> = []
     if f[3] != "-" && !f[3].is_empty() {
         for part in f[3].split(";") {
@@ -282,7 +283,7 @@ priv fn op_rotate(f: [str]) -> str {
             let cur = call_idx
             call_idx += 1
             if cur < specs.len() {
-                parse_outcome_item(specs[cur], ep)
+                parse_outcome_item(specs[cur], ep_cb)
             } else {
                 provider_chain.AttemptOutcome.TransportError { detail: "no_more_outcomes" }
             }

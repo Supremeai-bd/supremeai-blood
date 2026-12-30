@@ -266,59 +266,74 @@ priv fn provider_fallback_base(provider: str) -> Option<str> {
 }
 
 priv fn provider_fallback_keys(provider: str) -> Vec<str> {
+    let out: Vec<str> = []
     if provider == "groq" {
-        ["GROQ_API_KEY", "GROQ_API_KEYS"]
+        out.push("GROQ_API_KEY")
+        out.push("GROQ_API_KEYS")
     } else if provider == "openai" {
-        ["OPENAI_API_KEY"]
+        out.push("OPENAI_API_KEY")
     } else if provider == "openrouter" {
-        ["OPENROUTER_API_KEY", "OPENROUTER_API_KEYS"]
+        out.push("OPENROUTER_API_KEY")
+        out.push("OPENROUTER_API_KEYS")
     } else if provider == "gemini" {
-        ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+        out.push("GEMINI_API_KEY")
+        out.push("GOOGLE_API_KEY")
     } else if provider == "mistral" {
-        ["MISTRAL_API_KEY"]
+        out.push("MISTRAL_API_KEY")
     } else if provider == "anthropic" {
-        ["ANTHROPIC_API_KEY"]
+        out.push("ANTHROPIC_API_KEY")
     } else if provider == "deepseek" {
-        ["DEEPSEEK_API_KEY"]
+        out.push("DEEPSEEK_API_KEY")
     } else if provider == "cerebras" {
-        ["CEREBRAS_API_KEY"]
+        out.push("CEREBRAS_API_KEY")
     } else if provider == "sambanova" {
-        ["SAMBANOVA_API_KEY"]
+        out.push("SAMBANOVA_API_KEY")
     } else if provider == "kilo" {
-        ["KILO_API_KEY", "KILO_API_KEYS"]
+        out.push("KILO_API_KEY")
+        out.push("KILO_API_KEYS")
     } else if provider == "cohere" {
-        ["COHERE_API_KEY", "COHERE_API_KEY_2", "COHERE_API_KEY_3", "COHERE_API_KEYS"]
-    } else {
-        []
+        out.push("COHERE_API_KEY")
+        out.push("COHERE_API_KEY_2")
+        out.push("COHERE_API_KEY_3")
+        out.push("COHERE_API_KEYS")
     }
+    out
 }
 
 priv fn provider_pool_envs(provider: str) -> Vec<str> {
+    let out: Vec<str> = []
     if provider == "groq" {
-        ["GROQ_API_KEY", "GROQ_API_KEYS"]
+        out.push("GROQ_API_KEY")
+        out.push("GROQ_API_KEYS")
     } else if provider == "openai" {
-        ["OPENAI_API_KEY"]
+        out.push("OPENAI_API_KEY")
     } else if provider == "openrouter" {
-        ["OPENROUTER_API_KEY", "OPENROUTER_API_KEYS"]
+        out.push("OPENROUTER_API_KEY")
+        out.push("OPENROUTER_API_KEYS")
     } else if provider == "gemini" {
-        ["GEMINI_API_KEY", "GOOGLE_API_KEY", "JULES_API_KEY"]
+        out.push("GEMINI_API_KEY")
+        out.push("GOOGLE_API_KEY")
+        out.push("JULES_API_KEY")
     } else if provider == "mistral" {
-        ["MISTRAL_API_KEY"]
+        out.push("MISTRAL_API_KEY")
     } else if provider == "anthropic" {
-        ["ANTHROPIC_API_KEY"]
+        out.push("ANTHROPIC_API_KEY")
     } else if provider == "deepseek" {
-        ["DEEPSEEK_API_KEY"]
+        out.push("DEEPSEEK_API_KEY")
     } else if provider == "cerebras" {
-        ["CEREBRAS_API_KEY"]
+        out.push("CEREBRAS_API_KEY")
     } else if provider == "sambanova" {
-        ["SAMBANOVA_API_KEY"]
+        out.push("SAMBANOVA_API_KEY")
     } else if provider == "kilo" {
-        ["KILO_API_KEY", "KILO_API_KEYS"]
+        out.push("KILO_API_KEY")
+        out.push("KILO_API_KEYS")
     } else if provider == "cohere" {
-        ["COHERE_API_KEY", "COHERE_API_KEY_2", "COHERE_API_KEY_3", "COHERE_API_KEYS"]
-    } else {
-        []
+        out.push("COHERE_API_KEY")
+        out.push("COHERE_API_KEY_2")
+        out.push("COHERE_API_KEY_3")
+        out.push("COHERE_API_KEYS")
     }
+    out
 }
 
 /// Port of `_resolve_provider_base_key`.
@@ -443,17 +458,17 @@ pub fn attempt_with_key_rotation(
             .TransportError { .. } => continue,
             .Ok { result } => {
                 if result.status < 400 {
-                    return AttemptOutcome.Ok { result }
+                    return AttemptOutcome.Ok { result: move result }
                 }
                 if result.status != 401 && result.status != 403 && result.status != 429 {
-                    return AttemptOutcome.Ok { result }
+                    return AttemptOutcome.Ok { result: move result }
                 }
                 last_result = .Some(move result)
             },
         }
     }
     match move last_result {
-        .Some(r) => AttemptOutcome.Ok { result: r },
+        .Some(r) => AttemptOutcome.Ok { result: move r },
         .None => AttemptOutcome.TransportError {
             detail: "provider ${endpoint.provider} transport failed on all keys",
         },
@@ -501,12 +516,11 @@ pub fn execute_chain(
         for ep in chain {
             let cur = idx
             idx += 1
-            let provider = ep.provider
-            if active_breaker && !cb.allow(provider, now) {
+            if active_breaker && !cb.allow(ep.provider, now) {
                 skipped_open += 1
                 ledger.push(LedgerEntry {
                     index: cur,
-                    provider: provider.clone(),
+                    provider: ep.provider.clone(),
                     model: ep.model.clone(),
                     outcome: "circuit_open",
                     status: .None,
@@ -519,11 +533,11 @@ pub fn execute_chain(
             match move attempt_res {
                 .TransportError { detail } => {
                     if active_breaker {
-                        cb.record_failure(provider, now)
+                        cb.record_failure(ep.provider, now)
                     }
                     ledger.push(LedgerEntry {
                         index: cur,
-                        provider: provider.clone(),
+                        provider: ep.provider.clone(),
                         model: ep.model.clone(),
                         outcome: "transport_error",
                         status: .None,
@@ -544,19 +558,19 @@ pub fn execute_chain(
                     })
                     if is_ok {
                         if active_breaker {
-                            cb.record_success(provider)
+                            cb.record_success(ep.provider)
                         }
-                        return ChainOutcome.Ok { result, ledger }
+                        return ChainOutcome.Ok { result: move result, ledger: move ledger }
                     }
                     if is_failover_status(result.status)
                         || result.status == 401
                         || result.status == 403
                     {
                         if active_breaker {
-                            cb.record_failure(provider, now)
+                            cb.record_failure(ep.provider, now)
                         }
                     } else {
-                        return ChainOutcome.Ok { result, ledger }
+                        return ChainOutcome.Ok { result: move result, ledger: move ledger }
                     }
                 },
             }
@@ -567,7 +581,7 @@ pub fn execute_chain(
         }
         return ChainOutcome.Exhausted {
             message: "all providers in the chain failed \u{2014} 502 upstream (zero silent fallback)",
-            ledger,
+            ledger: move ledger,
         }
     }
     ChainOutcome.Exhausted {
