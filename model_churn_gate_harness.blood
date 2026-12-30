@@ -66,10 +66,10 @@ priv fn parse_candidate_files(f: [str], start: u64) -> Vec<model_churn_gate.Cand
     while i < f.len() {
         if !f[i].is_empty() && f[i] != "-" {
             let (name, content) = split_first_eq(f[i])
-            out.push(model_churn_gate.CandidateFile {
-                rel_path: "${model_churn_gate.CANDIDATE_DIR}/${name}",
-                content,
-            })
+        out.push(model_churn_gate.CandidateFile {
+            rel_path: "${model_churn_gate.candidate_dir()}/${name}",
+            content: move content,
+        })
         }
         i += 1
     }
@@ -109,7 +109,9 @@ priv fn op_slot_diff(f: [str]) -> str {
     for ch in diff.changes {
         ch_parts.push("${ch.provider}.${ch.slot}:${ch.old_model}->${ch.new_model}")
     }
-    "changes=${join_or_dash(ch_parts, ";")}\tnotes=${join_or_dash(diff.notes, " || ")}"
+    let ch_s = join_or_dash(ch_parts, ";")
+    let notes_s = join_or_dash(diff.notes, " || ")
+    "changes=${ch_s}\tnotes=${notes_s}"
 }
 
 priv fn op_load_cands(f: [str]) -> str {
@@ -119,13 +121,16 @@ priv fn op_load_cands(f: [str]) -> str {
     for e in loaded.entries {
         key_parts.push("${e.model_id}|${e.baseline_id}")
     }
-    "keys=${join_or_dash(key_parts, ";")}\terrors=${join_or_dash(loaded.errors, " || ")}"
+    let keys_s = join_or_dash(key_parts, ";")
+    let errs_s = join_or_dash(loaded.errors, " || ")
+    "keys=${keys_s}\terrors=${errs_s}"
 }
 
 priv fn op_run_check(f: [str]) -> str {
     let files = parse_candidate_files(f, 2)
     let failures = model_churn_gate.run_check_pure(f[1], files)
-    "failures=${join_or_dash(failures, " || ")}"
+    let fail_s = join_or_dash(failures, " || ")
+    "failures=${fail_s}"
 }
 
 priv fn op_run_diff_check(f: [str]) -> str {
@@ -133,7 +138,9 @@ priv fn op_run_diff_check(f: [str]) -> str {
     let new_reg = parse_json_or_null(f[2])
     let files = parse_candidate_files(f, 4)
     let res = model_churn_gate.run_diff_check_pure(old_reg, new_reg, f[3], files)
-    "failures=${join_or_dash(res.failures, " || ")}\tinfo=${join_or_dash(res.info, " || ")}"
+    let fail_s = join_or_dash(res.failures, " || ")
+    let info_s = join_or_dash(res.info, " || ")
+    "failures=${fail_s}\tinfo=${info_s}"
 }
 
 pub fn run(input: str) -> str {

@@ -25,6 +25,10 @@ pub const BLOCK: str = "block"
 pub const LEDGER_PATH: str = "apps/gateway/model_churn_baseline.json"
 pub const CANDIDATE_DIR: str = "apps/gateway/model_churn_candidates"
 
+pub fn candidate_dir() -> str {
+    CANDIDATE_DIR.clone()
+}
+
 @derive(Copy)
 pub struct ChurnMetrics {
     pub output_growth: f64,
@@ -105,13 +109,31 @@ priv fn obj_get_or_null(v: std.json.Value, key: str) -> std.json.Value {
     }
 }
 
+priv fn obj_get_object(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    if !v.is_object() {
+        return .None
+    }
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(val) => {
+            if val.is_object() {
+                .Some(move val)
+            } else {
+                .None
+            }
+        },
+        .None => .None,
+    }
+}
+
 priv fn obj_unique_keys(v: std.json.Value) -> Vec<str> {
     let seen: Map<str, bool> = Map.new()
     match v {
         .Object { keys, values } => {
             let n = if keys.len() < values.len() { keys.len() } else { values.len() }
             for i in 0..n {
-                seen.insert_str_view(keys.get(i), true)
+                let k: str = keys.get(i)
+                seen.insert_str_view(k, true)
             }
         },
         .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
@@ -173,28 +195,23 @@ priv fn py_repr_str(s: str) -> str {
     let run_start: u64 = 0
     for i in 0..sb.len() {
         let b = sb[i]
-        let esc: Option<str> = if b == 92u8 {
-            .Some("\\\\")
-        } else if b == quote {
-            .Some(if quote == 34u8 { "\\\"" } else { "\\'" })
-        } else if b == 10u8 {
-            .Some("\\n")
-        } else if b == 13u8 {
-            .Some("\\r")
-        } else if b == 9u8 {
-            .Some("\\t")
-        } else {
-            .None
-        }
-        match esc {
-            .Some(e) => {
-                if i > run_start {
-                    out.push(std.text.from_utf8_lossy(sb[run_start..i]))
-                }
-                out.push(e)
-                run_start = i + 1
-            },
-            .None => {},
+        let is_esc = b == 92u8 || b == quote || b == 10u8 || b == 13u8 || b == 9u8
+        if is_esc {
+            if i > run_start {
+                out.push(std.text.from_utf8_lossy(sb[run_start..i]))
+            }
+            if b == 92u8 {
+                out.push("\\\\")
+            } else if b == quote {
+                out.push(if quote == 34u8 { "\\\"" } else { "\\'" })
+            } else if b == 10u8 {
+                out.push("\\n")
+            } else if b == 13u8 {
+                out.push("\\r")
+            } else {
+                out.push("\\t")
+            }
+            run_start = i + 1
         }
     }
     if sb.len() > run_start {
@@ -262,14 +279,14 @@ priv fn py_eq(a: std.json.Value, b: std.json.Value) -> bool {
     if na is .Some(fa) && nb is .Some(fb) {
         return fa == fb
     }
-    if na is .Some || nb is .Some {
+    if (na is .Some(_)) || (nb is .Some(_)) {
         return false
     }
     match a {
         .Null => b.is_null(),
         .Str { value: sa } => match b {
             .Str { value: sb } => sa == sb,
-            _ => false,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
         },
         .List { items: la } => match b {
             .List { items: lb } => {
@@ -277,13 +294,15 @@ priv fn py_eq(a: std.json.Value, b: std.json.Value) -> bool {
                     return false
                 }
                 for i in 0..la.len() {
-                    if !py_eq(la.get(i), lb.get(i)) {
+                    let ea = la.get(i).clone()
+                    let eb = lb.get(i).clone()
+                    if !py_eq(ea, eb) {
                         return false
                     }
                 }
                 true
             },
-            _ => false,
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
         },
         .Object { .. } => {
             if !b.is_object() {
@@ -346,7 +365,7 @@ pub fn validate_ledger_value(data: std.json.Value) -> LedgerValidation {
     let schema_ok = match schema {
         .Some(v) => match v {
             .Str { value } => value == LEDGER_SCHEMA,
-            _ => false,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
         },
         .None => false,
     }
@@ -379,9 +398,9 @@ pub fn parse_ledger(text: str) -> LedgerValidation {
 }
 
 priv fn quality_case_holds(candidate: std.json.Value, baseline: std.json.Value) -> bool {
-    let qc_opt = obj_get(candidate, "quality_comparison")
+    let qc_opt = obj_get_object(candidate, "quality_comparison")
     let qc = match move qc_opt {
-        .Some(v) => if v.is_object() { move v } else { return false },
+        .Some(v) => move v,
         .None => return false,
     }
     let cand_q = match obj_get(qc, "quality_score") {
@@ -411,12 +430,13 @@ priv fn make_block(
         .Some(s) => .Some(s.clone()),
         .None => .None,
     }
+    let reasons: Vec<str> = ["${kind_reason}: ${detail}"]
     ChurnVerdict {
         allowed: false,
-        kind: BLOCK,
+        kind: BLOCK.clone(),
         model_id: model_id.clone(),
-        baseline_id: bid,
-        reasons: ["${kind_reason}: ${detail}"],
+        baseline_id: move bid,
+        reasons: move reasons,
         metrics: .None,
     }
 }
@@ -443,13 +463,9 @@ pub fn evaluate_bump(candidate: std.json.Value, ledger: std.json.Value) -> Churn
     if !candidate.is_object() {
         return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "candidate artifact must be an object")
     }
-    let entries_opt = if ledger.is_object() { obj_get(ledger, "entries") } else { Option.None }
+    let entries_opt = obj_get_object(ledger, "entries")
     let entries = match move entries_opt {
-        .Some(v) => if v.is_object() {
-            move v
-        } else {
-            return make_block(model_id_str, baseline_id_opt, "malformed_ledger", "ledger must be an object with an 'entries' object")
-        },
+        .Some(v) => move v,
         .None => return make_block(model_id_str, baseline_id_opt, "malformed_ledger", "ledger must be an object with an 'entries' object"),
     }
 
@@ -466,14 +482,8 @@ pub fn evaluate_bump(candidate: std.json.Value, ledger: std.json.Value) -> Churn
 
     let cand_bid_raw = obj_get_or_null(candidate, "baseline_id")
     let baseline_opt: Option<std.json.Value> = match cand_bid_raw {
-        .Str { value: bid_key } => {
-            let b_raw = obj_get(entries, bid_key)
-            match move b_raw {
-                .Some(v) => if v.is_object() { .Some(move v) } else { .None },
-                .None => .None,
-            }
-        },
-        _ => .None,
+        .Str { value: bid_key } => obj_get_object(entries, bid_key),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .None,
     }
     let baseline = match move baseline_opt {
         .Some(b) => move b,
@@ -539,22 +549,24 @@ pub fn evaluate_bump(candidate: std.json.Value, ledger: std.json.Value) -> Churn
     let over_churn = churn_ratio > DIFF_CHURN_RATIO_MAX
 
     if !(over_output || over_churn) {
+        let ok_reasons: Vec<str> = ["within budget"]
         return ChurnVerdict {
             allowed: true,
-            kind: ALLOW,
-            model_id: model_id_str,
-            baseline_id: baseline_id_opt,
-            reasons: ["within budget"],
+            kind: ALLOW.clone(),
+            model_id: move model_id_str,
+            baseline_id: move baseline_id_opt,
+            reasons: move ok_reasons,
             metrics: .Some(metrics),
         }
     }
     if quality_case_holds(candidate, baseline) {
+        let q_reasons: Vec<str> = ["over budget but same-task quality comparison shows non-regression"]
         return ChurnVerdict {
             allowed: true,
-            kind: ALLOW,
-            model_id: model_id_str,
-            baseline_id: baseline_id_opt,
-            reasons: ["over budget but same-task quality comparison shows non-regression"],
+            kind: ALLOW.clone(),
+            model_id: move model_id_str,
+            baseline_id: move baseline_id_opt,
+            reasons: move q_reasons,
             metrics: .Some(metrics),
         }
     }
@@ -567,10 +579,10 @@ pub fn evaluate_bump(candidate: std.json.Value, ledger: std.json.Value) -> Churn
     }
     ChurnVerdict {
         allowed: false,
-        kind: BLOCK,
-        model_id: model_id_str,
-        baseline_id: baseline_id_opt,
-        reasons,
+        kind: BLOCK.clone(),
+        model_id: move model_id_str,
+        baseline_id: move baseline_id_opt,
+        reasons: move reasons,
         metrics: .Some(metrics),
     }
 }
@@ -586,19 +598,14 @@ pub fn registry_slot_changes(old_reg: std.json.Value, new_reg: std.json.Value) -
         if provider.starts_with("_") {
             continue
         }
-        let new_cfg_opt = obj_get(new_reg, provider)
+        let new_cfg_opt = obj_get_object(new_reg, provider)
         let new_cfg = match move new_cfg_opt {
-            .Some(v) => if v.is_object() { move v } else { continue },
+            .Some(v) => move v,
             .None => continue,
         }
-        let old_cfg_opt = obj_get(old_reg, provider)
+        let old_cfg_opt = obj_get_object(old_reg, provider)
         let old_cfg = match move old_cfg_opt {
-            .Some(v) => if v.is_object() {
-                move v
-            } else {
-                notes.push("new provider ${py_repr_str(provider)} (no incumbent; not gated)")
-                continue
-            },
+            .Some(v) => move v,
             .None => {
                 notes.push("new provider ${py_repr_str(provider)} (no incumbent; not gated)")
                 continue
@@ -624,7 +631,7 @@ pub fn registry_slot_changes(old_reg: std.json.Value, new_reg: std.json.Value) -
             notes.push("${provider}.fallback chain changed (not gated)")
         }
     }
-    SlotDiff { changes, notes }
+    SlotDiff { changes: move changes, notes: move notes }
 }
 
 priv fn find_loaded_idx(entries: [LoadedCandidate], model_id: str, baseline_id: str) -> Option<u64> {
@@ -661,7 +668,7 @@ pub fn load_candidates_from_files(files: [CandidateFile]) -> CandidateLoadResult
             std.json.Bad { .. } => Option.None,
         }
         let doc = match move parsed {
-            .Some(v) => v,
+            .Some(v) => move v,
             .None => {
                 errors.push("${file.rel_path}: unreadable/invalid JSON: invalid JSON")
                 continue
@@ -679,13 +686,13 @@ pub fn load_candidates_from_files(files: [CandidateFile]) -> CandidateLoadResult
         }
         let mid = py_str(mid_val)
         let bid = py_str(bid_val)
-        if find_loaded_idx(entries, mid, bid) is .Some {
+        if find_loaded_idx(entries, mid, bid) is .Some(_) {
             errors.push("${file.rel_path}: duplicate artifact for ${py_repr_str(mid)} replacing ${py_repr_str(bid)}")
             continue
         }
-        entries.push(LoadedCandidate { model_id: mid, baseline_id: bid, doc })
+        entries.push(LoadedCandidate { model_id: move mid, baseline_id: move bid, doc: move doc })
     }
-    CandidateLoadResult { entries, errors }
+    CandidateLoadResult { entries: move entries, errors: move errors }
 }
 
 priv fn join_str(xs: [str], sep: str) -> str {
@@ -707,7 +714,8 @@ pub fn verdict_line(verdict: ChurnVerdict) -> str {
         .Some(b) => b.clone(),
         .None => "None",
     }
-    "${verdict.kind.upper()} ${verdict.model_id} (replacing ${base_s}): ${join_str(verdict.reasons, "; ")}"
+    let reasons_s = join_str(verdict.reasons, "; ")
+    "${verdict.kind.upper()} ${verdict.model_id} (replacing ${base_s}): ${reasons_s}"
 }
 
 /// Port of `run_check` without filesystem I/O.
@@ -715,7 +723,10 @@ pub fn run_check_pure(ledger_text: str, files: [CandidateFile]) -> Vec<str> {
     let lv = parse_ledger(ledger_text)
     let ledger = match move lv {
         .Valid { doc } => move doc,
-        .Invalid { error } => return ["ledger ${LEDGER_PATH}: ${error}"],
+        .Invalid { error } => {
+            let err_out: Vec<str> = ["ledger ${LEDGER_PATH}: ${error}"]
+            return err_out
+        },
     }
     let loaded = load_candidates_from_files(files)
     let failures: Vec<str> = []
@@ -767,14 +778,15 @@ pub fn run_diff_check_pure(
         info.push(n.clone())
     }
     if diff.changes.len() == 0 {
-        return DiffCheckResult { failures: [], info }
+        let empty_fail: Vec<str> = []
+        return DiffCheckResult { failures: move empty_fail, info: move info }
     }
     let lv = parse_ledger(ledger_text)
     let ledger = match move lv {
         .Valid { doc } => move doc,
-        .Invalid { error } => return DiffCheckResult {
-            failures: ["ledger ${LEDGER_PATH}: ${error}"],
-            info,
+        .Invalid { error } => {
+            let err_fail: Vec<str> = ["ledger ${LEDGER_PATH}: ${error}"]
+            return DiffCheckResult { failures: move err_fail, info: move info }
         },
     }
     let loaded = load_candidates_from_files(files)
@@ -787,11 +799,14 @@ pub fn run_diff_check_pure(
     for ch in diff.changes {
         match find_pair_group(groups, ch.new_model, ch.old_model) {
             .Some(gi) => groups[gi].slots.push("${ch.provider}.${ch.slot}"),
-            .None => groups.push(PairGroup {
-                new_model: ch.new_model.clone(),
-                old_model: ch.old_model.clone(),
-                slots: ["${ch.provider}.${ch.slot}"],
-            }),
+            .None => {
+                let init_slots: Vec<str> = ["${ch.provider}.${ch.slot}"]
+                groups.push(PairGroup {
+                    new_model: ch.new_model.clone(),
+                    old_model: ch.old_model.clone(),
+                    slots: move init_slots,
+                })
+            },
         }
     }
 
@@ -824,5 +839,5 @@ pub fn run_diff_check_pure(
             },
         }
     }
-    DiffCheckResult { failures, info }
+    DiffCheckResult { failures: move failures, info: move info }
 }
