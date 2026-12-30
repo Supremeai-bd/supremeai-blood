@@ -15,6 +15,8 @@ on identical inputs.
 Next, in order: `rate_limit.py` (in-memory sliding window), then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
 
+**Rule:** ports stay identical to upstream (parity). Bugs are listed, not fixed, in the port. Fixed variants go in `fixed/` and are compared against the same corpus. Only verified fixes go back to upstream.
+
 ## Layout
 
 - `circuit_breaker.blood`, `sanitization.blood`: the Blood ports.
