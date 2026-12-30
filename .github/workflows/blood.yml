@@ -35,6 +35,13 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
+      - name: TEMP post check log as commit comment
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments -f body="$(tail -c 60000 build/blood-check.log)" || true
+
       - name: Lint
         run: |
           set -o pipefail
