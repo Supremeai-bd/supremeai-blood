@@ -195,7 +195,7 @@ priv fn none_list() -> Vec<str> {
 
 priv fn one(s: str) -> Vec<str> {
     let out: Vec<str> = []
-    out.push(s)
+    out.push(s.clone())
     out
 }
 

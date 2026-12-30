@@ -47,7 +47,7 @@ priv fn parse_server(sf: str) -> mcp_client.ServerResult {
         let tags: Vec<str> = []
         if kv[1] != "-" {
             for t in kv[1].split(",") {
-                tags.push(t)
+                tags.push(t.clone())
             }
         }
         tools.push(mcp_client.ToolTags { name: kv[0].clone(), tags: tags })

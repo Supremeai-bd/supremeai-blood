@@ -71,7 +71,7 @@ priv fn run(text: str) -> str {
                 let idx: u64 = 0
                 for m in hist.clone() {
                     if idx >= window_start {
-                        window.push(m)
+                        window.push(m.clone())
                     }
                     idx += 1
                 }
