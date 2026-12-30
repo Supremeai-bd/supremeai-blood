@@ -1,0 +1,147 @@
+/// Port of `apps/core/utils/json_helpers.py` (supremeai @ 9d5065c).
+///
+/// Differences, all deliberate:
+/// - Python takes arbitrary dicts. Here the caller passes an ordered list of `JsonField`, where
+///   `raw` is an already-encoded JSON value. Duplicate keys behave like a Python dict: the first
+///   position is kept and the last value wins.
+/// - `json_success` fails when an extra field is named `message`. Python raises TypeError there,
+///   because `message` is a named parameter of `json_success`.
+/// - Output matches `json.dumps(..., ensure_ascii=False)`: separators `", "` and `": "`, escapes
+///   `\" \\ \n \r \t \b \f` and `\u00XX` (lowercase) for the other control characters.
+namespace json_helpers
+
+pub struct JsonField {
+    pub key: str,
+    pub raw: str,
+}
+
+pub struct JsonError {
+    pub why: str,
+}
+
+priv fn put(mut out: std.bytes.Bytes, c: u64) {
+    out.push_byte(c.to_u8())
+}
+
+/// Lowercase hex digit for 0..15.
+priv fn hex_char(n: u64) -> u8 {
+    if n < 10 {
+        return (48 + n).to_u8()
+    }
+    (87 + n).to_u8()
+}
+
+/// `json.dumps(s, ensure_ascii=False)`. Works on bytes: every byte that needs escaping is ASCII,
+/// and UTF-8 continuation and lead bytes are all >= 0x80, so they pass through unchanged.
+pub fn json_str(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    put(mut out, 34)
+    let n: u64 = s.len()
+    let i: u64 = 0
+    while i < n {
+        let b: u64 = s.byte(i).to_u64()
+        if b == 34 {
+            put(mut out, 92)
+            put(mut out, 34)
+        } else if b == 92 {
+            put(mut out, 92)
+            put(mut out, 92)
+        } else if b == 10 {
+            put(mut out, 92)
+            put(mut out, 110)
+        } else if b == 13 {
+            put(mut out, 92)
+            put(mut out, 114)
+        } else if b == 9 {
+            put(mut out, 92)
+            put(mut out, 116)
+        } else if b == 8 {
+            put(mut out, 92)
+            put(mut out, 98)
+        } else if b == 12 {
+            put(mut out, 92)
+            put(mut out, 102)
+        } else if b < 32 {
+            put(mut out, 92)
+            put(mut out, 117)
+            put(mut out, 48)
+            put(mut out, 48)
+            out.push_byte(hex_char(b / 16))
+            out.push_byte(hex_char(b % 16))
+        } else {
+            put(mut out, b)
+        }
+        i += 1
+    }
+    put(mut out, 34)
+    out.to_str() ?? ""
+}
+
+priv fn has_key(keys: [str], k: str) -> bool {
+    for x in keys {
+        if x == k {
+            return true
+        }
+    }
+    false
+}
+
+/// `json.dumps(dict, ensure_ascii=False)` over the fields, with dict semantics for duplicate keys.
+pub fn json_object(fields: [JsonField]) -> str {
+    let uniq: Vec<str> = []
+    for f in fields {
+        if !has_key(uniq.clone(), f.key) {
+            uniq.push(f.key.clone())
+        }
+    }
+    let out = "{"
+    let first = true
+    for k in uniq {
+        let last = ""
+        for f in fields {
+            if f.key == k {
+                last = f.raw.clone()
+            }
+        }
+        if !first {
+            out.push(", ")
+        }
+        first = false
+        out.push(json_str(k))
+        out.push(": ")
+        out.push(last)
+    }
+    out.push("}")
+    out
+}
+
+/// Python `json_response(data)`.
+pub fn json_response(fields: [JsonField]) -> str {
+    json_object(fields)
+}
+
+/// Python `json_error(message)`: `{"error": message}`.
+pub fn json_error(message: str) -> str {
+    let fields: Vec<JsonField> = []
+    fields.push(JsonField { key: "error", raw: json_str(message) })
+    json_object(fields)
+}
+
+/// Python `json_success(message, **extra)`: `{"success": true}`, then `message` when non-empty,
+/// then the extra fields (an extra `success` key overrides the value in place).
+pub fn json_success(message: str, extra: [JsonField]) -> str fails { JsonError } {
+    for f in extra {
+        if f.key == "message" {
+            fail JsonError { why: "message is a named parameter of json_success" }
+        }
+    }
+    let fields: Vec<JsonField> = []
+    fields.push(JsonField { key: "success", raw: "true" })
+    if message.len() > 0 {
+        fields.push(JsonField { key: "message", raw: json_str(message) })
+    }
+    for f in extra {
+        fields.push(JsonField { key: f.key.clone(), raw: f.raw.clone() })
+    }
+    json_object(fields)
+}

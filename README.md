@@ -17,6 +17,7 @@ on identical inputs.
 | Model horizon (date drift intercept) | `apps/gateway/model_horizon.py` | `model_horizon.blood`, `model_horizon_data.blood` (generated from JSON) | CI green: check, lint, unit tests, 2,888-op corpus diff identical (`compare/run_model_horizon_python.py`). Dates `YYYY-MM-DD`, `as_of` explicit |
 | Model registry (defaults, fail-closed validation, override) | `apps/gateway/model_registry.py` | `model_registry.blood`, `model_registry_data.blood` (generated, guarded against JSON drift) | CI green: check, lint, unit tests, 3,532-op corpus diff identical (`compare/run_model_registry_python.py`). JSON/env file read not ported; override passed explicitly |
 | Text helpers (`strip_markdown_code_block`, Python `strip`/`splitlines` rules) | `apps/core/utils/text_helpers.py` | `text_helpers.blood` | pending CI: check, lint, unit tests, parity over every BMP code point plus generated markdown corpus (`compare/gen_text_helpers_corpus.py`, generated at run time, not committed) |
+| JSON helpers (`json_error`, `json_success`, `json_response`; `json.dumps` output rules) | `apps/core/utils/json_helpers.py` | `json_helpers.blood` | pending CI: check, lint, unit tests, 1,300-op corpus diff (`compare/run_json_helpers_python.py`). Dict input becomes an ordered `JsonField` list with pre-encoded values |
 
 Next: fixed rate-limit variant for UB-008 and UB-011, then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
