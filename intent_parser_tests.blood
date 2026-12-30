@@ -9,7 +9,7 @@ test "a short input with no action word is ambiguous, and one clarify in history
         assert q.len() > 0
     }
     let h: Vec<ChatMsg> = []
-    h.push(ChatMsg { role: "assistant", content: "Could you specify which file?" })
+    h.push(ChatMsg { role: "assistant", content: "could you specify which file?" })
     let b = parse_meta_cognition("ok", h)
     assert !b.is_ambiguous
 }
