@@ -43,6 +43,8 @@
 | UB-009 | `apps/gateway/config.py:532-534` + `rate_limit.py:46` | Rate limiter wall-clock (`time.time()`) ব্যবহার করে, monotonic নয়। NTP বা clock পিছিয়ে গেলে window ভুলভাবে খালি বা জমে থাকে। | মাঝারি | code-reading | pending |
 | UB-010 | `apps/gateway/circuit_breaker.py:83-94` | `record_failure` একই provider-এর জন্য `last_failure` সেট করে কিন্তু কোথাও ব্যবহার হয় না। Dead state। | নিম্ন | code-reading | pending |
 | UB-011 | `apps/gateway/rate_limit.py:57-63` | `max_keys=0` দিলে constructor কোনো আপত্তি করে না, কিন্তু প্রতিটি `check()` `RuntimeError: coroutine raised StopIteration` দিয়ে ভাঙে (`next(iter({}))`)। Config validation নেই। | মাঝারি (চালু হলেই সব request fail) | reproduced | done: `fixed_rate_limit.blood` (`new` refuses `max_keys<=0`) |
+| UB-012 | `apps/core/mcp_runtime/mcp_policy.py:87` + `:119` | R0 keyword check (`query`, `open` ইত্যাদি) provider-নির্দিষ্ট নিয়মের আগে চলে। ফলে `mcp_tools.live_query` (schema-তে R2) Python-এ R0 (auto-allow) হয়। Schema ও হাতে লেখা কোড একমত নয়। | মাঝারি (approval বাইপাস সম্ভব) | reproduced: `evaluate("mcp_tools","live_query")` = `R0`, schema `R2`; intent (R0 vs R2) এখনো নিশ্চিত নয় | pending (ডিসিশন দরকার: কোন দিকটা সঠিক) |
+| UB-013 | `apps/core/mcp_runtime/mcp_policy.py:87` + `:147-153` | একই কারণ: `browser_open` (`open` keyword) schema-তে R3 হলেও Python-এ R0। | মাঝারি | reproduced: `evaluate("browser","open")` = `R0`, schema `R3` | pending (ডিসিশন দরকার) |
 
 ## Blood পোর্টে কী করা হয়েছে
 
