@@ -1,0 +1,114 @@
+/// Unit tests for the dual_pool_priority_router port. Expected values come from the upstream Python reference.
+namespace dual_pool_priority_router
+
+test "scan_keys filters short values and sorts by env key name" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY_2", value: "gsk_second" },
+        EnvEntry { key: "GROQ_API_KEY", value: "gsk_first" },
+        EnvEntry { key: "GROQ_API_KEY_SHORT", value: "  abc " },
+        EnvEntry { key: "GROQ_API_KEYX", value: "gsk_wrong_prefix" },
+        EnvEntry { key: "CEREBRAS_API_KEY", value: "csk_zero" },
+    ]
+    let slots = scan_keys(["CEREBRAS_API_KEY", "GROQ_API_KEY"], env)
+    assert slots.len() == 3
+    assert slots[0].alias == "cerebras_api_key"
+    assert slots[1].alias == "groq_api_key"
+    assert slots[2].alias == "groq_api_key_2"
+}
+
+test "scan_web_keys picks first bundle then non-duplicate individual keys" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "AI_FLEET_COOKIES_GZIP_B64", value: "x" },
+        EnvEntry { key: "SUPREMEAI_GEMINI_COOKIES", value: "y" },
+        EnvEntry { key: "V0_TOKEN", value: "z" },
+    ]
+    let slots = scan_web_keys(
+        ["AI_FLEET_COOKIES_GZIP_B64", "SUPREMEAI_GEMINI_COOKIES"],
+        ["GEMINI_WEB_TOKEN", "V0_TOKEN"],
+        env,
+    )
+    assert slots.len() == 2
+    assert slots[0].env_key == "AI_FLEET_COOKIES_GZIP_B64"
+    assert slots[1].env_key == "V0_TOKEN"
+}
+
+test "from_env ranks healthy models by latency and marks rank 0 ACTIVE_TOP" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY", value: "gsk_1234" },
+        EnvEntry { key: "OPENROUTER_API_KEY", value: "sk_or_1234" },
+        EnvEntry { key: "GEMINI_API_KEY", value: "gem_1234" },
+    ]
+    let r = DualPoolPriorityRouter.from_env(env, 100.0, 10)
+    assert r.models.len() == 6
+    assert r.models[0].model_id == "api-spark"
+    assert r.models[0].status == "ACTIVE_TOP"
+    assert r.models[1].model_id == "api-reasoning"
+    assert r.models[1].status == "STANDBY"
+    assert r.models[2].model_id == "api-multimodal"
+    let sel = r.select_best_model("deep_analysis", 100.0)
+    assert sel is .Some(s) && s.model.model_id == "api-reasoning"
+}
+
+test "UB-034 parity: select_best_model advances rr_index on skipped non-matching models" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY_1", value: "gsk_1111" },
+        EnvEntry { key: "GROQ_API_KEY_2", value: "gsk_2222" },
+        EnvEntry { key: "OPENROUTER_API_KEY", value: "sk_or_1234" },
+    ]
+    let r = DualPoolPriorityRouter.from_env(env, 0.0, 10)
+    // api-spark (rank 0) has caps ["spark", "general"], NOT "reasoning".
+    // Selecting "reasoning" still advances api-spark's rr_index from 0 -> 1.
+    let s1 = r.select_best_model("reasoning", 0.0)
+    assert s1 is .Some(sel1) && sel1.model.model_id == "api-reasoning"
+    let s2 = r.select_best_model("spark", 0.0)
+    assert s2 is .Some(sel2) && sel2.model.model_id == "api-spark" && sel2.slot.alias == "groq_api_key_2"
+}
+
+test "report_outcome 429 cooldown, exhaustion promotion, and UB-035/UB-036 parity" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY", value: "gsk_1111" },
+        EnvEntry { key: "OPENROUTER_API_KEY", value: "sk_or_1234" },
+    ]
+    let r = DualPoolPriorityRouter.from_env(env, 100.0, 10)
+    // Exhaust api-spark with 429 -> promotes api-reasoning to ACTIVE_TOP.
+    r.report_outcome("api-spark", "groq_api_key", false, 50.0, 429, 100.0)
+    assert r.models[0].model_id == "api-reasoning"
+    assert r.models[0].status == "ACTIVE_TOP"
+
+    // UB-036: reporting success at t=150 (before cooldown_until=400) does NOT clear cooldown_until.
+    r.report_outcome("api-spark", "groq_api_key", true, 200.0, 200, 150.0)
+    let snap = r.live_telemetry(150.0)
+    assert snap.key_pool_health[0].model_id == "api-reasoning"
+    // api-spark still has 0 healthy keys at t=150 because cooldown_until=400 > 150.
+    let spark_healthy = r.models[1].healthy_keys(150.0).len()
+    assert r.models[1].model_id == "api-spark" && spark_healthy == 0
+
+    // UB-035: latency spike on api-reasoning (only healthy model) still ends up ACTIVE_TOP!
+    r.report_outcome("api-reasoning", "openrouter_api_key", true, 2500.01, 200, 160.0)
+    assert r.models[0].model_id == "api-reasoning"
+    assert r.models[0].status == "ACTIVE_TOP"
+    assert r.models[0].reason == "Latency spike (2500.0ms)"
+}
+
+test "run_background_recheck recovers expired cooldown and updates discovered_model" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY", value: "gsk_1111" },
+        EnvEntry { key: "OPENROUTER_API_KEY", value: "sk_or_1234" },
+    ]
+    let r = DualPoolPriorityRouter.from_env(env, 100.0, 10)
+    r.report_outcome("api-spark", "groq_api_key", false, 50.0, 429, 100.0)
+    // At t=400 cooldown expired; recheck probes and promotes api-spark back to rank 0.
+    r.run_background_recheck(
+        400.0,
+        |m: PoolModelEntry, _k: KeySlot| -> ProbeOutcome {
+            if m.model_id == "api-spark" {
+                ProbeOutcome { ok: true, latency_ms: 120.0, status_code: 200, discovered_model: .Some("qwen-new") }
+            } else {
+                ProbeOutcome { ok: true, latency_ms: 600.0, status_code: 200, discovered_model: .None }
+            }
+        },
+    )
+    assert r.models[0].model_id == "api-spark"
+    assert r.models[0].status == "ACTIVE_TOP"
+    assert r.models[0].active_model_name == "qwen-new"
+}

@@ -1,0 +1,278 @@
+/// Parity harness for the dual_pool_priority_router port. Script lines (TAB-separated):
+///   init_env<TAB>NOW<TAB>MAX_EVENTS[<TAB>K=V ...]
+///   init_custom<TAB>NOW<TAB>MAX_EVENTS[<TAB>ID|PROV|POOL|CAP1,CAP2|ACTIVE|LAT|STATUS|K1,K2 ...]
+///   scan<TAB>P1,P2[<TAB>K=V ...]
+///   scan_web<TAB>B1,B2<TAB>I1,I2[<TAB>K=V ...]
+///   select<TAB>NOW<TAB>TASK
+///   report<TAB>NOW<TAB>MODEL_ID<TAB>KEY_ALIAS<TAB>SUCCESS<TAB>LATENCY_MS<TAB>STATUS_CODE
+///   recheck<TAB>NOW[<TAB>MODEL_ID=OK,LAT,CODE,DISCOVERED ...]
+///   telemetry<TAB>NOW
+/// Format matches `compare/run_dual_pool_priority_router_python.py`.
+namespace dual_pool_priority_router_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn pf64(s: str) -> f64 {
+    std.num.parse_f64(s) ?? 0.0
+}
+
+priv fn pu64(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0u64
+}
+
+priv fn pi64(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn fmt1(x: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(x, 1u64)
+}
+
+priv fn split_csv(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "-" || s.is_empty() {
+        return out
+    }
+    for part in s.split(",") {
+        out.push(part.clone())
+    }
+    out
+}
+
+priv fn parse_env_pairs(f: [str], from: u64) -> Vec<dual_pool_priority_router.EnvEntry> {
+    let out: Vec<dual_pool_priority_router.EnvEntry> = []
+    for i in from..f.len() {
+        let raw = f[i]
+        let kv = raw.split("=")
+        let key = if kv.len() > 0 { kv[0].clone() } else { "" }
+        let val = if kv.len() > 1 { kv[1].clone() } else { "" }
+        out.push(dual_pool_priority_router.EnvEntry { key, value: val })
+    }
+    out
+}
+
+priv fn parse_custom_model(raw: str) -> dual_pool_priority_router.PoolModelEntry {
+    let p = raw.split("|")
+    let keys: Vec<dual_pool_priority_router.KeySlot> = []
+    if p.len() > 7 && p[7] != "-" && !p[7].is_empty() {
+        for kp in p[7].split(",") {
+            let ae = kp.split(":")
+            let alias = if ae.len() > 0 { ae[0].clone() } else { "" }
+            let env_k = if ae.len() > 1 { ae[1].clone() } else { alias.clone() }
+            keys.push(dual_pool_priority_router.KeySlot.new(alias, env_k))
+        }
+    }
+    dual_pool_priority_router.PoolModelEntry {
+        model_id: p[0].clone(),
+        provider: p[1].clone(),
+        pool: p[2].clone(),
+        capabilities: split_csv(p[3]),
+        active_model_name: p[4].clone(),
+        latency_ms: pf64(p[5]),
+        status: p[6].clone(),
+        reason: "Initialized",
+        keys,
+        rr_index: 0,
+    }
+}
+
+priv fn fmt_slots(slots: [dual_pool_priority_router.KeySlot]) -> str {
+    if slots.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    for i in 0..slots.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push("${slots[i].alias}:${slots[i].env_key}")
+    }
+    out
+}
+
+priv fn op_init_env(f: [str]) -> dual_pool_priority_router.DualPoolPriorityRouter {
+    let now = pf64(f[1])
+    let max_ev = pu64(f[2])
+    let env = parse_env_pairs(f, 3)
+    dual_pool_priority_router.DualPoolPriorityRouter.from_env(env, now, max_ev)
+}
+
+priv fn op_init_custom(f: [str]) -> dual_pool_priority_router.DualPoolPriorityRouter {
+    let now = pf64(f[1])
+    let max_ev = pu64(f[2])
+    let models: Vec<dual_pool_priority_router.PoolModelEntry> = []
+    for i in 3..f.len() {
+        models.push(parse_custom_model(f[i]))
+    }
+    dual_pool_priority_router.DualPoolPriorityRouter.new(move models, now, max_ev)
+}
+
+priv fn op_scan(f: [str]) -> str {
+    let prefixes = split_csv(f[1])
+    let env = parse_env_pairs(f, 2)
+    let slots = dual_pool_priority_router.scan_keys(prefixes, env)
+    fmt_slots(slots)
+}
+
+priv fn op_scan_web(f: [str]) -> str {
+    let bundles = split_csv(f[1])
+    let indivs = split_csv(f[2])
+    let env = parse_env_pairs(f, 3)
+    let slots = dual_pool_priority_router.scan_web_keys(bundles, indivs, env)
+    fmt_slots(slots)
+}
+
+priv fn op_select(mut router: dual_pool_priority_router.DualPoolPriorityRouter, f: [str]) -> str {
+    let now = pf64(f[1])
+    let task = f[2]
+    match router.select_best_model(task, now) {
+        .Some(sel) => "${sel.model.model_id} ${sel.slot.alias} ${sel.model.active_model_name} ${sel.model.status}",
+        .None => "none",
+    }
+}
+
+priv fn op_report(mut router: dual_pool_priority_router.DualPoolPriorityRouter, f: [str]) -> str {
+    let now = pf64(f[1])
+    let model_id = f[2]
+    let key_alias = f[3]
+    let success = f[4] == "1"
+    let lat = pf64(f[5])
+    let code = pi64(f[6])
+    router.report_outcome(model_id, key_alias, success, lat, code, now)
+    "ok"
+}
+
+priv fn parse_probe_outcome(raw: str) -> dual_pool_priority_router.ProbeOutcome {
+    let p = raw.split(",")
+    let ok = p[0] == "1"
+    let lat = pf64(p[1])
+    let code = pi64(p[2])
+    let disc: Option<str> = if p.len() > 3 && p[3] != "-" {
+        if p[3] == "empty" { .Some("") } else { .Some(p[3].clone()) }
+    } else {
+        .None
+    }
+    dual_pool_priority_router.ProbeOutcome { ok, latency_ms: lat, status_code: code, discovered_model: disc }
+}
+
+priv fn op_recheck(mut router: dual_pool_priority_router.DualPoolPriorityRouter, f: [str]) -> str {
+    let now = pf64(f[1])
+    let table: Map<str, dual_pool_priority_router.ProbeOutcome> = Map.new()
+    for i in 2..f.len() {
+        let kv = f[i].split("=")
+        if kv.len() >= 2 {
+            table.insert_str_view(kv[0], parse_probe_outcome(kv[1]))
+        }
+    }
+    let probed: Vec<str> = []
+    router.run_background_recheck(
+        now,
+        |m: dual_pool_priority_router.PoolModelEntry, k: dual_pool_priority_router.KeySlot| -> dual_pool_priority_router.ProbeOutcome {
+            probed.push("${m.model_id}:${k.alias}")
+            match table.lookup_str(m.model_id) {
+                .Some(o) => o,
+                .None => dual_pool_priority_router.ProbeOutcome {
+                    ok: true,
+                    latency_ms: 500.0,
+                    status_code: 200,
+                    discovered_model: .None,
+                },
+            }
+        },
+    )
+    if probed.len() == 0 {
+        return "probed=-"
+    }
+    let out = "probed="
+    for i in 0..probed.len() {
+        if i > 0 {
+            out.push(",")
+        }
+        out.push(probed[i])
+    }
+    out
+}
+
+priv fn op_telemetry(router: dual_pool_priority_router.DualPoolPriorityRouter, f: [str]) -> str {
+    let now = pf64(f[1])
+    let snap = router.live_telemetry(now)
+    let out = "pl=["
+    let first_p = true
+    for row in snap.priority_list {
+        if !first_p {
+            out.push(";")
+        }
+        first_p = false
+        out.push("#${row.rank}:${row.model_id}:${row.status}:${fmt1(row.latency_ms)}:${row.active_model}:${row.reason}")
+    }
+    out.push("] kh=[")
+    let first_k = true
+    for kh in snap.key_pool_health {
+        if !first_k {
+            out.push(";")
+        }
+        first_k = false
+        out.push("${kh.model_id}:${kh.total_keys}/${kh.healthy_keys}/${kh.cooldown_keys}")
+    }
+    out.push("] ev=[")
+    let first_e = true
+    for ev in snap.recent_events {
+        if !first_e {
+            out.push(";")
+        }
+        first_e = false
+        out.push("${fmt1(ev.ts)}:${ev.message}")
+    }
+    out.push("]")
+    out
+}
+
+priv fn run(text: str) -> str {
+    let empty_env: Vec<dual_pool_priority_router.EnvEntry> = []
+    let router = dual_pool_priority_router.DualPoolPriorityRouter.from_env(empty_env, 0.0, 50)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "init_env" {
+                router = op_init_env(f)
+                out.push("ok ${router.models.len()}")
+            } else if op == "init_custom" {
+                router = op_init_custom(f)
+                out.push("ok ${router.models.len()}")
+            } else if op == "scan" {
+                out.push(op_scan(f))
+            } else if op == "scan_web" {
+                out.push(op_scan_web(f))
+            } else if op == "select" {
+                out.push(op_select(mut router, f))
+            } else if op == "report" {
+                out.push(op_report(mut router, f))
+            } else if op == "recheck" {
+                out.push(op_recheck(mut router, f))
+            } else if op == "telemetry" {
+                out.push(op_telemetry(router, f))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
