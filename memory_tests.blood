@@ -1,0 +1,75 @@
+/// Unit tests for `memory.blood` and `memory_harness.blood`.
+namespace memory
+
+test "score computes Jaccard overlap on lowercase ASCII word tokens" {
+    assert score("Hello, World!", "world hello") == 1.0
+    assert score("alpha beta", "beta gamma") == 1.0 / 3.0
+    assert score("", "alpha") == 0.0
+    assert score("alpha", "!!!") == 0.0
+    assert score("foo_bar 123", "FOO_BAR 123 456") == 2.0 / 3.0
+}
+
+test "MemoryStore upsert, stable search tie-breaking, negative top_k, and UB-050 empty namespace" {
+    let st = MemoryStore.new()
+    let empty_meta = std.json.Value.parse("{}")?
+    let _ = st.store("alpha beta", "ns1", .Some("a"), "mem-1", empty_meta, 100.0)
+    let _ = st.store("alpha beta", "ns1", .Some("b"), "mem-2", empty_meta, 101.0)
+    let _ = st.store("alpha gamma", "ns2", .Some("a"), "mem-3", empty_meta, 102.0)
+    // Upsert id="a" in ns1 moves it to the end without touching ns2's id="a".
+    let _ = st.store("alpha beta", "ns1", .Some("a"), "mem-4", empty_meta, 103.0)
+    assert st.count(.None) == 3
+    assert st.count(.Some("ns1")) == 2
+    assert st.count(.Some("ns2")) == 1
+
+    // Equal scores preserve insertion order: "b" came before re-upserted "a".
+    let hits = st.search("alpha beta", 5, .Some("ns1"), 0.0)
+    assert hits.len() == 2
+    assert hits[0].id == "b"
+    assert hits[1].id == "a"
+
+    // Negative top_k slices like Python `scored[:-1]`.
+    let neg_hits = st.search("alpha beta", -1, .Some("ns1"), 0.0)
+    assert neg_hits.len() == 1
+    assert neg_hits[0].id == "b"
+
+    // UB-050: empty string namespace="" behaves identically to None (counts & clears ALL).
+    assert st.count(.Some("")) == 3
+    assert st.clear(.Some("")) == 3
+    assert st.count(.None) == 0
+}
+
+test "Qdrant helpers: URL, headers, UUIDv5 point_id (UB-052), MD5 embed, and response parser" {
+    assert qdrant_normalize_url("http://localhost:6333///") == "http://localhost:6333"
+    assert qdrant_headers(.None).len() == 1
+    assert qdrant_headers(.Some("")).len() == 1
+    assert qdrant_headers(.Some("secret")).len() == 2
+
+    // Direct UUID after stripping "mem-" (including UB-052 middle "mem-" stripping).
+    assert qdrant_point_id("mem-12345678-1234-1234-1234-1234567890ab") == "12345678-1234-1234-1234-1234567890ab"
+    assert qdrant_point_id("12345678-mem-1234-1234-1234-1234567890ab") == "12345678-1234-1234-1234-1234567890ab"
+    // Non-UUID falls back to RFC 4122 uuid.uuid5(NAMESPACE_DNS, item_id).
+    assert qdrant_point_id("shared-id") == "9ef96604-d127-5708-a906-15a88b7ad83b"
+
+    // MD5 bag-of-words unit-norm vector.
+    let v = qdrant_embed("hello world", 16)
+    assert v.len() == 16
+    let sum_sq: f64 = 0.0
+    for x in v {
+        sum_sq = sum_sq + x * x
+    }
+    assert (sum_sq - 1.0).abs() < 1e-12
+    let z = qdrant_embed("!!!", 8)
+    assert z.len() == 8 && z[0] == 0.0
+
+    // Parse Qdrant response.
+    let resp = "{\"result\":[{\"id\":\"p1\",\"score\":0.87654,\"payload\":{\"id\":\"m1\",\"text\":\"hi\",\"namespace\":\"team\",\"created\":42.5}}]}"
+    match qdrant_parse_search_response(resp) {
+        .None => assert false,
+        .Some(hits) => {
+            assert hits.len() == 1
+            assert hits[0].id == "m1"
+            assert hits[0].score == 0.8765
+            assert hits[0].namespace_name == "team"
+        },
+    }
+}
