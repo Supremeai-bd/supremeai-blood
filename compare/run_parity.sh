@@ -38,6 +38,8 @@ suite text_helpers build/corpus_text_helpers.txt compare/run_text_helpers_python
 
 suite json_helpers compare/corpus/json_helpers.txt compare/run_json_helpers_python.py json_helpers_harness.main
 
+suite correlation compare/corpus/correlation.txt compare/run_correlation_python.py correlation_harness.main
+
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
 suite rate_limit compare/corpus/rate_limit.txt compare/run_rate_python.py rate_harness.main

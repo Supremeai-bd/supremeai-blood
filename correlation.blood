@@ -1,0 +1,149 @@
+/// Port of `apps/core/adaptive_engine/correlation.py` (supremeai @ 9d5065c).
+///
+/// Differences, all deliberate:
+/// - The ContextVar becomes an explicit `Slot` value that the caller passes in and out.
+/// - The default request id uses `uuid4`. Here the caller injects the 16 hex digits
+///   (`Slot.current(fresh)` gives `req-<fresh>`). The Python side is driven by a fixed uuid.
+/// - `Ctx.from_fields` requires `request_id`. Python would fill it with a random uuid, and a random
+///   value cannot be checked for parity.
+/// - `extra` (the free-form dict) is not ported. No caller in the codebase sets it, and `child`
+///   only copied it.
+/// - Keys are the Python keyword names. An unknown key fails, as Python raises TypeError.
+namespace correlation
+
+pub struct Ctx {
+    pub request_id: str,
+    pub task_id: Option<str>,
+    pub job_id: Option<str>,
+    pub deployment_id: Option<str>,
+    pub resource_id: Option<str>,
+    pub capability_id: Option<str>,
+    pub audit_id: Option<str>,
+    pub user_id: Option<str>,
+    pub tenant_id: Option<str>,
+}
+
+/// One `key=value` pair (override, header, or constructor field).
+pub struct Field {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct CorrelationError {
+    pub why: str,
+}
+
+/// The explicit replacement for the ContextVar: holds the bound correlation, if any.
+pub struct Slot {
+    pub cur: Option<Ctx>,
+}
+
+pub fn Ctx.with_request_id(request_id: str) -> Ctx {
+    Ctx {
+        request_id: request_id,
+        task_id: .None,
+        job_id: .None,
+        deployment_id: .None,
+        resource_id: .None,
+        capability_id: .None,
+        audit_id: .None,
+        user_id: .None,
+        tenant_id: .None,
+    }
+}
+
+/// Sets one field by its Python keyword name. Unknown names fail, like Python's TypeError.
+priv fn set_field(mut c: Ctx, key: str, value: str) -> Ctx fails { CorrelationError } {
+    if key == "request_id" {
+        c.request_id = value.clone()
+    } else if key == "task_id" {
+        c.task_id = .Some(value.clone())
+    } else if key == "job_id" {
+        c.job_id = .Some(value.clone())
+    } else if key == "deployment_id" {
+        c.deployment_id = .Some(value.clone())
+    } else if key == "resource_id" {
+        c.resource_id = .Some(value.clone())
+    } else if key == "capability_id" {
+        c.capability_id = .Some(value.clone())
+    } else if key == "audit_id" {
+        c.audit_id = .Some(value.clone())
+    } else if key == "user_id" {
+        c.user_id = .Some(value.clone())
+    } else if key == "tenant_id" {
+        c.tenant_id = .Some(value.clone())
+    } else {
+        fail CorrelationError { why: "unknown correlation field" }
+    }
+    c
+}
+
+/// Python `CorrelationContext(**kwargs)`, with `request_id` required (see the header).
+pub fn Ctx.from_fields(fields: [Field]) -> Ctx fails { CorrelationError } {
+    let c = Ctx.with_request_id("")
+    let seen = false
+    for f in fields {
+        c = set_field(move c, f.key.clone(), f.value.clone())?
+        if f.key == "request_id" {
+            seen = true
+        }
+    }
+    if !seen {
+        fail CorrelationError { why: "request_id is required (uuid default is injected)" }
+    }
+    c
+}
+
+/// Python `child(**overrides)`: a copy of `c` with the overrides applied.
+pub fn Ctx.child(c: Ctx, overrides: [Field]) -> Ctx fails { CorrelationError } {
+    let out = c.clone()
+    for o in overrides {
+        out = set_field(move out, o.key.clone(), o.value.clone())?
+    }
+    out
+}
+
+priv fn push_if_truthy(mut h: Vec<Field>, key: str, v: Option<str>) {
+    if v is .Some(x) {
+        if x.len() > 0 {
+            h.push(Field { key: key, value: x.clone() })
+        }
+    }
+}
+
+priv fn or_empty(v: Option<str>) -> str {
+    if v is .Some(x) {
+        return x.clone()
+    }
+    ""
+}
+
+/// Python `as_headers()`, in the same key order. Empty values are dropped, except the audit id.
+pub fn Ctx.headers(c: Ctx) -> Vec<Field> {
+    let h: Vec<Field> = []
+    h.push(Field { key: "x-correlation-request-id", value: c.request_id.clone() })
+    h.push(Field { key: "x-correlation-audit-id", value: or_empty(c.audit_id.clone()) })
+    push_if_truthy(mut h, "x-correlation-task-id", c.task_id.clone())
+    push_if_truthy(mut h, "x-correlation-job-id", c.job_id.clone())
+    push_if_truthy(mut h, "x-correlation-deployment-id", c.deployment_id.clone())
+    push_if_truthy(mut h, "x-correlation-resource-id", c.resource_id.clone())
+    push_if_truthy(mut h, "x-correlation-capability-id", c.capability_id.clone())
+    push_if_truthy(mut h, "x-correlation-tenant-id", c.tenant_id.clone())
+    h
+}
+
+/// Python `current_correlation()`: the bound context, or a new one (request id from `fresh`) that is bound.
+pub fn Slot.current(mut s: Slot, fresh: str) -> Ctx {
+    let cur = s.cur.clone()
+    if cur is .Some(c) {
+        return c
+    }
+    let c = Ctx.with_request_id("req-${fresh}")
+    s.cur = .Some(c.clone())
+    c
+}
+
+/// Python `bind_correlation(ctx)`.
+pub fn Slot.bind(mut s: Slot, c: Ctx) {
+    s.cur = .Some(c)
+}

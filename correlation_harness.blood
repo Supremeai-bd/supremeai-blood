@@ -1,0 +1,124 @@
+/// Parity harness for the correlation port. Reads an operation script on stdin, one line per op.
+/// The script is stateful: the Slot persists across lines, like the ContextVar in the original.
+/// Lines (TAB-separated; FIELD is KEY=VALUE, values never hold `=`, `|` or TAB):
+///   cur<TAB>FRESH16          -> dump of current(); binds `req-FRESH16` if nothing is bound
+///   new<TAB>FIELD...         -> binds a new context, prints its dump
+///   bind<TAB>FIELD...        -> binds a new context, prints `ok`
+///   child<TAB>FIELD...       -> prints dump of current().child(**overrides); binds nothing
+///   headers                  -> current().as_headers() as KEY=VALUE joined by `|`
+///   dump                     -> dump of current()
+/// Dump: `request_id=..` then `KEY=VALUE` for each optional field that is not None, in field order.
+/// Format matches `compare/run_correlation_python.py`.
+namespace correlation_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Parses the `KEY=VALUE` parts starting at index `from`.
+priv fn fields_from(f: [str], from: u64) -> Vec<correlation.Field> {
+    let out: Vec<correlation.Field> = []
+    for i in from..f.len() {
+        let kv = f[i].split("=")
+        out.push(correlation.Field { key: kv[0].clone(), value: kv[1].clone() })
+    }
+    out
+}
+
+priv fn opt_line(key: str, v: Option<str>) -> str {
+    if v is .Some(x) {
+        return "|${key}=${x}"
+    }
+    ""
+}
+
+/// Dump of a context in the fixed field order, `None` fields left out.
+priv fn dump(c: correlation.Ctx) -> str {
+    let out = "request_id=${c.request_id}"
+    out.push(opt_line("task_id", c.task_id.clone()))
+    out.push(opt_line("job_id", c.job_id.clone()))
+    out.push(opt_line("deployment_id", c.deployment_id.clone()))
+    out.push(opt_line("resource_id", c.resource_id.clone()))
+    out.push(opt_line("capability_id", c.capability_id.clone()))
+    out.push(opt_line("audit_id", c.audit_id.clone()))
+    out.push(opt_line("user_id", c.user_id.clone()))
+    out.push(opt_line("tenant_id", c.tenant_id.clone()))
+    out
+}
+
+priv fn op_new(mut slot: correlation.Slot, f: [str]) -> str fails { correlation.CorrelationError } {
+    let c = correlation.Ctx.from_fields(fields_from(f, 1))?
+    correlation.Slot.bind(mut slot, c.clone())
+    dump(c)
+}
+
+priv fn op_bind(mut slot: correlation.Slot, f: [str]) -> str fails { correlation.CorrelationError } {
+    let c = correlation.Ctx.from_fields(fields_from(f, 1))?
+    correlation.Slot.bind(mut slot, c)
+    "ok"
+}
+
+priv fn op_child(mut slot: correlation.Slot, f: [str]) -> str fails { correlation.CorrelationError } {
+    let c = correlation.Slot.current(mut slot, "0000000000000000")
+    dump(correlation.Ctx.child(c, fields_from(f, 1))?)
+}
+
+priv fn op_headers(mut slot: correlation.Slot) -> str {
+    let c = correlation.Slot.current(mut slot, "0000000000000000")
+    let out = ""
+    let first = true
+    for h in correlation.Ctx.headers(c) {
+        if !first {
+            out.push("|")
+        }
+        first = false
+        out.push(h.key.clone())
+        out.push("=")
+        out.push(h.value.clone())
+    }
+    out
+}
+
+priv fn run(text: str) -> str {
+    let slot = correlation.Slot { cur: .None }
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "cur" {
+                let fresh = f[1]
+                let c = correlation.Slot.current(mut slot, fresh)
+                out.push(dump(c))
+            } else if op == "new" {
+                out.push(op_new(mut slot, f) catch { correlation.CorrelationError { .. } => "err" })
+            } else if op == "bind" {
+                out.push(op_bind(mut slot, f) catch { correlation.CorrelationError { .. } => "err" })
+            } else if op == "child" {
+                out.push(op_child(mut slot, f) catch { correlation.CorrelationError { .. } => "err" })
+            } else if op == "headers" {
+                out.push(op_headers(mut slot))
+            } else if op == "dump" {
+                let c = correlation.Slot.current(mut slot, "0000000000000000")
+                out.push(dump(c))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
