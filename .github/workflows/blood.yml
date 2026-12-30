@@ -27,21 +27,30 @@ jobs:
         run: blood --version
 
       - name: Check
-        run: blood check
+        run: |
+          mkdir -p build
+          set -o pipefail
+          blood check 2>&1 | tee build/blood-check.log
 
       - name: Lint
-        run: blood lint
+        run: |
+          set -o pipefail
+          blood lint 2>&1 | tee build/blood-lint.log
 
       - name: Unit tests
-        run: blood test
+        run: |
+          set -o pipefail
+          blood test 2>&1 | tee build/blood-test.log
 
       - name: Python vs Blood parity
-        run: bash compare/run_parity.sh
+        run: |
+          set -o pipefail
+          bash compare/run_parity.sh 2>&1 | tee build/blood-parity.log
 
-      - name: Upload parity outputs
+      - name: Upload logs and outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: parity-outputs
-          path: build/out_*.txt
-          if-no-files-found: ignore
+          name: blood-logs
+          path: build/
+          if-no-files-found: warn
