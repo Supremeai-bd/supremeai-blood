@@ -1,0 +1,182 @@
+/// Parity harness for the text_helpers port. Reads an operation script on stdin, prints one line per op.
+/// Script line: `OP<TAB>TEXT`. OP is `md`, `strip` or `lines`.
+/// TEXT escapes: \n \r \t \v \f \\ \uHHHH (exactly 4 hex digits). Other characters are literal.
+/// Output escapes: \n \r \t \v \f \\ and \uHHHH for other control, C1 and U+2028/2029 code points.
+/// Format matches `compare/run_text_helpers_python.py`.
+/// The harness uses only `/` and `%`, not bit operators (none are documented for v0.0.28).
+namespace text_helpers_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn hex_digit(c: u32) -> u32 {
+    if c >= 48 && c <= 57 {
+        return c - 48
+    }
+    if c >= 97 && c <= 102 {
+        return c - 87
+    }
+    c - 55
+}
+
+/// Four hex digits at `at`, read from the borrowed slice.
+priv fn hex4(raw: [u32], at: u64) -> u32 {
+    let v: u32 = 0
+    let k: u64 = 0
+    while k < 4 {
+        v = v * 16 + hex_digit(raw[at + k])
+        k += 1
+    }
+    v
+}
+
+/// Decodes the script escapes into code points. A trailing lone backslash is literal.
+priv fn unescape(s: str) -> Vec<u32> {
+    let raw: Vec<u32> = []
+    for ch in s.chars() {
+        let u: u32 = ch
+        raw.push(u)
+    }
+    let out: Vec<u32> = []
+    let n: u64 = raw.len()
+    let i: u64 = 0
+    while i < n {
+        if raw[i] == 92 && i + 1 < n {
+            let e = raw[i + 1]
+            if e == 110 {
+                out.push(10)
+                i += 2
+            } else if e == 114 {
+                out.push(13)
+                i += 2
+            } else if e == 116 {
+                out.push(9)
+                i += 2
+            } else if e == 118 {
+                out.push(11)
+                i += 2
+            } else if e == 102 {
+                out.push(12)
+                i += 2
+            } else if e == 92 {
+                out.push(92)
+                i += 2
+            } else if e == 117 {
+                out.push(hex4(raw, i + 2))
+                i += 6
+            } else {
+                out.push(e)
+                i += 2
+            }
+        } else {
+            out.push(raw[i])
+            i += 1
+        }
+    }
+    out
+}
+
+/// Lowercase hex digit for 0..15.
+priv fn hex_char(n: u32) -> u8 {
+    if n < 10 {
+        return (48 + n).to_u8()
+    }
+    (87 + n).to_u8()
+}
+
+/// UTF-8 bytes of one code point, by arithmetic only.
+priv fn push_utf8(mut b: std.bytes.Bytes, c: u32) {
+    if c < 128 {
+        b.push_byte(c.to_u8())
+    } else if c < 2048 {
+        b.push_byte((192 + c / 64).to_u8())
+        b.push_byte((128 + c % 64).to_u8())
+    } else if c < 65536 {
+        b.push_byte((224 + c / 4096).to_u8())
+        b.push_byte((128 + (c / 64) % 64).to_u8())
+        b.push_byte((128 + c % 64).to_u8())
+    } else {
+        b.push_byte((240 + c / 262144).to_u8())
+        b.push_byte((128 + (c / 4096) % 64).to_u8())
+        b.push_byte((128 + (c / 64) % 64).to_u8())
+        b.push_byte((128 + c % 64).to_u8())
+    }
+}
+
+/// Escapes code points for output, the same way as the Python driver's `esc`.
+priv fn escape_out(cps: Vec<u32>) -> str fails { std.Malformed } {
+    let b = std.bytes.Bytes.new()
+    for c in cps {
+        if c == 10 {
+            b.push_str("\\n")
+        } else if c == 13 {
+            b.push_str("\\r")
+        } else if c == 9 {
+            b.push_str("\\t")
+        } else if c == 11 {
+            b.push_str("\\v")
+        } else if c == 12 {
+            b.push_str("\\f")
+        } else if c == 92 {
+            b.push_str("\\\\")
+        } else if c < 32 || (c >= 127 && c <= 159) || c == 8232 || c == 8233 {
+            b.push_str("\\u")
+            b.push_byte(hex_char((c / 4096) % 16))
+            b.push_byte(hex_char((c / 256) % 16))
+            b.push_byte(hex_char((c / 16) % 16))
+            b.push_byte(hex_char(c % 16))
+        } else {
+            push_utf8(mut b, c)
+        }
+    }
+    b.to_str()?
+}
+
+priv fn run(text: str) -> str fails { std.Malformed } {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f: Vec<str> = line.split("\t")
+            let cps = unescape(f[1])
+            if f[0] == "md" {
+                out.push(escape_out(text_helpers.strip_markdown_code_block(cps))?)
+                out.push("\n")
+            } else if f[0] == "strip" {
+                out.push(escape_out(text_helpers.py_strip(cps))?)
+                out.push("\n")
+            } else if f[0] == "lines" {
+                let parts = text_helpers.py_splitlines(cps)
+                if parts.len() == 0 {
+                    out.push("-\n")
+                } else {
+                    let first = true
+                    for p in parts {
+                        if !first {
+                            out.push("|")
+                        }
+                        first = false
+                        out.push(escape_out(p)?)
+                    }
+                    out.push("\n")
+                }
+            } else {
+                out.push("err\n")
+            }
+        }
+    }
+    out
+}

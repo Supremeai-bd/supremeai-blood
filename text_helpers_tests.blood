@@ -1,0 +1,86 @@
+/// Unit tests for the text_helpers port. Expected values come from the upstream Python reference.
+namespace text_helpers
+
+priv fn cps(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for ch in s.chars() {
+        let u: u32 = ch
+        out.push(u)
+    }
+    out
+}
+
+/// True when the code points equal the code points of `s`.
+priv fn same(v: Vec<u32>, s: str) -> bool {
+    let w = cps(s)
+    if v.len() != w.len() {
+        return false
+    }
+    let k: u64 = 0
+    while k < w.len() {
+        if v[k] != w[k] {
+            return false
+        }
+        k += 1
+    }
+    true
+}
+
+test "fenced python block loses both fence lines" {
+    assert same(strip_markdown_code_block(cps("```python\nprint(1)\n```")), "print(1)")
+}
+
+test "trailing blank lines after the closing fence are stripped" {
+    assert same(strip_markdown_code_block(cps("```\nx\n```\n\n")), "x")
+}
+
+test "text without a leading fence is only stripped" {
+    assert same(strip_markdown_code_block(cps("plain  ")), "plain")
+}
+
+test "a lone fence line stays as it is" {
+    assert same(strip_markdown_code_block(cps("```")), "```")
+}
+
+test "CRLF inside the block becomes LF" {
+    assert same(strip_markdown_code_block(cps("```\na\r\nb\n```")), "a\nb")
+}
+
+/// `pre` + `s` + `post`, where pre and post are single code points.
+priv fn wrap_cp(pre: u32, s: str, post: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    out.push(pre)
+    for c in cps(s) {
+        out.push(c)
+    }
+    out.push(post)
+    out
+}
+
+test "NBSP and ideographic space count as whitespace" {
+    assert same(strip_markdown_code_block(wrap_cp(160, "```\nq\n```", 12288)), "q")
+}
+
+test "U+2028 is a line boundary, so the block is empty" {
+    let v: Vec<u32> = cps("```\n")
+    v.push(8232)
+    for c in cps("\n```") {
+        v.push(c)
+    }
+    assert strip_markdown_code_block(v).len() == 0
+}
+
+test "splitlines treats U+0085 and U+001C as boundaries" {
+    let a: Vec<u32> = cps("a")
+    a.push(133)
+    for c in cps("b") {
+        a.push(c)
+    }
+    assert py_splitlines(a).len() == 2
+    let b: Vec<u32> = cps("a")
+    b.push(28)
+    for c in cps("b") {
+        b.push(c)
+    }
+    assert py_splitlines(b).len() == 2
+}

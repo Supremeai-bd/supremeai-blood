@@ -1,0 +1,102 @@
+/// Port of `apps/core/utils/text_helpers.py` (supremeai @ 9d5065c): `strip_markdown_code_block`.
+///
+/// The text is a `Vec<u32>` of Unicode code points, so the rules match Python's `str`:
+/// - `strip()` removes the code points where CPython's `str.isspace()` is true (`is_py_space`).
+/// - `splitlines()` splits at the code points in `is_line_boundary`; `\r\n` is one boundary.
+///   Both sets were checked against CPython 3.12 for every code point up to U+10FFFF
+///   (see `compare/gen_text_helpers_corpus.py`).
+/// - Blood's own `trim`/`lines` are NOT used: they treat these characters differently.
+namespace text_helpers
+
+pub fn is_py_space(c: u32) -> bool {
+    c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || (c >= 28 && c <= 32) || c == 133 || c == 160 || c == 5760 || (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288
+}
+
+pub fn is_line_boundary(c: u32) -> bool {
+    c == 10 || c == 11 || c == 12 || c == 13 || (c >= 28 && c <= 30) || c == 133 || c == 8232 || c == 8233
+}
+
+/// Python `str.strip()`.
+pub fn py_strip(cps: Vec<u32>) -> Vec<u32> {
+    let n: u64 = cps.len()
+    let a: u64 = 0
+    while a < n && is_py_space(cps[a]) {
+        a += 1
+    }
+    if a == n {
+        let empty: Vec<u32> = []
+        return empty
+    }
+    let b: u64 = n
+    while b > a && is_py_space(cps[b - 1]) {
+        b = b - 1
+    }
+    cps.slice(a, b)
+}
+
+/// Python `str.splitlines()` (without keepends).
+pub fn py_splitlines(cps: Vec<u32>) -> Vec<Vec<u32>> {
+    let n: u64 = cps.len()
+    let out: Vec<Vec<u32>> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = cps[i]
+        if c == 13 && i + 1 < n && cps[i + 1] == 10 {
+            out.push(cps.slice(start, i))
+            i += 2
+            start = i
+        } else if is_line_boundary(c) {
+            out.push(cps.slice(start, i))
+            i += 1
+            start = i
+        } else {
+            i += 1
+        }
+    }
+    if start < n {
+        out.push(cps.slice(start, n))
+    }
+    out
+}
+
+/// Python `s.startswith("```")`.
+pub fn starts_with_fence(cps: Vec<u32>) -> bool {
+    cps.len() >= 3 && cps[0] == 96 && cps[1] == 96 && cps[2] == 96
+}
+
+/// `"\n".join(lines[lo:hi])`, as code points.
+priv fn join_range(lines: Vec<Vec<u32>>, lo: u64, hi: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let k: u64 = lo
+    while k < hi {
+        if k > lo {
+            out.push(10)
+        }
+        for c in lines[k].clone() {
+            out.push(c)
+        }
+        k += 1
+    }
+    out
+}
+
+/// Python `strip_markdown_code_block(text)`: removes a leading ``` line and a trailing ``` line.
+pub fn strip_markdown_code_block(text: Vec<u32>) -> Vec<u32> {
+    let stripped = py_strip(text)
+    if !starts_with_fence(stripped.clone()) {
+        return stripped
+    }
+    let lines = py_splitlines(stripped)
+    let lo: u64 = 0
+    let hi: u64 = lines.len()
+    if hi > 1 {
+        if starts_with_fence(lines[0].clone()) {
+            lo = 1
+        }
+        if hi > lo && starts_with_fence(py_strip(lines[hi - 1].clone())) {
+            hi = hi - 1
+        }
+    }
+    py_strip(join_range(lines, lo, hi))
+}
