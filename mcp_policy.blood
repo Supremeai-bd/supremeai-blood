@@ -220,8 +220,8 @@ pub fn evaluate(provider: str, action: str) -> Verdict {
 
 /// Python `evaluate_tool`. Unknown tools map to ("unknown", "unknown"), which falls to R3.
 pub fn evaluate_tool(tool_name: str) -> Verdict {
-    let mut prov = "unknown"
-    let mut act = "unknown"
+    let prov = "unknown"
+    let act = "unknown"
     for row in mcp_policy_tools.table() {
         if row.tool == tool_name {
             prov = row.provider
@@ -253,12 +253,12 @@ priv fn verdict_from_effect(effect: str, base: Verdict) -> Verdict {
 pub fn evaluate_tool_with_dynamic_policy(tool_name: str, role: str, client_id: str, grants: Vec<Grant>) -> Verdict {
     let base = evaluate_tool(tool_name)
 
-    let mut found_c = false
-    let mut best_c: i64 = 0
-    let mut eff_c = ""
-    let mut found_r = false
-    let mut best_r: i64 = 0
-    let mut eff_r = ""
+    let found_c = false
+    let best_c: i64 = 0
+    let eff_c = ""
+    let found_r = false
+    let best_r: i64 = 0
+    let eff_r = ""
     for g in grants {
         if g.tool_name == tool_name {
             if g.scope_type == "client" && g.scope_value == client_id {

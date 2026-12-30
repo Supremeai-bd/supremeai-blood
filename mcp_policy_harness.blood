@@ -40,7 +40,7 @@ priv fn grants_copy(src: Vec<mcp_policy.Grant>) -> Vec<mcp_policy.Grant> {
 
 priv fn run(text: str) -> str {
     let out = ""
-    let mut grants: Vec<mcp_policy.Grant> = []
+    let grants: Vec<mcp_policy.Grant> = []
     for line in text.lines() {
         if !line.is_empty() {
             let f: Vec<str> = []
