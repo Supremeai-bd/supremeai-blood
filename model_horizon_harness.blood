@@ -1,0 +1,80 @@
+/// Parity harness for the model_horizon port. Reads an operation script on stdin, prints one line per op.
+/// Format matches `compare/run_model_horizon_python.py`.
+namespace model_horizon_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Empty string (None) prints as `-`.
+priv fn dash(s: str) -> str {
+    if s == "" {
+        return "-"
+    }
+    s.clone()
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        if !line.is_empty() {
+            let f: Vec<str> = []
+            for part in line.split(" ") {
+                f.push(part.clone())
+            }
+            if f[0] == "get" {
+                if model_horizon.has(f[1]) {
+                    try {
+                        let e = model_horizon.lookup(f[1])?
+                        out.push("${e.id}|${e.provider}|${e.official_cutoff}|${e.training_freeze}|${e.status}|${dash(e.successor)}|${dash(e.retired_on)}\n")
+                    } catch {
+                        model_horizon.HorizonError { .. } => out.push("err\n"),
+                    }
+                } else {
+                    out.push("unknown\n")
+                }
+            } else if f[0] == "days" {
+                try {
+                    let n = model_horizon.drift_days(f[1], f[2])?
+                    out.push("${n}\n")
+                } catch {
+                    model_horizon.HorizonError { .. } => out.push("err\n"),
+                }
+            } else if f[0] == "stale" {
+                try {
+                    let b = model_horizon.is_cutoff_stale(f[1], f[2])?
+                    if b {
+                        out.push("true\n")
+                    } else {
+                        out.push("false\n")
+                    }
+                } catch {
+                    model_horizon.HorizonError { .. } => out.push("err\n"),
+                }
+            } else if f[0] == "intercept" {
+                try {
+                    let ev = model_horizon.intercept(f[1], f[2])?
+                    out.push("${ev.kind}|${ev.detail}|${dash(ev.successor)}\n")
+                } catch {
+                    model_horizon.HorizonError { .. } => out.push("err\n"),
+                }
+            } else {
+                out.push("err\n")
+            }
+        }
+    }
+    out
+}

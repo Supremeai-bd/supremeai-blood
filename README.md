@@ -14,6 +14,7 @@ on identical inputs.
 | Rate limit (in-memory) | `apps/gateway/rate_limit.py` | `rate_limit.blood` | pending CI: unit tests + 7,209-op corpus diff (`compare/run_rate_python.py`) |
 | MCP policy (R0–R6, dynamic overlay, DB-free) | `apps/core/mcp_runtime/mcp_policy.py` | `mcp_policy.blood`, `mcp_policy_tools.blood` (generated) | CI green: check, lint, unit tests, 3,124-op corpus diff identical (`compare/run_mcp_policy_python.py`). Upstream drift UB-012/013 kept as-is |
 | MCP allowlist (server table, tool checks) | `apps/core/mcp_runtime/mcp_allowlist.py` | `mcp_allowlist.blood` | CI green: check, lint, unit tests, 1,520-op corpus diff identical (`compare/run_mcp_allowlist_python.py`). Env is an explicit argument |
+| Model horizon (date drift intercept) | `apps/gateway/model_horizon.py` | `model_horizon.blood`, `model_horizon_data.blood` (generated from JSON) | pending CI: unit tests + 2,888-op corpus diff (`compare/run_model_horizon_python.py`). Dates `YYYY-MM-DD`, `as_of` explicit |
 
 Next: fixed rate-limit variant for UB-008 and UB-011, then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
