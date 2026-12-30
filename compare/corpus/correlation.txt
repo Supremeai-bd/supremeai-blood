@@ -1,0 +1,912 @@
+cur	0000000000000000
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=ü-é	deployment_id=0	tenant_id=	resource_id=	job_id=res.x
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	tenant_id=aud-7	capability_id=aud-7	user_id=ü-é	capability_id=ü-é
+cur	fedcba9876543210
+new	request_id=rid-2
+new	request_id=r	capability_id=user	job_id=	capability_id=job_9
+new	request_id=req-a	resource_id=t-1	job_id=res.x	tenant_id=res.x	tenant_id=
+child	user_id=x y
+bind	request_id=ক্রম	capability_id=tenant-z	deployment_id=0	deployment_id=job_9	user_id=t-1	capability_id=x y
+new	request_id=r	tenant_id=tenant-z	audit_id=aud-7	capability_id=user
+dump
+dump
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	tenant_id=res.x
+child	job_id=res.x
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+dump
+cur	0000000000000000
+dump
+cur	0123456789abcdef
+new	request_id=ক্রম	job_id=0	job_id=job_9	audit_id=ü-é	deployment_id=res.x
+new	request_id=rid-2	tenant_id=dep-a
+dump
+dump
+new	request_id=r	tenant_id=job_9
+dump
+bind	request_id=ক্রম	audit_id=0	audit_id=aud-7	capability_id=aud-7	job_id=job_9
+new	request_id=ক্রম	tenant_id=ü-é
+new	request_id=rid-2	capability_id=cap	user_id=user	job_id=aud-7	audit_id=aud-7	user_id=x y
+new	request_id=rid-2	capability_id=dep-a	user_id=res.x
+bind	request_id=r	user_id=x y	user_id=res.x
+dump
+new	request_id=ক্রম	capability_id=t-1
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+dump
+new	request_id=req-a	job_id=cap
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=cap	task_id=dep-a	resource_id=t-1
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+headers
+cur	fedcba9876543210
+dump
+child	deployment_id=cap	job_id=user
+child	task_id=user
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=user	user_id=cap	tenant_id=	resource_id=dep-a
+dump
+headers
+dump
+bind	request_id=ক্রম	job_id=res.x	job_id=user	user_id=ü-é	deployment_id=	user_id=aud-7
+cur	fedcba9876543210
+headers
+child	deployment_id=dep-a	audit_id=ü-é	task_id=user
+dump
+child	audit_id=t-1	user_id=dep-a
+bind	request_id=req-a	resource_id=dep-a	deployment_id=dep-a	audit_id=t-1	deployment_id=cap	audit_id=cap
+child	audit_id=x y	audit_id=tenant-z	capability_id=ü-é
+child	tenant_id=job_9	tenant_id=cap	job_id=tenant-z
+headers
+bind	request_id=req-a
+child	task_id=tenant-z
+bind	request_id=ক্রম	task_id=dep-a	tenant_id=res.x
+new	request_id=r
+dump
+dump
+bind	request_id=rid-2	resource_id=user	capability_id=t-1	capability_id=aud-7	tenant_id=user
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=res.x	task_id=ü-é	deployment_id=user	capability_id=user	capability_id=0
+headers
+new	request_id=rid-2	task_id=user	task_id=0	resource_id=cap	job_id=dep-a	user_id=tenant-z
+bind	request_id=req-a	user_id=res.x	deployment_id=
+headers
+new	request_id=req-a	deployment_id=	job_id=x y	job_id=ü-é	audit_id=res.x
+bind	request_id=req-a	tenant_id=dep-a	capability_id=	tenant_id=t-1	capability_id=dep-a	job_id=res.x
+headers
+bind	request_id=r	resource_id=dep-a	tenant_id=cap	deployment_id=aud-7	job_id=tenant-z
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=cap	task_id=job_9
+headers
+headers
+headers
+dump
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	task_id=x y	task_id=ü-é
+new	request_id=req-a	tenant_id=aud-7	user_id=res.x	capability_id=aud-7
+new	request_id=req-a	user_id=0	resource_id=cap	job_id=0	user_id=0	job_id=x y
+new	request_id=ক্রম
+headers
+headers
+dump
+new	request_id=r	capability_id=	audit_id=job_9	task_id=0
+cur	0000000000000000
+bind	request_id=ক্রম
+headers
+dump
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=cap	bogus=dep-a	task_id=dep-a	capability_id=res.x	task_id=
+dump
+child	job_id=t-1	resource_id=job_9	capability_id=cap
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+child	resource_id=job_9	user_id=user	capability_id=res.x	tenant_id=user
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=job_9	resource_id=cap
+cur	0000000000000000
+headers
+dump
+new	request_id=r	deployment_id=dep-a
+new	request_id=req-a	capability_id=0	task_id=res.x	task_id=aud-7
+child	capability_id=aud-7
+dump
+new	request_id=req-a	audit_id=cap	capability_id=tenant-z	deployment_id=job_9
+new	request_id=req-a	resource_id=tenant-z
+new	request_id=rid-2	resource_id=x y	tenant_id=tenant-z
+new	request_id=ক্রম	audit_id=aud-7	audit_id=x y	job_id=aud-7	resource_id=tenant-z
+dump
+headers
+new	request_id=ক্রম
+dump
+new	request_id=r	user_id=res.x	bogus=x y	audit_id=	capability_id=job_9	user_id=t-1
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=x y	resource_id=aud-7
+bind	request_id=r	audit_id=	tenant_id=ü-é	tenant_id=aud-7	audit_id=
+headers
+child	user_id=job_9	job_id=dep-a	user_id=res.x
+new	request_id=req-a
+cur	fedcba9876543210
+dump
+bind	request_id=ক্রম	resource_id=t-1	job_id=tenant-z	capability_id=user	deployment_id=t-1
+cur	0000000000000000
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	task_id=0	tenant_id=dep-a	task_id=tenant-z
+dump
+bind	request_id=req-a	audit_id=ü-é	audit_id=t-1
+bind	request_id=req-a	deployment_id=res.x	deployment_id=0
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=0	capability_id=cap	tenant_id=user	tenant_id=aud-7
+headers
+cur	0000000000000000
+bind	request_id=ক্রম	resource_id=aud-7	resource_id=user	capability_id=cap	task_id=aud-7	deployment_id=ü-é
+cur	fedcba9876543210
+bind	request_id=rid-2	tenant_id=0	job_id=job_9
+cur	fedcba9876543210
+new	request_id=ক্রম	tenant_id=cap	resource_id=res.x	user_id=x y	user_id=ü-é	resource_id=t-1
+dump
+dump
+cur	0000000000000000
+dump
+new	request_id=ক্রম	tenant_id=res.x	deployment_id=aud-7
+child	capability_id=0
+new	request_id=rid-2	job_id=res.x
+dump
+new	request_id=r	capability_id=job_9	job_id=x y	capability_id=ü-é	deployment_id=aud-7	resource_id=0
+headers
+child
+dump
+bind	request_id=req-a	task_id=0	job_id=x y	audit_id=	capability_id=dep-a	audit_id=t-1
+cur	0000000000000000
+new	request_id=r	capability_id=tenant-z	tenant_id=dep-a	deployment_id=t-1
+cur	0123456789abcdef
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=ü-é
+dump
+bind	request_id=rid-2	bogus=user	resource_id=0	tenant_id=user	audit_id=ü-é
+bind	request_id=ক্রম	audit_id=0	deployment_id=job_9
+headers
+headers
+new	request_id=rid-2	capability_id=0	resource_id=0
+headers
+new	request_id=ক্রম
+dump
+child	capability_id=x y	capability_id=0	resource_id=aud-7	resource_id=t-1
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=t-1	capability_id=aud-7	job_id=dep-a
+new	request_id=req-a	user_id=dep-a	task_id=job_9	task_id=cap	job_id=tenant-z	resource_id=ü-é
+bind	request_id=rid-2	capability_id=cap	tenant_id=t-1	audit_id=job_9	job_id=user
+headers
+new	request_id=req-a	audit_id=res.x	task_id=ü-é	user_id=dep-a
+headers
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=user	task_id=0	deployment_id=0	audit_id=0
+cur	0000000000000000
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=tenant-z	user_id=job_9	deployment_id=ü-é
+new	request_id=r	job_id=ü-é	capability_id=aud-7
+new	request_id=rid-2	user_id=aud-7	task_id=res.x	audit_id=tenant-z	task_id=job_9	job_id=
+new	request_id=req-a	job_id=t-1	deployment_id=tenant-z	resource_id=tenant-z	task_id=job_9
+new	request_id=r	audit_id=aud-7	bogus=	deployment_id=t-1
+child	capability_id=cap	capability_id=	deployment_id=x y
+bind	request_id=ক্রম	tenant_id=dep-a
+headers
+dump
+headers
+cur	0000000000000000
+new	request_id=r
+new	request_id=req-a
+dump
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=job_9	task_id=ü-é	tenant_id=tenant-z	audit_id=aud-7
+new	request_id=ক্রম	tenant_id=0	task_id=user	deployment_id=dep-a
+child	task_id=tenant-z	job_id=job_9	capability_id=job_9
+dump
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	tenant_id=aud-7	audit_id=x y	resource_id=ü-é
+dump
+dump
+headers
+new	request_id=r	task_id=ü-é	capability_id=	user_id=dep-a
+new	request_id=ক্রম	audit_id=tenant-z	deployment_id=job_9	user_id=0
+headers
+dump
+cur	fedcba9876543210
+headers
+cur	0123456789abcdef
+cur	fedcba9876543210
+headers
+dump
+headers
+new	request_id=r	job_id=cap	user_id=dep-a
+headers
+new	request_id=rid-2	job_id=res.x	task_id=job_9
+dump
+bind	request_id=rid-2
+child	job_id=tenant-z	capability_id=t-1	job_id=cap	task_id=tenant-z
+dump
+bind	request_id=req-a	deployment_id=0	resource_id=x y	resource_id=cap	deployment_id=user
+new	request_id=req-a
+headers
+bind	request_id=ক্রম	resource_id=x y	audit_id=user	capability_id=x y	resource_id=
+new	request_id=rid-2	bogus=ü-é	tenant_id=	resource_id=
+new	request_id=req-a	resource_id=ü-é	job_id=	audit_id=aud-7	tenant_id=t-1
+cur	0123456789abcdef
+cur	fedcba9876543210
+bind	request_id=rid-2	bogus=user	user_id=job_9	user_id=job_9	bogus=x y
+dump
+new	request_id=ক্রম	user_id=tenant-z	deployment_id=aud-7	capability_id=x y
+dump
+headers
+dump
+new	request_id=ক্রম
+new	request_id=r
+child	deployment_id=tenant-z	task_id=0	capability_id=cap	audit_id=tenant-z
+cur	fedcba9876543210
+headers
+dump
+dump
+cur	0000000000000000
+cur	0123456789abcdef
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	task_id=res.x
+dump
+cur	0123456789abcdef
+headers
+child	resource_id=0	resource_id=	resource_id=dep-a
+headers
+headers
+bind	request_id=req-a	capability_id=tenant-z	user_id=x y
+dump
+cur	fedcba9876543210
+bind	request_id=req-a
+headers
+cur	0123456789abcdef
+dump
+dump
+headers
+new	request_id=ক্রম	task_id=0	tenant_id=user	task_id=ü-é	audit_id=res.x
+new	request_id=ক্রম	resource_id=aud-7	audit_id=user
+dump
+dump
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=cap	capability_id=cap	capability_id=user	resource_id=job_9	task_id=t-1
+new	request_id=req-a	deployment_id=res.x	resource_id=user	task_id=dep-a
+cur	0000000000000000
+dump
+dump
+new	request_id=rid-2	job_id=t-1	tenant_id=tenant-z	resource_id=user	audit_id=cap
+dump
+bind	request_id=rid-2
+cur	fedcba9876543210
+headers
+cur	0000000000000000
+bind	request_id=r
+dump
+headers
+child	audit_id=job_9	deployment_id=x y	capability_id=0	task_id=0	user_id=t-1
+headers
+headers
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=cap	audit_id=aud-7
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	task_id=ü-é
+new	request_id=ক্রম	audit_id=cap	tenant_id=tenant-z	job_id=	resource_id=t-1
+bind	request_id=r	resource_id=	task_id=user	resource_id=x y	capability_id=	job_id=
+bind	request_id=req-a	deployment_id=tenant-z
+headers
+dump
+dump
+child	deployment_id=x y
+headers
+headers
+bind	request_id=ক্রম	deployment_id=dep-a	tenant_id=aud-7
+new	request_id=r	tenant_id=cap	audit_id=	user_id=	audit_id=t-1
+headers
+cur	0000000000000000
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=cap	capability_id=aud-7	task_id=res.x
+dump
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=
+cur	0123456789abcdef
+bind	request_id=rid-2	deployment_id=res.x	capability_id=tenant-z	audit_id=res.x	job_id=aud-7
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=0	task_id=aud-7	job_id=tenant-z	job_id=tenant-z	tenant_id=
+child	deployment_id=res.x	capability_id=res.x	deployment_id=	tenant_id=	audit_id=
+cur	0000000000000000
+child	job_id=res.x
+bind	request_id=req-a	resource_id=res.x
+headers
+headers
+dump
+dump
+new	request_id=r	deployment_id=aud-7
+headers
+cur	0000000000000000
+child	user_id=t-1	user_id=dep-a	user_id=x y	tenant_id=job_9
+new	request_id=ক্রম	resource_id=dep-a	task_id=res.x	tenant_id=job_9	task_id=job_9	task_id=user
+new	request_id=ক্রম	user_id=0	job_id=ü-é
+headers
+child	audit_id=0	user_id=ü-é	user_id=ü-é	audit_id=ü-é
+new	request_id=req-a	user_id=	job_id=	tenant_id=cap	job_id=cap	deployment_id=t-1
+bind	request_id=ক্রম
+bind	request_id=rid-2	user_id=user	deployment_id=ü-é	task_id=	job_id=res.x
+dump
+headers
+new	request_id=req-a	task_id=aud-7	bogus=cap
+dump
+bind	request_id=r	user_id=res.x	resource_id=user
+headers
+new	request_id=rid-2	capability_id=t-1	user_id=dep-a	job_id=user	task_id=	tenant_id=0
+dump
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=ü-é	job_id=cap	user_id=t-1
+bind	request_id=rid-2	audit_id=ü-é	audit_id=res.x
+cur	0123456789abcdef
+dump
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+bind	request_id=rid-2	capability_id=t-1	user_id=	resource_id=job_9
+dump
+headers
+bind	request_id=req-a	user_id=res.x	capability_id=tenant-z
+bind	request_id=ক্রম	user_id=cap	user_id=dep-a
+dump
+dump
+bind	request_id=req-a
+headers
+dump
+bind	request_id=req-a	task_id=x y
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	bogus=ü-é	tenant_id=aud-7	audit_id=tenant-z	tenant_id=dep-a	resource_id=ü-é
+headers
+new	request_id=rid-2	capability_id=aud-7
+dump
+bind	request_id=req-a	capability_id=t-1
+dump
+dump
+new	request_id=ক্রম	audit_id=cap
+headers
+cur	0123456789abcdef
+cur	0000000000000000
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+new	request_id=ক্রম	audit_id=	resource_id=	job_id=x y
+child	deployment_id=ü-é	deployment_id=x y	resource_id=aud-7	job_id=0
+new	request_id=rid-2	capability_id=x y	user_id=aud-7	resource_id=res.x	tenant_id=0	job_id=tenant-z
+headers
+headers
+child	job_id=	tenant_id=dep-a	bogus=0
+cur	0000000000000000
+bind	request_id=rid-2	tenant_id=res.x	user_id=ü-é	tenant_id=ü-é
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=job_9	task_id=aud-7	task_id=0	user_id=job_9	task_id=0
+cur	0000000000000000
+child	deployment_id=0	capability_id=0
+child
+new	request_id=rid-2	deployment_id=tenant-z
+cur	0123456789abcdef
+new	request_id=req-a	resource_id=res.x	user_id=res.x	user_id=tenant-z	deployment_id=res.x	tenant_id=0
+child	audit_id=t-1
+headers
+headers
+bind	request_id=ক্রম	deployment_id=	resource_id=res.x	job_id=cap
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=aud-7	audit_id=t-1	task_id=x y
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=job_9
+cur	0123456789abcdef
+bind	request_id=req-a	bogus=res.x	tenant_id=user	user_id=cap
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=	capability_id=	audit_id=ü-é	user_id=job_9	bogus=cap
+new	request_id=req-a	deployment_id=	audit_id=res.x	job_id=user
+headers
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=res.x	capability_id=dep-a
+dump
+cur	fedcba9876543210
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+new	request_id=ক্রম	user_id=x y
+child	audit_id=0	resource_id=dep-a	capability_id=x y
+dump
+child	deployment_id=dep-a
+cur	0123456789abcdef
+bind	request_id=r	capability_id=job_9	capability_id=res.x	user_id=job_9	audit_id=res.x	resource_id=
+new	request_id=rid-2	job_id=aud-7	tenant_id=tenant-z	task_id=user	deployment_id=job_9	audit_id=job_9
+dump
+new	request_id=ক্রম	user_id=
+dump
+dump
+new	request_id=rid-2	tenant_id=job_9	user_id=0	deployment_id=aud-7	capability_id=ü-é
+new	request_id=rid-2	task_id=tenant-z	capability_id=
+headers
+headers
+headers
+dump
+dump
+dump
+dump
+new	request_id=ক্রম
+cur	0000000000000000
+new	request_id=ক্রম
+headers
+dump
+cur	0000000000000000
+dump
+new	request_id=ক্রম	capability_id=job_9	capability_id=user
+dump
+new	request_id=rid-2
+new	request_id=ক্রম	deployment_id=job_9	resource_id=job_9	tenant_id=ü-é	resource_id=x y	audit_id=ü-é
+headers
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	tenant_id=res.x	resource_id=	capability_id=res.x	user_id=aud-7	job_id=
+dump
+bind	request_id=ক্রম	resource_id=cap	user_id=	audit_id=job_9	capability_id=0	audit_id=t-1
+bind	request_id=rid-2
+child	task_id=tenant-z	deployment_id=t-1	resource_id=cap
+dump
+child	tenant_id=user	deployment_id=aud-7
+new	request_id=req-a	audit_id=job_9	job_id=dep-a	bogus=cap	deployment_id=ü-é	user_id=aud-7
+new	request_id=r
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+headers
+dump
+dump
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=t-1	audit_id=ü-é	job_id=	tenant_id=t-1	tenant_id=
+headers
+headers
+bind	request_id=req-a	task_id=ü-é	tenant_id=ü-é
+new	request_id=rid-2	task_id=dep-a	resource_id=	tenant_id=job_9	task_id=user	bogus=tenant-z
+dump
+child	task_id=user	deployment_id=cap	task_id=cap
+dump
+cur	0123456789abcdef
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=job_9	job_id=t-1	deployment_id=0	bogus=job_9	tenant_id=job_9
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=cap	capability_id=
+dump
+dump
+bind	request_id=r	capability_id=x y	capability_id=res.x
+headers
+headers
+dump
+new	request_id=r	user_id=user
+headers
+bind	request_id=r
+dump
+headers
+headers
+dump
+bind	request_id=req-a	audit_id=aud-7	audit_id=
+headers
+child	tenant_id=x y	capability_id=res.x	audit_id=	tenant_id=user
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=aud-7	task_id=0	tenant_id=user	deployment_id=res.x
+child	tenant_id=ü-é	tenant_id=	tenant_id=0	capability_id=job_9
+bind	request_id=ক্রম
+dump
+bind	request_id=req-a	audit_id=cap
+cur	0000000000000000
+headers
+bind	request_id=r	audit_id=ü-é	tenant_id=dep-a	capability_id=x y
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=res.x
+headers
+new	request_id=ক্রম	capability_id=dep-a
+new	request_id=req-a
+new	request_id=ক্রম	resource_id=cap	resource_id=user	task_id=dep-a
+new	request_id=rid-2	tenant_id=tenant-z	tenant_id=user
+new	request_id=r	tenant_id=t-1	job_id=job_9	user_id=job_9	audit_id=aud-7
+bind	request_id=rid-2	deployment_id=res.x	audit_id=job_9	job_id=t-1	deployment_id=x y	capability_id=user
+cur	0000000000000000
+headers
+new	request_id=req-a	audit_id=x y	audit_id=t-1
+cur	fedcba9876543210
+new	request_id=r
+new	request_id=r	audit_id=dep-a	user_id=aud-7	tenant_id=tenant-z	user_id=aud-7
+dump
+bind	request_id=rid-2	deployment_id=0	task_id=t-1	tenant_id=ü-é	deployment_id=t-1	capability_id=res.x
+bind	request_id=ক্রম
+new	request_id=ক্রম	task_id=x y	capability_id=res.x	resource_id=ü-é	audit_id=dep-a	job_id=x y
+headers
+headers
+new	request_id=rid-2	audit_id=	tenant_id=ü-é	task_id=dep-a	tenant_id=t-1	deployment_id=cap
+bind	request_id=req-a
+new	request_id=rid-2	audit_id=user	task_id=t-1	task_id=aud-7	job_id=
+dump
+dump
+headers
+headers
+bind	request_id=r	user_id=	tenant_id=tenant-z
+dump
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=x y	audit_id=ü-é	audit_id=ü-é
+bind	request_id=r	audit_id=aud-7	tenant_id=tenant-z	tenant_id=t-1	tenant_id=
+headers
+new	request_id=rid-2	resource_id=job_9	user_id=user	task_id=res.x	resource_id=t-1	tenant_id=t-1
+bind	request_id=r	tenant_id=	user_id=user	job_id=0
+child	job_id=res.x	audit_id=cap	job_id=0	user_id=x y	tenant_id=
+dump
+headers
+dump
+headers
+cur	0123456789abcdef
+headers
+headers
+dump
+bind	request_id=r	tenant_id=cap	capability_id=res.x
+cur	0123456789abcdef
+dump
+dump
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=tenant-z	capability_id=aud-7	capability_id=user	resource_id=aud-7
+headers
+headers
+dump
+headers
+new	request_id=rid-2	job_id=dep-a
+headers
+dump
+new	request_id=r	job_id=cap
+new	request_id=ক্রম	deployment_id=res.x	capability_id=aud-7	job_id=dep-a	tenant_id=cap
+new	request_id=r	resource_id=x y	audit_id=res.x	job_id=tenant-z
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=0	bogus=user	tenant_id=aud-7	user_id=aud-7
+cur	0123456789abcdef
+new	request_id=rid-2	task_id=aud-7	deployment_id=dep-a	user_id=x y	user_id=0	audit_id=
+dump
+cur	0000000000000000
+headers
+dump
+dump
+dump
+headers
+bind	request_id=ক্রম	audit_id=dep-a
+new	request_id=rid-2	resource_id=0
+headers
+cur	0123456789abcdef
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=aud-7	deployment_id=dep-a	tenant_id=ü-é	deployment_id=res.x	audit_id=ü-é
+child
+bind	request_id=rid-2	job_id=res.x	deployment_id=aud-7	audit_id=tenant-z
+child	deployment_id=ü-é
+cur	0000000000000000
+headers
+new	request_id=rid-2	user_id=res.x
+new	request_id=r	task_id=0	job_id=ü-é	deployment_id=0	audit_id=dep-a
+headers
+dump
+dump
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=ü-é	task_id=x y	resource_id=res.x	resource_id=t-1
+new	request_id=ক্রম	resource_id=cap
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=ü-é
+dump
+headers
+dump
+new	request_id=ক্রম	task_id=user	task_id=dep-a	user_id=aud-7	deployment_id=t-1	capability_id=t-1
+dump
+headers
+dump
+headers
+dump
+new	request_id=ক্রম	job_id=res.x	bogus=0	deployment_id=t-1
+child	resource_id=cap	resource_id=0	deployment_id=tenant-z
+headers
+new	request_id=req-a	job_id=ü-é	capability_id=aud-7	task_id=cap	deployment_id=job_9	audit_id=user
+child	capability_id=x y	task_id=x y
+new	request_id=req-a	user_id=ü-é	audit_id=	tenant_id=aud-7	capability_id=x y
+headers
+dump
+headers
+child	deployment_id=cap	tenant_id=cap	job_id=0	resource_id=tenant-z	capability_id=0
+new	request_id=ক্রম	audit_id=aud-7	user_id=
+headers
+new	request_id=rid-2	capability_id=0
+new	request_id=ক্রম	task_id=user
+headers
+new	request_id=req-a	bogus=job_9	task_id=res.x	user_id=res.x
+new	request_id=rid-2	audit_id=dep-a
+headers
+cur	0123456789abcdef
+child	job_id=t-1	tenant_id=dep-a	task_id=res.x	audit_id=dep-a	tenant_id=user
+headers
+dump
+headers
+child	deployment_id=cap	job_id=aud-7
+dump
+child	job_id=0
+headers
+headers
+dump
+dump
+dump
+bind	request_id=r	deployment_id=	capability_id=dep-a	deployment_id=t-1	user_id=tenant-z	tenant_id=x y
+dump
+headers
+child
+headers
+child	user_id=x y	task_id=user	user_id=user	job_id=ü-é	audit_id=aud-7
+headers
+dump
+child	user_id=dep-a	job_id=res.x
+headers
+child	audit_id=aud-7	capability_id=dep-a	job_id=res.x	deployment_id=user	resource_id=res.x
+child	capability_id=
+dump
+headers
+child	audit_id=res.x
+dump
+child	task_id=dep-a	capability_id=cap	resource_id=user	audit_id=aud-7	audit_id=0
+dump
+dump
+dump
+new	request_id=req-a	tenant_id=tenant-z	user_id=0
+new	request_id=ক্রম
+cur	0000000000000000
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+bind	request_id=r	user_id=	tenant_id=t-1	deployment_id=t-1
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=x y	capability_id=t-1	job_id=	capability_id=user	job_id=aud-7
+new	request_id=r	job_id=tenant-z	task_id=dep-a
+cur	0000000000000000
+headers
+child	user_id=t-1	task_id=job_9
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=cap	resource_id=cap	deployment_id=res.x
+new	request_id=req-a
+cur	0000000000000000
+dump
+bind	request_id=rid-2	job_id=ü-é	tenant_id=user	task_id=
+headers
+dump
+cur	0123456789abcdef
+bind	request_id=req-a	tenant_id=t-1
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+new	request_id=r	resource_id=x y	capability_id=cap	tenant_id=aud-7
+child	resource_id=job_9	audit_id=user
+dump
+dump
+headers
+bind	request_id=req-a	user_id=0
+dump
+bind	request_id=req-a	deployment_id=dep-a	resource_id=res.x	resource_id=res.x
+headers
+headers
+new	request_id=r	user_id=tenant-z	job_id=dep-a	capability_id=res.x	audit_id=user	resource_id=ü-é
+cur	0123456789abcdef
+new	request_id=r	deployment_id=0	resource_id=job_9	user_id=	tenant_id=x y
+headers
+bind	request_id=req-a	resource_id=ü-é
+child	deployment_id=t-1	deployment_id=0	task_id=cap	tenant_id=user	tenant_id=
+dump
+bind	request_id=req-a	audit_id=0	tenant_id=	audit_id=user	task_id=t-1	capability_id=cap
+bind	request_id=r	audit_id=aud-7
+dump
+headers
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=user	audit_id=t-1	job_id=t-1
+new	request_id=r
+headers
+dump
+new	request_id=rid-2	user_id=job_9
+new	request_id=r
+bind	request_id=ক্রম
+dump
+cur	0000000000000000
+cur	0000000000000000
+new	request_id=req-a
+cur	fedcba9876543210
+bind	request_id=r	task_id=t-1
+headers
+dump
+headers
+headers
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=cap	job_id=res.x	resource_id=job_9
+headers
+headers
+new	request_id=r	job_id=x y	task_id=cap	job_id=dep-a	task_id=	task_id=tenant-z
+child	audit_id=ü-é	user_id=res.x	job_id=res.x	deployment_id=dep-a
+bind	request_id=ক্রম
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=t-1	resource_id=res.x	job_id=0
+headers
+headers
+child	resource_id=res.x	job_id=	deployment_id=	deployment_id=0
+dump
+dump
+bind	request_id=req-a	user_id=0	bogus=res.x	capability_id=aud-7	capability_id=	deployment_id=res.x
+dump
+bind	request_id=req-a	resource_id=aud-7
+new	request_id=req-a	deployment_id=x y
+headers
+dump
+new	request_id=r	bogus=job_9	user_id=x y	bogus=job_9
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=res.x	user_id=cap
+cur	fedcba9876543210
+child	resource_id=job_9	deployment_id=x y	job_id=aud-7	capability_id=cap
+new	request_id=r	audit_id=x y	capability_id=tenant-z	audit_id=job_9
+new	request_id=req-a	audit_id=user	bogus=ü-é
+cur	0000000000000000
+child	capability_id=tenant-z	resource_id=aud-7	deployment_id=user	audit_id=t-1	audit_id=ü-é
+dump
+headers
+headers
+new	request_id=r	job_id=aud-7	bogus=x y	tenant_id=cap	capability_id=
+dump
+new	request_id=rid-2	bogus=ü-é	user_id=aud-7	job_id=tenant-z	tenant_id=user	user_id=dep-a
+cur	0123456789abcdef
+dump
+dump
+dump
+new	request_id=req-a
+new	request_id=req-a	resource_id=tenant-z	audit_id=x y	capability_id=user	tenant_id=res.x
+dump
+new	request_id=rid-2	tenant_id=user	capability_id=	resource_id=cap	tenant_id=cap
+dump
+dump
+child	audit_id=res.x
+new	request_id=req-a	user_id=res.x	job_id=t-1	audit_id=dep-a	resource_id=res.x
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=	capability_id=job_9	task_id=user	tenant_id=aud-7	audit_id=aud-7
+cur	0123456789abcdef
+headers
+new	request_id=ক্রম
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=0	job_id=0
+headers
+dump
+cur	0000000000000000
+dump
+dump
+dump
+new	request_id=r	user_id=aud-7	task_id=res.x	audit_id=	bogus=cap	resource_id=t-1
+dump
+headers
+new	request_id=r	job_id=dep-a	task_id=tenant-z	tenant_id=tenant-z	capability_id=dep-a
+headers
+headers
+new	request_id=req-a	capability_id=ü-é	capability_id=res.x
+bind	request_id=rid-2	capability_id=ü-é	task_id=t-1	audit_id=x y
+headers
+headers
+new	request_id=req-a	user_id=	capability_id=0	deployment_id=res.x	task_id=user
+cur	0000000000000000
+headers
+cur	fedcba9876543210
+new	request_id=ক্রম	audit_id=job_9	bogus=user	tenant_id=t-1	deployment_id=tenant-z	task_id=user
+cur	0000000000000000
+bind	request_id=r	audit_id=tenant-z	capability_id=job_9	user_id=ü-é	job_id=x y
+headers
+new	request_id=r
+dump
+new	request_id=req-a	job_id=job_9	tenant_id=t-1
+child
+bind	request_id=r	capability_id=t-1	deployment_id=job_9	job_id=res.x	resource_id=ü-é	tenant_id=res.x
+bind	request_id=ক্রম
+dump
+new	request_id=ক্রম	resource_id=job_9	tenant_id=	capability_id=x y	task_id=cap	tenant_id=0
+dump
+child
+headers
+new	request_id=rid-2	tenant_id=t-1	tenant_id=job_9
+dump
+headers
+headers
+new	request_id=ক্রম	resource_id=t-1	job_id=x y	tenant_id=cap	bogus=aud-7	capability_id=t-1
+dump
+new	request_id=ক্রম
+cur	0000000000000000
+new	request_id=rid-2	audit_id=0	job_id=dep-a	capability_id=job_9	user_id=0	resource_id=res.x
+new	request_id=r	capability_id=user	tenant_id=x y
+dump
+headers
+headers
+headers
+headers
+bind	request_id=r	tenant_id=t-1	task_id=cap	user_id=user	tenant_id=x y
+new	request_id=rid-2	job_id=0	job_id=x y	user_id=job_9	resource_id=tenant-z
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	capability_id=x y	job_id=0
+child	deployment_id=dep-a	user_id=0	job_id=0	tenant_id=res.x
+bind	request_id=rid-2
+headers
+child	audit_id=user	audit_id=cap	task_id=cap
+dump
+dump
+child	job_id=t-1	tenant_id=user
+cur	fedcba9876543210
+dump
+bind	request_id=ক্রম	capability_id=x y	deployment_id=cap	deployment_id=cap	deployment_id=ü-é	tenant_id=x y
+bind	request_id=req-a	tenant_id=cap	tenant_id=x y	user_id=	capability_id=tenant-z
+dump
+cur	0000000000000000
+dump
+bind	request_id=rid-2	job_id=0	bogus=t-1	job_id=	bogus=
+new	request_id=r	tenant_id=	tenant_id=dep-a
+dump
+cur	fedcba9876543210
+headers
+new	request_id=rid-2	user_id=x y
+new	request_id=rid-2	audit_id=t-1
+headers
+dump
+dump
+new	request_id=rid-2	audit_id=res.x	deployment_id=job_9	resource_id=user
+new	request_id=r	tenant_id=tenant-z
+dump
+new	request_id=req-a	audit_id=t-1	task_id=0
+new	request_id=r	capability_id=x y	job_id=cap
+cur	fedcba9876543210
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	job_id=0	user_id=t-1
+bind	request_id=r	tenant_id=x y	audit_id=res.x	bogus=ü-é	audit_id=x y	tenant_id=t-1
+headers
+dump
+new	request_id=ক্রম	user_id=aud-7	resource_id=cap	tenant_id=x y
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	user_id=aud-7	audit_id=x y	capability_id=t-1	tenant_id=cap
+new	request_id=rid-2	deployment_id=tenant-z	capability_id=dep-a	bogus=dep-a	audit_id=t-1	user_id=
+dump
+new	request_id=r	tenant_id=job_9
+child	capability_id=tenant-z	audit_id=res.x	tenant_id=t-1
+bind	request_id=r	capability_id=job_9	tenant_id=ü-é	audit_id=cap
+headers
+headers
+dump
+new	request_id=req-a	audit_id=ü-é	user_id=0	capability_id=job_9
+new	request_id=req-a	deployment_id=t-1	resource_id=	tenant_id=t-1	tenant_id=aud-7
+bind	request_id=req-a	audit_id=dep-a	resource_id=dep-a	tenant_id=ü-é	tenant_id=aud-7	capability_id=aud-7
+child
+headers
+headers
+new	request_id=ক্রম
+headers
+bind	request_id=req-a	deployment_id=ü-é	task_id=cap
+dump
+headers
+headers
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	resource_id=res.x
+headers
+dump
+new	request_id=req-a	tenant_id=x y	job_id=dep-a	task_id=aud-7
+dump
+new	request_id=r
+dump
+dump
+dump
+dump
+headers
+headers
+cur	0000000000000000
+dump
+cur	0123456789abcdef
+bind	request_id=ক্রম	bogus=0	tenant_id=t-1	user_id=cap	tenant_id=
+new	request_id=ক্রম	resource_id=dep-a	tenant_id=user
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=	task_id=res.x	audit_id=0	deployment_id=user
+cur	0000000000000000
+new	request_id=req-a	task_id=dep-a	capability_id=user	capability_id=res.x
+dump
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	deployment_id=	capability_id=0	deployment_id=x y
+headers
+bind	request_id=rid-2
+new	request_id=req-a	tenant_id=	job_id=x y	resource_id=cap	capability_id=t-1
+cur	0000000000000000
+dump
+new	request_id=ক্রম	tenant_id=job_9
+bind	request_id=rid-2	audit_id=job_9	tenant_id=user	user_id=res.x	resource_id=
+headers
+dump
+dump
+cur	0123456789abcdef
+headers
+dump
+new	request_id=rid-2	deployment_id=res.x	task_id=x y
+dump
+new	request_id=rid-2	resource_id=aud-7	deployment_id=dep-a	job_id=cap	tenant_id=job_9	tenant_id=tenant-z
+bind	request_id=ক্রম	tenant_id=	user_id=user
+dump
+cur	0123456789abcdef
+child	user_id=dep-a	user_id=dep-a
+child	user_id=	tenant_id=dep-a
+new	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+dump
+bind	request_id=r	job_id=	task_id=tenant-z	capability_id=dep-a	job_id=t-1
+dump
+dump
+dump
+dump
+dump
+new	request_id=req-a	user_id=aud-7	audit_id=	resource_id=user	capability_id=res.x
+new	request_id=ক্রম	job_id=x y
+headers
+dump
+bind	request_id=rid-2	resource_id=0	tenant_id=t-1	user_id=aud-7	user_id=res.x
+headers
+bind	request_id=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	audit_id=x y	audit_id=user
+cur	0000000000000000
+new	request_id=r
+bind	request_id=rid-2	deployment_id=cap	job_id=ü-é	user_id=aud-7	user_id=res.x	tenant_id=0
+child	capability_id=aud-7	deployment_id=dep-a	user_id=cap	deployment_id=job_9
+new	request_id=e
+child	task_id=	audit_id=
+headers
+child	request_id=
+headers
+dump
+child	request_id=z	request_id=y
+child	bogus=1
+child	request_id=ok	user_id=u
+bind	request_id=b	user_id=u
+dump

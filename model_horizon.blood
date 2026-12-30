@@ -1,0 +1,160 @@
+/// Port of `apps/gateway/model_horizon.py` (supremeai @ 9d5065c): date arithmetic and drift intercept.
+///
+/// Differences, all deliberate:
+/// - `as_of` is always an explicit argument. Python's `datetime.now()` fallback is not ported.
+/// - The registry is the generated table `model_horizon_data.blood` (built from model_horizon.json),
+///   not a file read at runtime.
+/// - Dates are `YYYY-MM-DD` only. Validation matches Python's `date.fromisoformat` for that form
+///   (year >= 1, real calendar day, leap years). Other forms are refused (Python also refuses
+///   them in the corpus).
+/// - Empty string stands for None in `successor`, `retired_on` and an event's successor.
+namespace model_horizon
+
+pub struct HorizonError {
+    pub why: str,
+}
+
+/// A validated date: `ord` is the day count (proleptic Gregorian), `text` is the input (YYYY-MM-DD).
+pub struct Date {
+    pub ord: i64,
+    pub text: str,
+}
+
+pub struct Entry {
+    pub id: str,
+    pub provider: str,
+    pub official_cutoff: str,
+    pub training_freeze: str,
+    pub status: str,
+    pub successor: str,
+    pub retired_on: str,
+}
+
+/// Python `DriftEvent`.
+pub struct Event {
+    pub kind: str,
+    pub detail: str,
+    pub successor: str,
+}
+
+priv fn digits(s: str, from: u64, to: u64) -> i64 fails { HorizonError } {
+    let v: i64 = 0
+    let i = from
+    while i < to {
+        let b = s.byte(i)
+        if b < 48 || b > 57 {
+            fail HorizonError { why: "non-digit in date" }
+        }
+        v = v * 10 + (b - 48).to_i64()
+        i += 1
+    }
+    v
+}
+
+priv fn is_leap(y: i64) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+}
+
+priv fn days_in_month(y: i64, m: i64) -> i64 {
+    if m == 2 {
+        if is_leap(y) {
+            return 29
+        }
+        return 28
+    }
+    if m == 4 || m == 6 || m == 9 || m == 11 {
+        return 30
+    }
+    31
+}
+
+/// Howard Hinnant's days-from-civil, for y >= 1. Only differences of two results are used.
+priv fn ord_of(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = y / 400
+    let yoe = y - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// Python `date.fromisoformat` for the `YYYY-MM-DD` form.
+pub fn parse_date(s: str) -> Date fails { HorizonError } {
+    if s.len() != 10 || s.byte(4) != 45 || s.byte(7) != 45 {
+        fail HorizonError { why: "date must be YYYY-MM-DD" }
+    }
+    let y = digits(s, 0, 4)?
+    let m = digits(s, 5, 7)?
+    let d = digits(s, 8, 10)?
+    if y < 1 || m < 1 || m > 12 {
+        fail HorizonError { why: "month or year out of range" }
+    }
+    if d < 1 || d > days_in_month(y, m) {
+        fail HorizonError { why: "day out of range for month" }
+    }
+    Date { ord: ord_of(y, m, d), text: s.clone() }
+}
+
+/// True when a registry row has this model id.
+pub fn has(id: str) -> bool {
+    for e in table() {
+        if e.id == id {
+            return true
+        }
+    }
+    false
+}
+
+/// Python `ModelHorizonRegistry.get`. The generator refuses duplicate ids, so the first match is the only match.
+pub fn lookup(id: str) -> Entry fails { HorizonError } {
+    for e in table() {
+        if e.id == id {
+            return e.clone()
+        }
+    }
+    fail HorizonError { why: "model not in horizon registry" }
+}
+
+/// Python `ModelHorizon.drift_days(as_of)`: days past the training freeze, 0 when not past it.
+pub fn drift_days(id: str, as_of: str) -> i64 fails { HorizonError } {
+    let r = parse_date(as_of)?
+    let e = lookup(id)?
+    let f = parse_date(e.training_freeze)?
+    if r.ord <= f.ord {
+        return 0
+    }
+    r.ord - f.ord
+}
+
+/// Python `ModelHorizon.is_cutoff_stale(as_of)`: strictly after the official cutoff.
+pub fn is_cutoff_stale(id: str, as_of: str) -> bool fails { HorizonError } {
+    let r = parse_date(as_of)?
+    let e = lookup(id)?
+    let c = parse_date(e.official_cutoff)?
+    r.ord > c.ord
+}
+
+/// Python `ModelHorizonRegistry.intercept(model_id, as_of)`. The check order is the same as upstream:
+/// unknown, retired, cutoff_stale, freeze_drift, ok.
+pub fn intercept(id: str, as_of: str) -> Event fails { HorizonError } {
+    let r = parse_date(as_of)?
+    if !has(id) {
+        return Event { kind: "unknown", detail: "model not in horizon registry", successor: "" }
+    }
+    let e = lookup(id)?
+    if e.status == "retired" {
+        let when = if e.retired_on == "" { "None" } else { e.retired_on.clone() }
+        return Event { kind: "retired", detail: "model retired on ${when}; use successor", successor: e.successor.clone() }
+    }
+    let c = parse_date(e.official_cutoff)?
+    if r.ord > c.ord {
+        return Event { kind: "cutoff_stale", detail: "query date ${r.text} past official cutoff ${e.official_cutoff}", successor: e.successor.clone() }
+    }
+    let f = parse_date(e.training_freeze)?
+    if r.ord > f.ord {
+        let days = r.ord - f.ord
+        return Event { kind: "freeze_drift", detail: "${days} days past training freeze ${e.training_freeze}", successor: "" }
+    }
+    Event { kind: "ok", detail: "within horizon", successor: "" }
+}

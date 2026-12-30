@@ -1,0 +1,39 @@
+/// Unit tests for the model_registry port. Expected values come from the upstream Python reference.
+namespace model_registry
+
+test "defaults resolve per category and unknown categories use default" {
+    let rows = model_registry_data.defaults()
+    assert resolve_model(rows, "openai", "fast")? == "gpt-4o-mini"
+    assert resolve_model(rows, "openai", "bogus")? == "gpt-4o-mini"
+    assert resolve_model(rows, "groq", "coding")? == "llama-3.1-70b"
+    assert resolve_model(rows, "groq", "fallback")? == "llama-3.1-8b-instant"
+}
+
+test "an empty fallback override fails the whole build (fail-closed)" {
+    let p: Vec<Row> = []
+    p.push(Row { provider: "groq", cat: "fallback", val: Val { text: "", items: [] } })
+    let r = try build(p)
+    assert r.is_err()
+}
+
+test "an unknown provider in the override fails the build" {
+    let p: Vec<Row> = []
+    p.push(Row { provider: "nope", cat: "default", val: Val { text: "x", items: [] } })
+    assert (try build(p)).is_err()
+}
+
+test "a later override wins for the same key" {
+    let p: Vec<Row> = []
+    p.push(Row { provider: "openai", cat: "coding", val: Val { text: "gpt-x", items: [] } })
+    p.push(Row { provider: "openai", cat: "coding", val: Val { text: "gpt-y", items: [] } })
+    let rows = build(p)?
+    assert resolve_model(rows, "openai", "coding")? == "gpt-y"
+}
+
+test "a non-empty env value wins without touching the registry" {
+    let envs: Vec<EnvVar> = []
+    envs.push(EnvVar { key: "OPENAI_MODEL", value: "env-model" })
+    let bad: Vec<Row> = []
+    bad.push(Row { provider: "nope", cat: "default", val: Val { text: "x", items: [] } })
+    assert resolve_from_env(envs, "OPENAI_MODEL", bad, "openai", "default")? == "env-model"
+}

@@ -1,0 +1,35 @@
+/// Unit tests for the correlation port. Expected values come from the upstream Python reference.
+namespace correlation
+
+test "headers keep the Python key order and drop empty optional values" {
+    let fields: Vec<Field> = []
+    fields.push(Field { key: "request_id", value: "r1" })
+    fields.push(Field { key: "task_id", value: "" })
+    fields.push(Field { key: "tenant_id", value: "t9" })
+    let c = Ctx.from_fields(fields)?
+    let h = Ctx.headers(c)
+    assert h.len() == 3
+    assert h[0].key == "x-correlation-request-id" && h[0].value == "r1"
+    assert h[1].key == "x-correlation-audit-id" && h[1].value == ""
+    assert h[2].key == "x-correlation-tenant-id" && h[2].value == "t9"
+}
+
+test "child applies overrides and leaves the parent alone" {
+    let fields: Vec<Field> = []
+    fields.push(Field { key: "request_id", value: "r1" })
+    let parent = Ctx.from_fields(fields)?
+    let ov: Vec<Field> = []
+    ov.push(Field { key: "job_id", value: "j2" })
+    let kid = Ctx.child(parent.clone(), ov)?
+    assert kid.request_id == "r1"
+    assert kid.job_id.is_some()
+    assert parent.job_id.is_none()
+}
+
+test "an unknown field name is refused" {
+    let fields: Vec<Field> = []
+    fields.push(Field { key: "request_id", value: "r1" })
+    fields.push(Field { key: "bogus", value: "x" })
+    let r = Ctx.from_fields(fields) catch { CorrelationError { .. } => Ctx.with_request_id("refused") }
+    assert r.request_id == "refused"
+}

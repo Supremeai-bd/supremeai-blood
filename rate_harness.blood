@@ -1,0 +1,67 @@
+/// Parity harness for the rate-limit port. Reads an operation script on stdin, prints one line per op.
+/// Script: `cfg W M K` (configure) and `check NOW KEY`. Output format matches `compare/run_rate_python.py`.
+namespace rate_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn num(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let lim = rate_limit.SlidingWindowLimiter.unchecked(1, 1, 1)
+    let broken = true
+    for line in text.lines() {
+        if !line.is_empty() {
+            let f: Vec<str> = []
+            for part in line.split(" ") {
+                f.push(part.clone())
+            }
+            if f[0] == "cfg" {
+                try {
+                    lim = rate_limit.SlidingWindowLimiter.new(num(f[1]), num(f[2]), num(f[3]))?
+                    broken = false
+                    out.push("cfg\n")
+                } catch {
+                    rate_limit.LimiterError { .. } => {
+                        broken = true
+                        out.push("err\n")
+                    },
+                }
+            } else if f[0] == "check" {
+                if broken {
+                    out.push("err\n")
+                } else {
+                    try {
+                        let d = lim.check(f[2], num(f[1]))?
+                        let tag = if d.allowed { "allow" } else { "deny" }
+                        let retry = match d.retry_after_s {
+                            .Some(r) => "${r}",
+                            .None => "-",
+                        }
+                        out.push("${tag} ${d.remaining} ${d.reset_epoch} ${retry}\n")
+                    } catch {
+                        rate_limit.LimiterError { .. } => out.push("err\n"),
+                    }
+                }
+            }
+        }
+    }
+    out
+}

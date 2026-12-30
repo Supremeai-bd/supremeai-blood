@@ -1,0 +1,77 @@
+/// Port of `apps/core/mcp_runtime/tower_authz.py` (supremeai @ 9d5065c): tenant and category check
+/// before a Tower tool call.
+///
+/// Differences, all deliberate:
+/// - The async DB loader is replaced by an explicit table `[TenantPolicy]` passed to `authorize`.
+///   A missing tenant is `not registered`, as in Python when the loader returns None.
+/// - The logger call is a side effect, not part of the result, so it is not ported.
+/// - Categories are lowercased by the caller (as `_load_tenant_policy` does in Python).
+/// - `trim` and `lower` are ASCII-level here. Parity is checked on ASCII names (see the corpus).
+namespace tower_authz
+
+pub struct TenantPolicy {
+    pub tenant_id: str,
+    pub status: str,
+    pub allowed_categories: Vec<str>,
+}
+
+pub struct TowerAuthzDenied {
+    pub why: str,
+}
+
+/// Tower tool name to category: `github_create_pr` gives `github`. Empty input gives empty output.
+pub fn tool_category(tool: str) -> str {
+    let parts = tool.trim().lower().split("_")
+    if parts.len() == 0 {
+        return ""
+    }
+    parts[0].clone()
+}
+
+priv fn deny(tool: str, reason: str) fails { TowerAuthzDenied } {
+    fail TowerAuthzDenied { why: "Tower tool '${tool}' denied: ${reason}" }
+}
+
+priv fn has_str(xs: Vec<str>, x: str) -> bool {
+    for y in xs {
+        if y == x {
+            return true
+        }
+    }
+    false
+}
+
+/// The policy for `tenant_id` from the table. The last entry for an id wins, as a dict would.
+priv fn find_tenant(tenants: [TenantPolicy], tenant_id: str) -> Option<TenantPolicy> {
+    let found: Option<TenantPolicy> = .None
+    for t in tenants {
+        if t.tenant_id == tenant_id {
+            found = .Some(t.clone())
+        }
+    }
+    found
+}
+
+/// Python `authorize_tower_invoke`: the policy when the call may proceed, otherwise a denial.
+pub fn authorize(owner: str, tool: str, tenants: [TenantPolicy]) -> TenantPolicy fails { TowerAuthzDenied } {
+    let tenant_id = owner.trim()
+    if tenant_id.len() == 0 || tenant_id == "*" {
+        deny(tool, "no tenant context")?
+    }
+    if tool.trim().len() == 0 {
+        deny(tool, "empty tool name")?
+    }
+    let policy = find_tenant(tenants, tenant_id)
+    if policy is .None {
+        deny(tool, "tenant is not registered in the MCP gateway")?
+    }
+    let p = policy ?? TenantPolicy { tenant_id: "", status: "", allowed_categories: [] }
+    if p.status != "active" {
+        deny(tool, "tenant status is '${p.status}'")?
+    }
+    let category = tool_category(tool)
+    if !has_str(p.allowed_categories.clone(), category) {
+        deny(tool, "category '${category}' is not allowed for this tenant")?
+    }
+    p
+}

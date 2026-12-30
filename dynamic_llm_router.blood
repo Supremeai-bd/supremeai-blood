@@ -1,0 +1,19 @@
+/// Port of `apps/gateway/dynamic_llm_router.py`, a TOMBSTONE (retired 2026-11-26, see the Python header).
+/// Both entry points fail, as the Python ones raise RuntimeError. Nothing else is ported.
+namespace dynamic_llm_router
+
+pub struct RetiredError {
+    pub why: str,
+}
+
+pub struct DynamicLLMRouter {
+    pub retired: bool,
+}
+
+pub fn get_router() fails { RetiredError } {
+    fail RetiredError { why: "gateway.dynamic_llm_router is retired (2026-11-26). Use core.brain.model_router instead." }
+}
+
+pub fn DynamicLLMRouter.new() -> DynamicLLMRouter fails { RetiredError } {
+    fail RetiredError { why: "DynamicLLMRouter is retired (2026-11-26). Use core.brain.model_router instead." }
+}

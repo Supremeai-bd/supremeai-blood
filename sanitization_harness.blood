@@ -1,0 +1,150 @@
+/// Parity harness for the sanitization port. Reads an operation script on stdin and prints one
+/// line per operation. `compare/run_sanitization_python.py` prints the same format.
+///
+/// Script line: `OP REST`, split at the first space.
+///   redact TEXT         -> redacted text
+///   looks TEXT          -> true / false
+///   mask KEY<TAB>VALUE  -> masked value (or the value unchanged)
+///   diag TEXT           -> redacted text (string-input path of redact_diagnostic)
+///
+/// Escapes inside TEXT / KEY / VALUE: `\n` newline, `\t` tab, `\s` space, `\\` backslash.
+/// Output uses the same escapes, so every op prints exactly one line.
+namespace sanitization_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}
+
+/// Read all of stdin as UTF-8 text.
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Index of the first byte `c` in `s`, or the length of `s` if absent.
+priv fn find_byte(s: str, c: u8) -> u64 {
+    let n = std.text.len(s)
+    let i: u64 = 0
+    while i < n {
+        if std.text.byte(s, i) == c {
+            return i
+        }
+        i += 1
+    }
+    n
+}
+
+/// Bytes `from..to` of `s` as a new string.
+priv fn substr(s: str, from: u64, to: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    let i: u64 = from
+    while i < to {
+        b.push_byte(std.text.byte(s, i))
+        i += 1
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// Undo the script escapes.
+priv fn unesc(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let n = std.text.len(s)
+    let i: u64 = 0
+    while i < n {
+        let c = std.text.byte(s, i)
+        if c == 92 && i + 1 < n {
+            let d = std.text.byte(s, i + 1)
+            if d == 110 {
+                b.push_byte(10)
+                i += 2
+            } else if d == 116 {
+                b.push_byte(9)
+                i += 2
+            } else if d == 115 {
+                b.push_byte(32)
+                i += 2
+            } else if d == 92 {
+                b.push_byte(92)
+                i += 2
+            } else {
+                b.push_byte(c)
+                i += 1
+            }
+        } else {
+            b.push_byte(c)
+            i += 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// Apply the script escapes to a value that is printed on one line.
+priv fn esc(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let n = std.text.len(s)
+    let i: u64 = 0
+    while i < n {
+        let c = std.text.byte(s, i)
+        if c == 92 {
+            b.push_byte(92)
+            b.push_byte(92)
+        } else if c == 10 {
+            b.push_byte(92)
+            b.push_byte(110)
+        } else if c == 9 {
+            b.push_byte(92)
+            b.push_byte(116)
+        } else {
+            b.push_byte(c)
+        }
+        i += 1
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let s = sanitization.Sanitizer.new()?
+    let out = ""
+    for line in text.lines() {
+        let n = std.text.len(line)
+        if n > 0 {
+            let sp = find_byte(line, 32)
+            let op = substr(line, 0, sp)
+            let rest = if sp < n { substr(line, sp + 1, n) } else { "" }
+            let rn = std.text.len(rest)
+            if op == "redact" {
+                match s.sanitize(sanitization.Value.Text(unesc(rest))) {
+                    .Text(t) => out.push(esc(t)),
+                    _ => (),
+                }
+                out.push("\n")
+            } else if op == "diag" {
+                out.push(esc(s.redact_diagnostic(unesc(rest))))
+                out.push("\n")
+            } else if op == "looks" {
+                if s.looks_like_secret_value(unesc(rest)) {
+                    out.push("true\n")
+                } else {
+                    out.push("false\n")
+                }
+            } else if op == "mask" {
+                let tab = find_byte(rest, 9)
+                let key = unesc(substr(rest, 0, tab))
+                let vstart = if tab < rn { tab + 1 } else { rn }
+                let value = unesc(substr(rest, vstart, rn))
+                out.push(esc(s.mask_secret_value(key, value)))
+                out.push("\n")
+            }
+        }
+    }
+    out
+}

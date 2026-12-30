@@ -1,0 +1,31 @@
+/// Unit tests for the mcp_allowlist port. Expected values come from the upstream Python reference.
+namespace mcp_allowlist
+
+test "unknown server is refused, every requested tool is denied" {
+    let c = allowed_tools([], "slack", ["x", "y"])
+    assert !c.allowed && c.denied.len() == 2
+}
+
+test "github-reader allows only its three tools" {
+    let envs: Vec<EnvVar> = []
+    envs.push(EnvVar { key: "MCP_ALLOWED_DIR", value: "/ws" })
+    assert allowed_tools(envs, "github-reader", ["issue_read", "get_file_contents"]).allowed
+    let c = allowed_tools(envs, "github-reader", ["issue_write"])
+    assert !c.allowed && c.denied.len() == 1
+}
+
+test "filesystem server embeds MCP_ALLOWED_DIR in its args" {
+    let envs: Vec<EnvVar> = []
+    envs.push(EnvVar { key: "MCP_ALLOWED_DIR", value: "/ws/one" })
+    let servers = get_mcp_servers(envs)
+    let fs = servers[2]
+    assert fs.name == "filesystem" && fs.args[2] == "/ws/one"
+}
+
+test "last assignment of an env key wins" {
+    let envs: Vec<EnvVar> = []
+    envs.push(EnvVar { key: "GITHUB_TOKEN", value: "old" })
+    envs.push(EnvVar { key: "GITHUB_TOKEN", value: "new" })
+    let servers = get_mcp_servers(envs)
+    assert servers[1].env[0].value == "new"
+}

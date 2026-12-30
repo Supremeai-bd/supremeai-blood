@@ -1,0 +1,63 @@
+/// Parity harness for the tower_authz port. Script lines (TAB-separated):
+///   tenant<TAB>ID<TAB>STATUS<TAB>CAT1,CAT2   -> adds to the table (`-` means no categories)
+///   authz<TAB>OWNER<TAB>TOOL                  -> `ok ID` or `denied MESSAGE`
+///   category<TAB>TOOL                         -> the category
+/// Format matches `compare/run_tower_authz_python.py`.
+namespace tower_authz_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn cats_of(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "-" {
+        return out
+    }
+    for c in s.split(",") {
+        out.push(c.lower())
+    }
+    out
+}
+
+priv fn run(text: str) -> str {
+    let tenants: Vec<tower_authz.TenantPolicy> = []
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "tenant" {
+                tenants.push(tower_authz.TenantPolicy { tenant_id: f[1].clone(), status: f[2].clone(), allowed_categories: cats_of(f[3]) })
+                out.push("")
+            } else if op == "authz" {
+                let r = try {
+                    let p = tower_authz.authorize(f[1], f[2], tenants)?
+                    "ok ${p.tenant_id}"
+                } catch {
+                    tower_authz.TowerAuthzDenied { why: m } => "denied ${m}",
+                }
+                out.push(r)
+            } else if op == "category" {
+                out.push(tower_authz.tool_category(f[1]))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

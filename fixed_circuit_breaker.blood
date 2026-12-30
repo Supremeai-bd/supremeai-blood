@@ -1,0 +1,158 @@
+/// FIXED variant of `circuit_breaker.blood` (UB-001, UB-002). Mirrors `reference/python_fixed/`.
+///
+/// Changes vs the upstream port, and nothing else:
+/// - UB-001: a HALF_OPEN probe that never reports back expires after `max(cooldown_s, 1)` seconds,
+///   so a new probe can be admitted instead of the provider staying stuck.
+/// - UB-002: failures while already OPEN do not refresh `opened_at`.
+namespace circuit_breaker_fixed
+
+@derive(Copy, Eq) pub enum CircuitState {
+    Closed,
+    Open,
+    HalfOpen,
+}
+
+pub fn CircuitState.as_str(s: CircuitState) -> str {
+    match s {
+        .Closed => "closed",
+        .Open => "open",
+        .HalfOpen => "half_open",
+    }
+}
+
+@derive(Copy) priv struct ProviderState {
+    state: CircuitState,
+    failure_count: u64,
+    opened_at: u64,
+    in_flight: u64,
+    probe_started_at: u64,
+}
+
+priv fn ProviderState.fresh() -> ProviderState {
+    ProviderState { state: CircuitState.Closed, failure_count: 0, opened_at: 0, in_flight: 0, probe_started_at: 0 }
+}
+
+pub struct CircuitBreaker {
+    pub failure_threshold: u64,
+    pub cooldown_s: u64,
+    pub half_open_max: u64,
+    priv states: Map<str, ProviderState>,
+}
+
+pub fn CircuitBreaker.new(failure_threshold: u64, cooldown_s: u64, half_open_max: u64) -> CircuitBreaker {
+    CircuitBreaker { failure_threshold, cooldown_s, half_open_max, states: Map.new() }
+}
+
+/// Probe expiry in seconds. Upstream has no expiry at all (UB-001). `max(cooldown_s, 1)` keeps
+/// a zero cooldown from making every probe look stale at once.
+priv fn probe_timeout(cb: CircuitBreaker) -> u64 {
+    if cb.cooldown_s > 1 { cb.cooldown_s } else { 1 }
+}
+
+priv fn load_state(mut cb: CircuitBreaker, provider: str) -> ProviderState {
+    match cb.states.lookup_str(provider) {
+        .Some(st) => st,
+        .None => {
+            let fresh = ProviderState.fresh()
+            cb.states.insert_str_view(provider, fresh)
+            fresh
+        },
+    }
+}
+
+/// HALF_OPEN admission. A probe older than `probe_timeout` is treated as lost and its slot is freed.
+priv fn half_open_admit(mut cb: CircuitBreaker, provider: str, st: ProviderState, now: u64) -> bool {
+    let stale = st.in_flight > 0 && now >= st.probe_started_at + probe_timeout(cb)
+    let inflight = if stale { 0 } else { st.in_flight }
+    let admitted = inflight < cb.half_open_max
+    let next_in = if admitted { inflight + 1 } else { inflight }
+    let started = if admitted { now } else { st.probe_started_at }
+    cb.states.insert_str_view(provider, ProviderState {
+        state: CircuitState.HalfOpen,
+        failure_count: st.failure_count,
+        opened_at: st.opened_at,
+        in_flight: next_in,
+        probe_started_at: started,
+    })
+    admitted
+}
+
+pub fn CircuitBreaker.allow(mut cb: CircuitBreaker, provider: str, now: u64) -> bool {
+    let st = load_state(mut cb, provider)
+    match st.state {
+        .Closed => true,
+        .Open => {
+            if now >= st.opened_at + cb.cooldown_s {
+                half_open_admit(mut cb, provider, ProviderState {
+                    state: CircuitState.HalfOpen,
+                    failure_count: st.failure_count,
+                    opened_at: st.opened_at,
+                    in_flight: 0,
+                    probe_started_at: 0,
+                }, now)
+            } else {
+                false
+            }
+        },
+        .HalfOpen => half_open_admit(mut cb, provider, st, now),
+    }
+}
+
+pub fn CircuitBreaker.record_success(mut cb: CircuitBreaker, provider: str) {
+    let st = load_state(mut cb, provider)
+    cb.states.insert_str_view(provider, ProviderState {
+        state: CircuitState.Closed,
+        failure_count: 0,
+        opened_at: st.opened_at,
+        in_flight: 0,
+        probe_started_at: 0,
+    })
+}
+
+/// UB-002 fix: only a CLOSED -> OPEN transition, or a HALF_OPEN failure, sets `opened_at`.
+pub fn CircuitBreaker.record_failure(mut cb: CircuitBreaker, provider: str, now: u64) {
+    let st = load_state(mut cb, provider)
+    let count = st.failure_count + 1
+    let to_open = st.state == CircuitState.HalfOpen
+        || (st.state == CircuitState.Closed && count >= cb.failure_threshold)
+    let next_state = if to_open { CircuitState.Open } else { st.state }
+    let next_opened = if to_open { now } else { st.opened_at }
+    let next_inflight = if to_open { 0 } else { st.in_flight }
+    cb.states.insert_str_view(provider, ProviderState {
+        state: next_state,
+        failure_count: count,
+        opened_at: next_opened,
+        in_flight: next_inflight,
+        probe_started_at: st.probe_started_at,
+    })
+}
+
+pub fn CircuitBreaker.state_of(mut cb: CircuitBreaker, provider: str) -> CircuitState {
+    load_state(mut cb, provider).state
+}
+
+pub fn CircuitBreaker.reset_one(mut cb: CircuitBreaker, provider: str) {
+    let _ = cb.states.remove(provider.clone())
+}
+
+pub fn CircuitBreaker.reset_all(mut cb: CircuitBreaker) {
+    cb.states.clear()
+}
+
+/// Same snapshot format as the upstream port: `snap` then ` name:state:failures`, names sorted.
+pub fn CircuitBreaker.snapshot_line(cb: CircuitBreaker) -> str {
+    let names: Vec<str> = []
+    for k in cb.states.keys_view() {
+        names.push(k.clone())
+    }
+    names.sort()
+    let out = "snap"
+    for n in names {
+        match cb.states.lookup_str(n) {
+            .Some(st) => out.push(" ${n}:${st.state.as_str()}:${st.failure_count}"),
+            .None => (),
+        }
+    }
+    out.push("\n")
+    out
+}

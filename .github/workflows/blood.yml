@@ -26,6 +26,9 @@ jobs:
       - name: Toolchain version
         run: blood --version
 
+      - name: Resolve dependencies
+        run: blood pkg lock
+
       - name: Check
         run: |
           mkdir -p build

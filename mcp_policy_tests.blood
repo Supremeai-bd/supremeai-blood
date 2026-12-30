@@ -1,0 +1,66 @@
+/// Unit tests for the mcp_policy port. Expected values come from the upstream Python reference.
+namespace mcp_policy
+
+test "system and health are always R0" {
+    assert evaluate("system", "anything").risk == "R0"
+    assert evaluate("health", "anything").decision == "ALLOW"
+}
+
+test "keyword check runs before provider rules (upstream behaviour, UB-012)" {
+    // Python: `query` matches the R0 keyword first, so live_query is R0 here, not the schema's R2.
+    assert evaluate("mcp_tools", "live_query").risk == "R0"
+    // Python: `open` matches the R0 keyword first, so browser open is R0 here, not the schema's R3 (UB-013).
+    assert evaluate("browser", "open").risk == "R0"
+}
+
+test "github merge needs approval, delete_repo is R6" {
+    let m = evaluate("github", "merge_pr")
+    assert m.risk == "R2" && m.decision == "REQUIRE_APPROVAL"
+    let d = evaluate("github", "delete_repo")
+    assert d.risk == "R6" && d.decision == "REQUIRE_APPROVAL"
+}
+
+test "unknown provider falls back to R3" {
+    assert evaluate("nope", "mutate").risk == "R3"
+}
+
+test "unknown tool maps to unknown/unknown and is R3" {
+    let v = evaluate_tool("no_such_tool")
+    assert v.risk == "R3" && v.decision == "REQUIRE_APPROVAL"
+}
+
+test "deny grant overrides an allowed tool" {
+    let gs: Vec<Grant> = []
+    gs.push(Grant { scope_type: "role", scope_value: "ops", tool_name: "task_update", effect: "deny", priority: 1 })
+    let v = evaluate_tool_with_dynamic_policy("task_update", "ops", "", gs)
+    assert v.decision == "DENY"
+}
+
+test "allow grant does not lift R5/R6 floor" {
+    let gs: Vec<Grant> = []
+    gs.push(Grant { scope_type: "client", scope_value: "alice", tool_name: "execute_python_code", effect: "allow", priority: 5 })
+    let v = evaluate_tool_with_dynamic_policy("execute_python_code", "", "alice", gs)
+    assert v.decision == "REQUIRE_APPROVAL" && v.risk == "R5"
+}
+
+test "client scope beats role scope even with lower priority" {
+    let gs: Vec<Grant> = []
+    gs.push(Grant { scope_type: "role", scope_value: "ops", tool_name: "file_write", effect: "deny", priority: 99 })
+    gs.push(Grant { scope_type: "client", scope_value: "alice", tool_name: "file_write", effect: "allow", priority: 0 })
+    let v = evaluate_tool_with_dynamic_policy("file_write", "ops", "alice", gs)
+    assert v.decision == "ALLOW"
+}
+
+test "priority tie keeps the earliest row" {
+    let gs: Vec<Grant> = []
+    gs.push(Grant { scope_type: "role", scope_value: "ops", tool_name: "file_write", effect: "deny", priority: 2 })
+    gs.push(Grant { scope_type: "role", scope_value: "ops", tool_name: "file_write", effect: "allow", priority: 2 })
+    assert evaluate_tool_with_dynamic_policy("file_write", "ops", "", gs).decision == "DENY"
+}
+
+test "no grant and no scope value fall back to static" {
+    let gs: Vec<Grant> = []
+    gs.push(Grant { scope_type: "role", scope_value: "", tool_name: "file_write", effect: "deny", priority: 1 })
+    let v = evaluate_tool_with_dynamic_policy("file_write", "", "", gs)
+    assert v.decision == "ALLOW" && v.risk == "R1"
+}

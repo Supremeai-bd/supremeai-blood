@@ -10,19 +10,37 @@ on identical inputs.
 | Unit | Python source (supremeai @ 9d5065c) | Blood port | Parity |
 |---|---|---|---|
 | Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | CI green: `blood check`, `lint`, `test`, and 7,505-op corpus diff identical |
+| Sanitization | `apps/gateway/sanitization.py` | `sanitization.blood` | CI green: check, lint, unit tests, 5,205-op corpus diff identical |
+| Rate limit (in-memory) | `apps/gateway/rate_limit.py` | `rate_limit.blood` | pending CI: unit tests + 7,209-op corpus diff (`compare/run_rate_python.py`) |
+| MCP policy (R0–R6, dynamic overlay, DB-free) | `apps/core/mcp_runtime/mcp_policy.py` | `mcp_policy.blood`, `mcp_policy_tools.blood` (generated) | CI green: check, lint, unit tests, 3,124-op corpus diff identical (`compare/run_mcp_policy_python.py`). Upstream drift UB-012/013 kept as-is |
+| MCP allowlist (server table, tool checks) | `apps/core/mcp_runtime/mcp_allowlist.py` | `mcp_allowlist.blood` | CI green: check, lint, unit tests, 1,520-op corpus diff identical (`compare/run_mcp_allowlist_python.py`). Env is an explicit argument |
+| Model horizon (date drift intercept) | `apps/gateway/model_horizon.py` | `model_horizon.blood`, `model_horizon_data.blood` (generated from JSON) | CI green: check, lint, unit tests, 2,888-op corpus diff identical (`compare/run_model_horizon_python.py`). Dates `YYYY-MM-DD`, `as_of` explicit |
+| Model registry (defaults, fail-closed validation, override) | `apps/gateway/model_registry.py` | `model_registry.blood`, `model_registry_data.blood` (generated, guarded against JSON drift) | CI green: check, lint, unit tests, 3,532-op corpus diff identical (`compare/run_model_registry_python.py`). JSON/env file read not ported; override passed explicitly |
+| Text helpers (`strip_markdown_code_block`, Python `strip`/`splitlines` rules) | `apps/core/utils/text_helpers.py` | `text_helpers.blood` | pending CI: check, lint, unit tests, parity over every BMP code point plus generated markdown corpus (`compare/gen_text_helpers_corpus.py`, generated at run time, not committed) |
+| Correlation IDs (context, child, headers) | `apps/core/adaptive_engine/correlation.py` | `correlation.blood` | pending CI: check, lint, unit tests, 913-op stateful corpus diff (`compare/run_correlation_python.py`). ContextVar becomes an explicit `Slot`; uuid injected; `extra` dict not ported (no caller sets it) |
+| Tower tool authorization (tenant + category check) | `apps/core/mcp_runtime/tower_authz.py` | `tower_authz.blood` | pending CI: check, lint, unit tests, 521-op corpus diff (`compare/run_tower_authz_python.py`). DB loader replaced by an explicit tenant table; ASCII names only |
+| Dynamic LLM router (retired tombstone) | `apps/gateway/dynamic_llm_router.py` | `dynamic_llm_router.blood` | pending CI: both entry points fail, as Python raises; 4-op corpus |
+| JSON helpers (`json_error`, `json_success`, `json_response`; `json.dumps` output rules) | `apps/core/utils/json_helpers.py` | `json_helpers.blood` | pending CI: check, lint, unit tests, 1,300-op corpus diff (`compare/run_json_helpers_python.py`). Dict input becomes an ordered `JsonField` list with pre-encoded values |
 
-Next candidates: `sanitization.py` (regex redaction), `rate_limit.py` (sliding window, in-memory half only).
+Next: fixed rate-limit variant for UB-008 and UB-011, then `core/mcp_runtime/mcp_policy.py` (R0-R6).
+Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
+
+**Rule:** ports stay identical to upstream (parity). Bugs are listed, not fixed, in the port. Fixed variants go in `fixed/` and are compared against the same corpus. Only verified fixes go back to upstream.
 
 ## Layout
 
-- `circuit_breaker.blood`: the Blood port.
+- `circuit_breaker.blood`, `sanitization.blood`: the Blood ports.
+- `sanitization_harness.blood`, `sanitization_tests.blood`: harness and unit tests for sanitization.
+- `reference/python/sanitization.py`: vendored upstream module, unchanged.
+- `compare/gen_sanitization_corpus.py`, `compare/run_sanitization_python.py`: sanitization corpus and Python side.
 - `circuit_breaker_tests.blood`: Blood unit tests (`blood test`).
 - `harness.blood`: stdin/stdout driver for the Blood port.
 - `reference/python/circuit_breaker.py`: vendored copy of the upstream Python module, unchanged.
 - `compare/gen_corpus.py`: deterministic generator for the operation script.
 - `compare/corpus/circuit_breaker.txt`: the generated script (7,505 operations, 5 configs).
 - `compare/run_python.py`: runs the script through the Python reference.
-- `compare/run_parity.sh`: builds the harness, runs both sides, diffs the outputs.
+- `compare/run_parity.sh`: runs every suite (both sides), diffs the outputs.
+- `package.blood`: depends on `pkg/regex` (PCRE engine) for the sanitization regexes.
 - `.github/workflows/blood.yml`: installs Blood v0.0.28 and runs check, lint, test and parity.
 
 ## Run it
@@ -41,3 +59,5 @@ verified on GitHub Actions (`.github/workflows/blood.yml`, Blood v0.0.28). Logs 
   drives both sides from the same timestamps.
 - Parity covers integer clocks only. Python `float` seconds are not compared at fractional values.
 - No lock: a breaker value has a single owner.
+- Sanitization: regex runs fail-closed. If the regex engine exhausts its budget, `redact` returns the full mask and `looks_like_secret_value` returns `true`.
+- Sanitization: ASCII semantics. `\b`, `\s` and lowercasing differ from Python's Unicode behaviour for non-ASCII text. The corpus is ASCII only.

@@ -1,0 +1,135 @@
+/// Parity harness for the json_helpers port. Reads an operation script on stdin, prints one line per op.
+/// Script lines (fields are TAB-separated):
+///   err<TAB>MSG                      -> json_error(MSG)
+///   ok<TAB>MSG<TAB>KEY=RAW ...        -> json_success(MSG, extras), or `err` for a `message` key
+///   resp<TAB>KEY=RAW ...              -> json_response(fields)
+/// MSG escapes: \n \t \\ \" \uHHHH (BMP, no surrogates). Any other \X keeps X, as in Python.
+/// KEY is plain text. RAW is already-encoded canonical JSON and never contains `=`.
+/// Format matches `compare/run_json_helpers_python.py`.
+namespace json_helpers_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn put(mut out: std.bytes.Bytes, c: u64) {
+    out.push_byte(c.to_u8())
+}
+
+/// UTF-8 bytes of one BMP code point.
+priv fn put_cp(mut out: std.bytes.Bytes, c: u64) {
+    if c < 128 {
+        put(mut out, c)
+    } else if c < 2048 {
+        put(mut out, 192 + c / 64)
+        put(mut out, 128 + c % 64)
+    } else {
+        put(mut out, 224 + c / 4096)
+        put(mut out, 128 + (c / 64) % 64)
+        put(mut out, 128 + c % 64)
+    }
+}
+
+priv fn hex_digit(c: u64) -> u64 {
+    if c >= 48 && c <= 57 {
+        return c - 48
+    }
+    if c >= 97 && c <= 102 {
+        return c - 87
+    }
+    c - 55
+}
+
+/// Four hex digits at byte offset `at`.
+priv fn hex4(s: str, at: u64) -> u64 {
+    let v: u64 = 0
+    let k: u64 = 0
+    while k < 4 {
+        v = v * 16 + hex_digit(s.byte(at + k).to_u64())
+        k += 1
+    }
+    v
+}
+
+/// Decodes the MSG escapes byte by byte. Byte-level copying keeps UTF-8 text intact.
+priv fn unescape_msg(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n: u64 = s.len()
+    let i: u64 = 0
+    while i < n {
+        let b: u64 = s.byte(i).to_u64()
+        if b == 92 && i + 1 < n {
+            let e: u64 = s.byte(i + 1).to_u64()
+            if e == 110 {
+                put(mut out, 10)
+            } else if e == 116 {
+                put(mut out, 9)
+            } else if e == 92 {
+                put(mut out, 92)
+            } else if e == 34 {
+                put(mut out, 34)
+            } else if e == 117 {
+                put_cp(mut out, hex4(s, i + 2))
+                i += 4
+            } else {
+                put(mut out, e)
+            }
+            i += 2
+        } else {
+            put(mut out, b)
+            i += 1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// `KEY=RAW` to a field. The corpus guarantees exactly one `=`.
+priv fn field_of(part: str) -> json_helpers.JsonField {
+    let kv = part.split("=")
+    json_helpers.JsonField { key: kv[0].clone(), raw: kv[1].clone() }
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "err" {
+                out.push(json_helpers.json_error(unescape_msg(f[1])))
+            } else if op == "ok" {
+                let extra: Vec<json_helpers.JsonField> = []
+                for i in 2..f.len() {
+                    extra.push(field_of(f[i]))
+                }
+                let res = json_helpers.json_success(unescape_msg(f[1]), extra) catch {
+                    json_helpers.JsonError { .. } => "err",
+                }
+                out.push(res)
+            } else if op == "resp" {
+                let fields: Vec<json_helpers.JsonField> = []
+                for i in 1..f.len() {
+                    fields.push(field_of(f[i]))
+                }
+                out.push(json_helpers.json_response(fields))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

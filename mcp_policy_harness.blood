@@ -1,0 +1,82 @@
+/// Parity harness for the mcp_policy port. Reads an operation script on stdin, prints one line per op.
+/// Format matches `compare/run_mcp_policy_python.py`.
+namespace mcp_policy_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// `-` stands for an empty value.
+priv fn opt(s: str) -> str {
+    if s == "-" { "" } else { s.clone() }
+}
+
+priv fn grants_copy(src: Vec<mcp_policy.Grant>) -> Vec<mcp_policy.Grant> {
+    let out: Vec<mcp_policy.Grant> = []
+    for g in src {
+        out.push(mcp_policy.Grant {
+            scope_type: g.scope_type.clone(),
+            scope_value: g.scope_value.clone(),
+            tool_name: g.tool_name.clone(),
+            effect: g.effect.clone(),
+            priority: g.priority,
+        })
+    }
+    out
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let grants: Vec<mcp_policy.Grant> = []
+    for line in text.lines() {
+        if !line.is_empty() {
+            let f: Vec<str> = []
+            for part in line.split(" ") {
+                f.push(part.clone())
+            }
+            if f[0] == "eval" {
+                let v = mcp_policy.evaluate(f[1], f[2])
+                out.push("${v.decision} ${v.risk}\n")
+            } else if f[0] == "tool" {
+                let v = mcp_policy.evaluate_tool(f[1])
+                out.push("${v.decision} ${v.risk}\n")
+            } else if f[0] == "allowed" {
+                let ok = mcp_policy.is_tool_allowed(f[1])
+                let word = if ok { "true" } else { "false" }
+                out.push("${word}\n")
+            } else if f[0] == "grant" {
+                let prio: i64 = std.num.parse_i64(f[5]) ?? 0
+                grants.push(mcp_policy.Grant {
+                    scope_type: f[1].clone(),
+                    scope_value: f[2].clone(),
+                    tool_name: f[3].clone(),
+                    effect: f[4].clone(),
+                    priority: prio,
+                })
+                out.push("grant\n")
+            } else if f[0] == "clear" {
+                grants = []
+                out.push("clear\n")
+            } else if f[0] == "dyn" {
+                let v = mcp_policy.evaluate_tool_with_dynamic_policy(f[1], opt(f[2]), opt(f[3]), grants_copy(grants))
+                out.push("${v.decision} ${v.risk}\n")
+            } else {
+                out.push("err\n")
+            }
+        }
+    }
+    out
+}

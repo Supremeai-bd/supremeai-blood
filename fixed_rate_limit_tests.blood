@@ -1,0 +1,28 @@
+/// Unit tests for the FIXED rate limiter (UB-008, UB-011).
+namespace fixed_rate_limit
+
+test "UB-008: a flood of new keys cannot reset a live victim window" {
+    let l = SlidingWindowLimiter.new(60, 1, 2)?
+    assert l.check("victim", 0)?.allowed
+    assert !l.check("victim", 1)?.allowed
+    assert l.check("atk1", 2)?.allowed
+    assert !l.check("atk2", 3)?.allowed
+    assert !l.check("victim", 4)?.allowed
+}
+
+test "UB-008: an expired key is evicted to make room" {
+    let l = SlidingWindowLimiter.new(10, 1, 2)?
+    assert l.check("a", 0)?.allowed
+    assert l.check("b", 0)?.allowed
+    assert l.check("c", 20)?.allowed
+}
+
+test "UB-011: max_keys zero is refused at construction" {
+    let refused = try {
+        let _ = SlidingWindowLimiter.new(5, 1, 0)?
+        false
+    } catch {
+        LimiterError { .. } => true,
+    }
+    assert refused
+}

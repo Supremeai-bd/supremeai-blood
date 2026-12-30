@@ -1,0 +1,42 @@
+/// Parity harness for the dynamic_llm_router tombstone. Script lines: `get_router` or `new`.
+/// Both print `err`, as the Python side raises. Format matches `compare/run_dynamic_llm_router_python.py`.
+namespace dynamic_llm_router_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let op = line.split("\t")[0]
+            let r = try {
+                if op == "get_router" {
+                    dynamic_llm_router.get_router()?
+                } else if op == "new" {
+                    let _r = dynamic_llm_router.DynamicLLMRouter.new()?
+                }
+                "ok"
+            } catch {
+                dynamic_llm_router.RetiredError { .. } => "err",
+            }
+            out.push(r)
+            out.push("\n")
+        }
+    }
+    out
+}

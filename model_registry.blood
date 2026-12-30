@@ -1,0 +1,221 @@
+/// Port of `apps/gateway/model_registry.py` (supremeai @ 9d5065c): the validated model registry.
+///
+/// Same resolution rules, same fail-closed validation, same listing order.
+///
+/// Differences, all deliberate:
+/// - The JSON override (`model_registry.json`, or the `MODEL_REGISTRY_PATH` file) is not read here.
+///   The caller passes the override rows explicitly. The repo JSON is checked to equal the defaults
+///   by `compare/gen_model_registry_table.py`, so production and this port load the same data today.
+/// - Overrides are flat rows. A later row for the same (provider, category) wins, as with the dict
+///   update upstream. Positions follow the first row of each key, also as upstream.
+/// - Env: the value is read from an explicit `Vec<EnvVar>`, last assignment wins. An empty value
+///   means "not set", as with `if env_val:`.
+/// - Python's cache (`get_registry`) is not needed: the registry is rebuilt from the same inputs.
+///   Same results, because upstream invalidates the cache on every change.
+namespace model_registry
+
+pub struct RegError {
+    pub why: str,
+}
+
+/// One category value. `items` is used only for `fallback` (a list); `text` for the rest (a string).
+pub struct Val {
+    pub text: str,
+    pub items: Vec<str>,
+}
+
+/// One (provider, category) row. A later row for the same key overrides an earlier one.
+pub struct Row {
+    pub provider: str,
+    pub cat: str,
+    pub val: Val,
+}
+
+pub struct EnvVar {
+    pub key: str,
+    pub value: str,
+}
+
+priv fn contains_str(xs: Vec<str>, x: str) -> bool {
+    for y in xs {
+        if y == x {
+            return true
+        }
+    }
+    false
+}
+
+priv fn strs(xs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        out.push(x.clone())
+    }
+    out
+}
+
+/// Unambiguous key: the provider is length-prefixed, so no two (provider, cat) pairs collide.
+priv fn key_of(p: str, c: str) -> str {
+    "${p.len()}:${p}/${c}"
+}
+
+priv fn copy_row(r: Row) -> Row {
+    Row { provider: r.provider.clone(), cat: r.cat.clone(), val: Val { text: r.val.text.clone(), items: strs(r.val.items) } }
+}
+
+priv fn known_provider(p: str) -> bool {
+    for r in model_registry_data.defaults() {
+        if r.provider == p {
+            return true
+        }
+    }
+    false
+}
+
+priv fn known_cat(c: str) -> bool {
+    c == "default" || c == "fast" || c == "coding" || c == "vision" || c == "fallback"
+}
+
+priv fn has_provider(rows: Vec<Row>, p: str) -> bool {
+    for r in rows {
+        if r.provider == p {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_key(rows: Vec<Row>, p: str, c: str) -> bool {
+    for r in rows {
+        if r.provider == p && r.cat == c {
+            return true
+        }
+    }
+    false
+}
+
+/// The effective value of a key: the last row with that key. Empty when the key is absent.
+priv fn effective(rows: Vec<Row>, p: str, c: str) -> Val {
+    let out = Val { text: "", items: [] }
+    for r in rows {
+        if r.provider == p && r.cat == c {
+            out = Val { text: r.val.text.clone(), items: strs(r.val.items) }
+        }
+    }
+    out
+}
+
+/// Python `_validate` for one effective (provider, category) value.
+priv fn check_key(p: str, c: str, v: Val) -> bool fails { RegError } {
+    if !known_provider(p) {
+        fail RegError { why: "Unknown provider in model registry" }
+    }
+    if !known_cat(c) {
+        fail RegError { why: "Unknown category for provider" }
+    }
+    if c == "fallback" {
+        if v.items.len() == 0 {
+            fail RegError { why: "fallback must be a non-empty list" }
+        }
+    } else if v.text == "" {
+        fail RegError { why: "category must be a non-empty string" }
+    }
+    true
+}
+
+/// Validates the effective value of every key (Python validates the merged dict the same way).
+priv fn validate(rows: Vec<Row>) -> bool fails { RegError } {
+    let seen: Vec<str> = []
+    for r in rows {
+        let k = key_of(r.provider, r.cat)
+        if !contains_str(seen, k) {
+            seen.push(k)
+            let v = effective(rows, r.provider, r.cat)
+            check_key(r.provider, r.cat, v)?
+        }
+    }
+    true
+}
+
+/// Python `build_registry()` with the override given as rows: defaults, then the override, then validation.
+pub fn build(patches: Vec<Row>) -> Vec<Row> fails { RegError } {
+    let rows = model_registry_data.defaults()
+    for p in patches {
+        rows.push(copy_row(p))
+    }
+    validate(rows)?
+    rows
+}
+
+/// Python `resolve_model(provider, category)`. Unknown provider -> error. `fallback` -> first chain item.
+/// Any other category that is not present falls back to `default`.
+pub fn resolve_model(rows: Vec<Row>, provider: str, category: str) -> str fails { RegError } {
+    if !has_provider(rows, provider) {
+        fail RegError { why: "Unknown provider" }
+    }
+    if category == "fallback" {
+        let fb = effective(rows, provider, "fallback")
+        if fb.items.len() == 0 {
+            fail RegError { why: "No fallback chain" }
+        }
+        return fb.items[0].clone()
+    }
+    let c = if has_key(rows, provider, category) { category.clone() } else { "default" }
+    let v = effective(rows, provider, c)
+    if v.text == "" {
+        fail RegError { why: "No model for provider and category" }
+    }
+    v.text
+}
+
+/// Python `get_fallback_chain(provider)`.
+pub fn fallback_chain(rows: Vec<Row>, provider: str) -> Vec<str> fails { RegError } {
+    if !has_provider(rows, provider) {
+        fail RegError { why: "Unknown provider" }
+    }
+    let fb = effective(rows, provider, "fallback")
+    strs(fb.items)
+}
+
+/// Python `list_models(provider)`: `prov:cat=model`, one entry per fallback item. `""` means all providers.
+/// Order: first appearance of each key, as in the upstream dict.
+pub fn list_models(rows: Vec<Row>, provider: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Vec<str> = []
+    for r in rows {
+        let k = key_of(r.provider, r.cat)
+        if (provider == "" || r.provider == provider) && !contains_str(seen, k) {
+            seen.push(k)
+            let v = effective(rows, r.provider, r.cat)
+            if r.cat == "fallback" {
+                for m in v.items {
+                    out.push("${r.provider}:fallback=${m}")
+                }
+            } else {
+                out.push("${r.provider}:${r.cat}=${v.text}")
+            }
+        }
+    }
+    out
+}
+
+/// `os.getenv(key, "")` over an explicit environment. The last assignment wins.
+priv fn getenv(envs: Vec<EnvVar>, key: str) -> str {
+    let out = ""
+    for e in envs {
+        if e.key == key {
+            out = e.value.clone()
+        }
+    }
+    out
+}
+
+/// Python `resolve_model_from_env`: a non-empty env value is returned as is, without touching the registry.
+pub fn resolve_from_env(envs: Vec<EnvVar>, env_key: str, patches: Vec<Row>, provider: str, category: str) -> str fails { RegError } {
+    let ev = getenv(envs, env_key)
+    if ev != "" {
+        return ev
+    }
+    let rows = build(patches)?
+    let m = resolve_model(rows, provider, category)?
+    m
+}

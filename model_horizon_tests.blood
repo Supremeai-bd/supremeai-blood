@@ -1,0 +1,35 @@
+/// Unit tests for the model_horizon port. Expected values come from the upstream Python reference.
+namespace model_horizon
+
+test "date parsing accepts real days and refuses impossible ones" {
+    let leap = parse_date("2024-02-29")?
+    assert leap.text == "2024-02-29"
+    assert parse_date("2000-02-29")?.text == "2000-02-29"
+    let bad = try parse_date("2025-02-29")
+    assert bad.is_err()
+    let bad_month = try parse_date("2026-13-01")
+    assert bad_month.is_err()
+}
+
+test "drift days counts from the training freeze" {
+    assert drift_days("openai/gpt-4o", "2024-09-20")? == 5
+    assert drift_days("openai/gpt-4o", "2024-09-01")? == 0
+}
+
+test "cutoff past the official cutoff is stale" {
+    let e = intercept("gemini/gemini-2.5-pro", "2025-01-10")?
+    assert e.kind == "cutoff_stale"
+    assert e.detail == "query date 2025-01-10 past official cutoff 2025-01-01"
+    assert e.successor == ""
+}
+
+test "retired model names its successor" {
+    let e = intercept("groq/llama-3.3-70b-versatile", "2026-12-30")?
+    assert e.kind == "retired"
+    assert e.successor == "groq/openai/gpt-oss-20b"
+}
+
+test "unknown model is reported, not an error" {
+    let e = intercept("unknown/model", "2026-01-01")?
+    assert e.kind == "unknown" && e.successor == ""
+}

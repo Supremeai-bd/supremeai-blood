@@ -1,16 +1,54 @@
-# Upstream Bugs Found in `Supremeai-bd/supremeai`
+# Upstream bugs & inconsistencies (supremeai)
 
-Bugs, edge cases, and semantic flaws discovered while rebuilding and differential-testing `Supremeai-bd/supremeai` modules in Blood.
-Each entry is self-contained so it can be fixed in `Supremeai-bd/supremeai` independently.
+এই ফাইলে Blood-এ পোর্ট করার সময় `Supremeai-bd/supremeai`-এর যে আচরণে বাগ বা অসঙ্গতি পাওয়া গেছে তা লেখা হচ্ছে।
+প্রতিটি এন্ট্রিতে কীভাবে যাচাই হয়েছে তাও লেখা আছে।
 
-| ID | Status | Upstream File (SHA) | Summary | Repro / Counterexample |
-|---|---|---|---|---|
-| *(none yet)* | — | — | — | — |
+- Upstream commit: `9d5065c0e0074674c262be41ea960f3b5bb74ff8` (`main`)
+- "যাচাই" কলামে **reproduced** মানে Python-এ চালিয়ে দেখা গেছে; **code-reading** মানে শুধু কোড পড়ে সন্দেহ, এখনো চালানো হয়নি।
 
-## Entry Format
-When adding a bug, append a row above and (if needed) add a short section below:
-- **ID:** `BUG-001`, `BUG-002`, ...
-- **Status:** `open` | `pr-opened (#N)` | `fixed-upstream`
-- **Upstream File (SHA):** e.g. `apps/gateway/circuit_breaker.py @ 9d5065c`
-- **Summary:** 1-sentence root cause
-- **Repro / Counterexample:** minimal input or corpus file path
+## কাজের নিয়ম (নতুন)
+
+1. **পোর্ট = হুবহু upstream।** `*.blood` পোর্টে কোনো বাগ ঠিক করা হবে না। তাহলে parity (Python ↔ Blood) ভাঙে।
+2. **বাগ শুধু এই ফাইলে তালিকাভুক্ত হবে।** upstream repo-তে এখন কোনো PR/issue খোলা হবে না।
+3. **ঠিক করা সংস্করণ আলাদাভাবে যোগ হবে** (`fixed/` ফোল্ডারে, যেমন `fixed/circuit_breaker.blood`)। সেটার বিরুদ্ধে একই corpus চালিয়ে দেখা হবে কোন আচরণ বদলেছে। বদল শুধু বাগ-সংক্রান্ত জায়গায় হওয়া উচিত।
+4. **উন্নতি মাপা হবে:** প্রতিটি fixed-variant-এর জন্য "আগে/পরে" diff এবং একটি regression test থাকবে।
+5. **upstream-এ ফেরত:** যাচাইকৃত fix repo-তে ভালো প্রমাণিত হলে তবেই upstream-এ patch হিসেবে যাবে।
+
+## fixed-variant ফাইল
+
+- `fixed_circuit_breaker.blood` (+ `fixed_harness.blood`, `fixed_circuit_breaker_tests.blood`) এবং Python রেফারেন্স `reference/python_fixed/circuit_breaker_fixed.py`।
+- নোট: নিয়মে `fixed/` ফোল্ডার লেখা ছিল, কিন্তু Blood package-এর লেআউট যাচাই না করে root-এ `fixed_*` নামে রাখা হয়েছে।
+- পরিবর্তনের diff: `fixed_circuit_breaker.diff`।
+
+## Rate-limit fix-এর প্রভাব (Python, 7,217 ops)
+
+- UB-008 + UB-011 fix মোট ১,৩৯৫টি অপারেশনের output বদলায়:
+  - ৯৮৫টি `allow → deny`: upstream একটা live window মুছে দিত, fix সেটা করে না, নতুন key-কে deny করে।
+  - ৪০২টি `allow → allow` কিন্তু remaining/reset আলাদা: মুছে যাওয়া key-র পরের হিসাব বদলায়।
+  - ২টি `cfg → err`: `max_keys=0` এখন constructor-এই ধরা পড়ে।
+- **Trade-off:** flood-এর সময় নতুন বৈধ user-ও deny হয়, যতক্ষণ না কোনো window expire করে। এটা integrity-র জন্য availability ছাড়ার সিদ্ধান্ত। Production-এ `max_keys=10000`, তাই প্রভাব অনেক কম হওয়ার কথা, কিন্তু সেটা এখনো মাপা হয়নি।
+
+## বাগের তালিকা
+
+| ID | ফাইল:লাইন | সমস্যা (বাংলা) | গুরুত্ব | যাচাই | fixed-variant |
+|---|---|---|---|---|---|
+| UB-001 | `apps/gateway/circuit_breaker.py:69-71` | HALF_OPEN-এ probe ছাড়ার পর সেটার ফলাফল না এলে `_half_open_in_flight` কখনো কমে না। ফলে provider চিরকাল HALF_OPEN-এ আটকে থাকে এবং কোনো request যায় না। কোনো timeout বা probe-expiry নেই। | **উচ্চ** | reproduced: cooldown শেষে একটা probe ছাড়া হলো, ১০,০০০ সেকেন্ড পরেও `allow()` = `False`, state = `half_open` | done: `fixed_circuit_breaker.blood`, CI green; 87/7,505 ops change (allow/state/snap only) |
+| UB-002 | `apps/gateway/circuit_breaker.py:88-94` | OPEN অবস্থায় থাকা provider-এ পুরোনো in-flight request-এর দেরিতে আসা failure পেলে `opened_at` নতুন করে সেট হয়, ফলে cooldown বাড়ে। | মাঝারি | reproduced: t=0-এ খুলল, t=9-এ দেরিতে failure, t=10-এ `allow()` = `False` (cooldown 10 হওয়ার কথা ছিল) | done: `fixed_circuit_breaker.blood`, CI green; 87/7,505 ops change (allow/state/snap only) |
+| UB-003 | `apps/gateway/sanitization.py:95-110` | `mask_secret_value` key-র মধ্যে substring খোঁজে। ফলে `max_tokens=4096`, `monkey=hello`, `keyboard` ইত্যাদি মাস্ক হয়ে যায়। | নিম্ন-মাঝারি (over-masking, debug তথ্য হারায়) | reproduced: `mask_secret_value("max_tokens","4096")` → `***MASKED***` | pending |
+| UB-004 | `apps/gateway/sanitization.py:63` | শুধু hex দিয়ে ৩২+ অক্ষরের যেকোনো স্ট্রিং (MD5/SHA-256 hash, request ID) secret ধরা হয়। | নিম্ন (over-masking) | reproduced: SHA-256 hex `9f86d0…` → `looks_like_secret_value` = `True` | pending |
+| UB-005 | `apps/gateway/sanitization.py:144-145` | `sanitize()` tuple-কে list বানিয়ে ফেরত দেয়। Type বদলে যায়, কোথাও documented নেই। | নিম্ন | reproduced: `type(sanitize(("a","b")))` → `list` | pending |
+| UB-006 | `apps/gateway/sanitization.py:137-143` | `sanitize()` dict-এর key redact করে না, শুধু value করে। Secret কোনো key হিসেবে থাকলে সেটা client-এ ফেরত যায়। | মাঝারি (leak-এর ঝুঁকি) | reproduced: `sanitize({"sk-abcdefghijklmnopqrstu": "x"})` key অপরিবর্তিত | pending |
+| UB-007 | `apps/gateway/sanitization.py:17-20` | `_sub()`-এর দুটি branch একই কাজ করে; `callable` check অর্থহীন। Dead code। | নিম্ন (code smell) | code-reading | pending |
+| UB-008 | `apps/gateway/rate_limit.py:62-63` | `max_keys` পূর্ণ হলে নতুন key এলেই সবচেয়ে পুরোনো key-র window মুছে ফেলা হয়। একাধিক আলাদা key দিয়ে flood করলে অন্য client-এর limit reset হয়ে যায় (rate-limit বাইপাস)। | **উচ্চ** (security) | reproduced: 2টি attacker key-র পরে victim-এর 1/60s limit আবার খুলে যায় | done: `fixed_rate_limit.blood`, CI pending; see fix impact below |
+| UB-009 | `apps/gateway/config.py:532-534` + `rate_limit.py:46` | Rate limiter wall-clock (`time.time()`) ব্যবহার করে, monotonic নয়। NTP বা clock পিছিয়ে গেলে window ভুলভাবে খালি বা জমে থাকে। | মাঝারি | code-reading | pending |
+| UB-010 | `apps/gateway/circuit_breaker.py:83-94` | `record_failure` একই provider-এর জন্য `last_failure` সেট করে কিন্তু কোথাও ব্যবহার হয় না। Dead state। | নিম্ন | code-reading | pending |
+| UB-011 | `apps/gateway/rate_limit.py:57-63` | `max_keys=0` দিলে constructor কোনো আপত্তি করে না, কিন্তু প্রতিটি `check()` `RuntimeError: coroutine raised StopIteration` দিয়ে ভাঙে (`next(iter({}))`)। Config validation নেই। | মাঝারি (চালু হলেই সব request fail) | reproduced | done: `fixed_rate_limit.blood` (`new` refuses `max_keys<=0`) |
+| UB-012 | `apps/core/mcp_runtime/mcp_policy.py:87` + `:119` | R0 keyword check (`query`, `open` ইত্যাদি) provider-নির্দিষ্ট নিয়মের আগে চলে। ফলে `mcp_tools.live_query` (schema-তে R2) Python-এ R0 (auto-allow) হয়। Schema ও হাতে লেখা কোড একমত নয়। | মাঝারি (approval বাইপাস সম্ভব) | reproduced: `evaluate("mcp_tools","live_query")` = `R0`, schema `R2`; intent (R0 vs R2) এখনো নিশ্চিত নয় | pending (ডিসিশন দরকার: কোন দিকটা সঠিক) |
+| UB-013 | `apps/core/mcp_runtime/mcp_policy.py:87` + `:147-153` | একই কারণ: `browser_open` (`open` keyword) schema-তে R3 হলেও Python-এ R0। | মাঝারি | reproduced: `evaluate("browser","open")` = `R0`, schema `R3` | pending (ডিসিশন দরকার) |
+
+## Blood পোর্টে কী করা হয়েছে
+
+- **UB-001 থেকে UB-006**: Blood পোর্টে upstream আচরণ হুবহু আছে (parity-র জন্য)।
+- **UB-007, UB-010**: Blood-এ আনা হয়নি (dead code / অব্যবহৃত state)।
+- **UB-012, UB-013**: mcp_policy Blood পোর্টে upstream আচরণ (R0 keyword আগে) হুবহু রাখা হয়েছে; fix নয়।
+- **UB-008, UB-009**: rate-limit পোর্টের সময় যাচাই করা হবে, তারপর fixed-variant যোগ হবে।
