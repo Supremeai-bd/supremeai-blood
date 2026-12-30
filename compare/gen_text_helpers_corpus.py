@@ -23,12 +23,12 @@ for c in BMP:
 
 SUPP = [0x10000, 0x1F600, 0x10FFFF, 0x1D11E, 0xE0001, 0x10410, 0x20000]
 for c in SUPP:
-    ops.append(f"strip\t\\u{c:04x}")
-    ops.append(f"lines\tx\\u{c:04x}\\u{c:04x}y")
+    ops.append(f"strip\t\\U{c:08x}")
+    ops.append(f"lines\tx\\U{c:08x}\\U{c:08x}y")
 
 PIECES = ["```", "```python", "```\\n", "x = 1", "print(1)", "\\n", "\\r\\n", "\\r", "\\t", " ",
           "\\u00a0", "\\u2028", "\\u0085", "\\u001c", "\\u000b", "\\u000c", "\\u3000", "\\u00e9",
-          "\\u1f600", "\\\\", "`", "``", "\\u2029", "\\u0000", "\\u007f", "\\u009f", "\\u1680"]
+          "\\U0001f600", "\\\\", "`", "``", "\\u2029", "\\u0000", "\\u007f", "\\u009f", "\\u1680"]
 for _ in range(3000):
     n = rng.randint(0, 9)
     body = "".join(rng.choice(PIECES) for _ in range(n))

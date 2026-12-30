@@ -1,0 +1,130 @@
+/// Parity harness for the governance port. Script lines (TAB-separated), stateful budgets like one engine:
+///   classify<TAB>ACTION<TAB>RISK<TAB>REQ<TAB>EXT         -> risk name. RISK is `-` for none; REQ/EXT are 0 or 1.
+///   authorize<TAB>ACTION<TAB>RISK<TAB>REQ<TAB>EXT<TAB>USE -> `allowed=.. risk=.. reason=.. budget=.. approval=.. remaining=K=N,...`
+///                                                         USE is `-` or `KIND=AMOUNT,...` (kinds unique per line).
+///   use<TAB>KIND<TAB>AMOUNT                              -> `true` or `false` (state changes on true)
+///   limit<TAB>KIND<TAB>VALUE                             -> `ok`
+///   summary                                              -> `KIND=limit/used/remaining,...` in kind order
+/// Format matches `compare/run_governance_python.py`.
+namespace governance_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn num(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn flag(s: str) -> bool {
+    s == "1"
+}
+
+priv fn risk_arg(s: str) -> str {
+    if s == "-" {
+        return ""
+    }
+    s.clone()
+}
+
+priv fn kind_of(s: str) -> governance.BudgetKind {
+    for k in governance.all_kinds() {
+        if governance.BudgetKind.as_str(k) == s {
+            return k
+        }
+    }
+    .TIME
+}
+
+priv fn bool_str(b: bool) -> str {
+    if b {
+        return "true"
+    }
+    "false"
+}
+
+priv fn uses_of(s: str) -> Vec<governance.BudgetAmount> {
+    let out: Vec<governance.BudgetAmount> = []
+    if s == "-" {
+        return out
+    }
+    for part in s.split(",") {
+        let kv = part.split("=")
+        out.push(governance.BudgetAmount { kind: kind_of(kv[0]), amount: num(kv[1]) })
+    }
+    out
+}
+
+priv fn summary(b: governance.Budgets) -> str {
+    let out = ""
+    let first = true
+    for k in governance.all_kinds() {
+        let sep = ","
+        if first {
+            sep = ""
+            first = false
+        }
+        let kn = governance.BudgetKind.as_str(k)
+        let lim = governance.Budgets.limit(b, k)
+        let usd = governance.Budgets.used(b, k)
+        let rem = governance.Budgets.remaining(b, k)
+        out.push("${sep}${kn}=${lim}/${usd}/${rem}")
+    }
+    out
+}
+
+priv fn run(text: str) -> str {
+    let budgets = governance.Budgets.defaults()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "classify" {
+                let r = governance.classify(f[1], risk_arg(f[2]), flag(f[3]), flag(f[4]))
+                out.push(governance.ActionRisk.as_str(r))
+            } else if op == "authorize" {
+                let d = governance.authorize(budgets, f[1], risk_arg(f[2]), flag(f[3]), flag(f[4]), uses_of(f[5]))
+                let rem = ""
+                let first = true
+                let kinds = governance.all_kinds()
+                let i: u64 = 0
+                for v in d.remaining {
+                    let sep = ","
+                    if first {
+                        sep = ""
+                        first = false
+                    }
+                    let kn = governance.BudgetKind.as_str(kinds[i])
+                    rem.push("${sep}${kn}=${v}")
+                    i += 1
+                }
+                out.push("allowed=${bool_str(d.allowed)} risk=${governance.ActionRisk.as_str(d.risk_level)} reason=${d.reason} budget=${bool_str(d.budget_check_passed)} approval=${bool_str(d.requires_approval)} remaining=${rem}")
+            } else if op == "use" {
+                out.push(bool_str(budgets.use_kind(kind_of(f[1]), num(f[2]))))
+            } else if op == "limit" {
+                budgets.set_limit(kind_of(f[1]), num(f[2]))
+                out.push("ok")
+            } else if op == "summary" {
+                out.push(summary(budgets))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

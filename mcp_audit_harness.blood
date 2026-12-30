@@ -1,0 +1,117 @@
+/// Parity harness for the mcp_audit port. One stateful buffer (threshold 50), like the Python logger.
+/// Script lines (TAB-separated; FIELD is KEY=VALUE, values never hold `=` or TAB, keys are unique per line):
+///   build<TAB>FIELD...   -> to_dict as JSON, or `err`
+///   log<TAB>FIELD...     -> `buffered`, `flushed N` (threshold reached), or `err`
+///   flush                -> `flushed N`
+/// Fields: tool, decision, risk (required); id, ts (required, injected); latency (centi-ms, default 0),
+/// error, tenant, agent (default unknown), role (default agent), provider (default unknown), hash (default ""),
+/// status (default ok), ref, hitl (1/0, default 0), approver, server (absent = MCP_SERVER_NAME unset).
+/// Format matches `compare/run_mcp_audit_python.py`.
+namespace mcp_audit_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// The value of KEY, if present.
+priv fn val(f: [str], key: str) -> Option<str> {
+    for i in 1..f.len() {
+        let kv = f[i].split("=")
+        if kv[0] == key {
+            return .Some(kv[1].clone())
+        }
+    }
+    .None
+}
+
+priv fn opt_or(f: [str], key: str, d: str) -> str {
+    let o = val(f, key)
+    if o is .Some(v) {
+        return v.clone()
+    }
+    d.clone()
+}
+
+priv fn req(f: [str], key: str) -> str fails { mcp_audit.AuditError } {
+    let o = val(f, key)
+    if o is .Some(v) {
+        return v.clone()
+    }
+    fail mcp_audit.AuditError { why: "missing ${key}" }
+}
+
+priv fn build_entry(f: [str]) -> mcp_audit.AuditEntry fails { mcp_audit.AuditError } {
+    let lat = std.num.parse_i64(opt_or(f, "latency", "0")) ?? 0
+    let hitl = opt_or(f, "hitl", "0") == "1"
+    mcp_audit.AuditEntry.new(
+        req(f, "id")?,
+        req(f, "ts")?,
+        req(f, "tool")?,
+        req(f, "decision")?,
+        req(f, "risk")?,
+        lat,
+        val(f, "error"),
+        val(f, "tenant"),
+        val(f, "server"),
+        opt_or(f, "agent", "unknown"),
+        opt_or(f, "role", "agent"),
+        opt_or(f, "provider", "unknown"),
+        opt_or(f, "hash", ""),
+        opt_or(f, "status", "ok"),
+        val(f, "ref"),
+        hitl,
+        val(f, "approver"),
+    )?
+}
+
+priv fn run(text: str) -> str {
+    let buf = mcp_audit.AuditBuffer.new(50)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "build" {
+                let r = try {
+                    let e = build_entry(f)?
+                    mcp_audit.AuditEntry.to_json(e)
+                } catch {
+                    mcp_audit.AuditError { .. } => "err",
+                }
+                out.push(r)
+            } else if op == "log" {
+                let r = try {
+                    let e = build_entry(f)?
+                    let fl = mcp_audit.AuditBuffer.log(mut buf, e)
+                    if fl is .Some(n) {
+                        "flushed ${n}"
+                    } else {
+                        "buffered"
+                    }
+                } catch {
+                    mcp_audit.AuditError { .. } => "err",
+                }
+                out.push(r)
+            } else if op == "flush" {
+                out.push("flushed ${mcp_audit.AuditBuffer.flush(mut buf)}")
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -1,0 +1,324 @@
+/// Port of the pure part of `apps/core/adaptive_engine/governance.py` (supremeai @ 9d5065c).
+///
+/// In scope: risk classification, budget limits and use, and `authorize` (the decision value).
+/// Out of scope (side effects, not results): the SQLite schema, the decision log (`_record`),
+/// `list_decisions`, and the `get_governance_engine` singleton. The engine is represented by its `Budgets`.
+///
+/// Differences, all deliberate:
+/// - Budget amounts and limits are `i64` integer units. Python's float defaults become integers
+///   (`time_seconds` 60.0 becomes 60 seconds, as for every seconds value in this port). The corpus uses integers only.
+/// - `explicit_risk` is a string where `""` means "no explicit risk" (Python falsy `None`/`""`).
+/// - `action` is trimmed and lowercased (ASCII). Parity is checked on ASCII names (see the corpus).
+/// - Explicit risk names are parsed case-insensitively (`str.upper()` in Python); unknown names fall through.
+namespace governance
+
+@derive(Copy, Eq) pub enum ActionRisk {
+    SAFE,
+    LOW,
+    MEDIUM,
+    HIGH,
+    CRITICAL,
+}
+
+@derive(Copy, Eq) pub enum BudgetKind {
+    TIME,
+    MEMORY,
+    COMPUTE,
+    DEPENDENCY,
+    CRAWL,
+    CAPABILITY_CREATION,
+    RETRY,
+    DEPLOYMENT,
+}
+
+pub fn ActionRisk.as_str(r: ActionRisk) -> str {
+    match r {
+        .SAFE => "SAFE",
+        .LOW => "LOW",
+        .MEDIUM => "MEDIUM",
+        .HIGH => "HIGH",
+        .CRITICAL => "CRITICAL",
+    }
+}
+
+pub fn BudgetKind.as_str(k: BudgetKind) -> str {
+    match k {
+        .TIME => "TIME",
+        .MEMORY => "MEMORY",
+        .COMPUTE => "COMPUTE",
+        .DEPENDENCY => "DEPENDENCY",
+        .CRAWL => "CRAWL",
+        .CAPABILITY_CREATION => "CAPABILITY_CREATION",
+        .RETRY => "RETRY",
+        .DEPLOYMENT => "DEPLOYMENT",
+    }
+}
+
+/// Every kind, in Python's enum order (the order of `remaining_budget` and `budget_summary`).
+pub fn all_kinds() -> Vec<BudgetKind> {
+    let out: Vec<BudgetKind> = []
+    out.push(.TIME)
+    out.push(.MEMORY)
+    out.push(.COMPUTE)
+    out.push(.DEPENDENCY)
+    out.push(.CRAWL)
+    out.push(.CAPABILITY_CREATION)
+    out.push(.RETRY)
+    out.push(.DEPLOYMENT)
+    out
+}
+
+/// Python `Budgets`. Each kind has a limit and a used amount. Defaults are the conservative values of ROADMAP §54.
+@derive(Copy) pub struct Budgets {
+    pub limit_time: i64,
+    pub limit_memory: i64,
+    pub limit_compute: i64,
+    pub limit_dependency: i64,
+    pub limit_crawl: i64,
+    pub limit_capability_creation: i64,
+    pub limit_retry: i64,
+    pub limit_deployment: i64,
+    pub used_time: i64,
+    pub used_memory: i64,
+    pub used_compute: i64,
+    pub used_dependency: i64,
+    pub used_crawl: i64,
+    pub used_capability_creation: i64,
+    pub used_retry: i64,
+    pub used_deployment: i64,
+}
+
+pub struct BudgetAmount {
+    pub kind: BudgetKind,
+    pub amount: i64,
+}
+
+pub struct RiskDecision {
+    pub allowed: bool,
+    pub risk_level: ActionRisk,
+    pub reason: str,
+    pub budget_check_passed: bool,
+    pub requires_approval: bool,
+    /// Remaining budget per kind, in `all_kinds()` order.
+    pub remaining: Vec<i64>,
+}
+
+pub fn Budgets.defaults() -> Budgets {
+    Budgets {
+        limit_time: 60,
+        limit_memory: 256,
+        limit_compute: 1,
+        limit_dependency: 3,
+        limit_crawl: 5,
+        limit_capability_creation: 1,
+        limit_retry: 2,
+        limit_deployment: 1,
+        used_time: 0,
+        used_memory: 0,
+        used_compute: 0,
+        used_dependency: 0,
+        used_crawl: 0,
+        used_capability_creation: 0,
+        used_retry: 0,
+        used_deployment: 0,
+    }
+}
+
+priv fn limit_of(b: Budgets, k: BudgetKind) -> i64 {
+    match k {
+        .TIME => b.limit_time,
+        .MEMORY => b.limit_memory,
+        .COMPUTE => b.limit_compute,
+        .DEPENDENCY => b.limit_dependency,
+        .CRAWL => b.limit_crawl,
+        .CAPABILITY_CREATION => b.limit_capability_creation,
+        .RETRY => b.limit_retry,
+        .DEPLOYMENT => b.limit_deployment,
+    }
+}
+
+priv fn used_of(b: Budgets, k: BudgetKind) -> i64 {
+    match k {
+        .TIME => b.used_time,
+        .MEMORY => b.used_memory,
+        .COMPUTE => b.used_compute,
+        .DEPENDENCY => b.used_dependency,
+        .CRAWL => b.used_crawl,
+        .CAPABILITY_CREATION => b.used_capability_creation,
+        .RETRY => b.used_retry,
+        .DEPLOYMENT => b.used_deployment,
+    }
+}
+
+priv fn set_used(mut b: Budgets, k: BudgetKind, v: i64) {
+    match k {
+        .TIME => { b.used_time = v },
+        .MEMORY => { b.used_memory = v },
+        .COMPUTE => { b.used_compute = v },
+        .DEPENDENCY => { b.used_dependency = v },
+        .CRAWL => { b.used_crawl = v },
+        .CAPABILITY_CREATION => { b.used_capability_creation = v },
+        .RETRY => { b.used_retry = v },
+        .DEPLOYMENT => { b.used_deployment = v },
+    }
+}
+
+priv fn put_limit(mut b: Budgets, k: BudgetKind, v: i64) {
+    match k {
+        .TIME => { b.limit_time = v },
+        .MEMORY => { b.limit_memory = v },
+        .COMPUTE => { b.limit_compute = v },
+        .DEPENDENCY => { b.limit_dependency = v },
+        .CRAWL => { b.limit_crawl = v },
+        .CAPABILITY_CREATION => { b.limit_capability_creation = v },
+        .RETRY => { b.limit_retry = v },
+        .DEPLOYMENT => { b.limit_deployment = v },
+    }
+}
+
+/// Python `Budgets.limit` for the kind (the field the admin contract reports).
+pub fn Budgets.limit(b: Budgets, k: BudgetKind) -> i64 {
+    limit_of(b, k)
+}
+
+/// Python `Budgets.used.get(kind, 0)`.
+pub fn Budgets.used(b: Budgets, k: BudgetKind) -> i64 {
+    used_of(b, k)
+}
+
+/// Python `Budgets.remaining(kind)`.
+pub fn Budgets.remaining(b: Budgets, k: BudgetKind) -> i64 {
+    limit_of(b, k) - used_of(b, k)
+}
+
+/// Python `Budgets.use(kind, amount)`: false (and no change) when the remaining budget is below `amount`.
+pub fn Budgets.use_kind(mut b: Budgets, k: BudgetKind, amount: i64) -> bool {
+    if limit_of(b, k) - used_of(b, k) < amount {
+        return false
+    }
+    set_used(mut b, k, used_of(b, k) + amount)
+    true
+}
+
+/// Sets the limit for a kind (Python assigns the dataclass field directly).
+pub fn Budgets.set_limit(mut b: Budgets, k: BudgetKind, v: i64) {
+    put_limit(mut b, k, v)
+}
+
+priv fn has_str(xs: Vec<str>, x: str) -> bool {
+    for y in xs {
+        if y == x {
+            return true
+        }
+    }
+    false
+}
+
+priv fn safe_actions() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("read")
+    out.push("list")
+    out.push("get")
+    out.push("observe")
+    out.push("search")
+    out.push("inspect")
+    out.push("query")
+    out.push("trace")
+    out.push("analyze")
+    out.push("health")
+    out.push("metrics")
+    out.push("logs")
+    out
+}
+
+priv fn high_risk_actions() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("deploy")
+    out.push("rollback")
+    out.push("restart")
+    out.push("delete")
+    out.push("migration")
+    out.push("secret_rotation")
+    out.push("capability_creation")
+    out.push("high_risk_action")
+    out.push("external_action")
+    out.push("promotion")
+    out.push("archive")
+    out
+}
+
+/// Python `ActionRisk(str(x).upper())`: the five names only, case-insensitive, no trimming.
+priv fn parse_risk(s: str) -> Option<ActionRisk> {
+    let u = s.lower()
+    if u == "safe" {
+        return .Some(.SAFE)
+    }
+    if u == "low" {
+        return .Some(.LOW)
+    }
+    if u == "medium" {
+        return .Some(.MEDIUM)
+    }
+    if u == "high" {
+        return .Some(.HIGH)
+    }
+    if u == "critical" {
+        return .Some(.CRITICAL)
+    }
+    .None
+}
+
+/// Python `GovernanceEngine.classify`. `explicit_risk` is "" when the context has no `risk_level`.
+pub fn classify(action: str, explicit_risk: str, ctx_requires_approval: bool, ctx_external: bool) -> ActionRisk {
+    let a = action.lower().trim()
+    if has_str(safe_actions(), a) {
+        return .SAFE
+    }
+    if has_str(high_risk_actions(), a) {
+        return .HIGH
+    }
+    if explicit_risk.len() > 0 {
+        let parsed = parse_risk(explicit_risk)
+        if parsed is .Some(r) {
+            return r
+        }
+    }
+    if ctx_requires_approval {
+        return .HIGH
+    }
+    if ctx_external {
+        return .MEDIUM
+    }
+    .LOW
+}
+
+/// Python `GovernanceEngine.authorize`, without the decision-log side effect.
+pub fn authorize(b: Budgets, action: str, explicit_risk: str, ctx_requires_approval: bool, ctx_external: bool, budget_use: Vec<BudgetAmount>) -> RiskDecision {
+    let risk = classify(action, explicit_risk, ctx_requires_approval, ctx_external)
+    let budget_ok = true
+    for u in budget_use {
+        if limit_of(b, u.kind) - used_of(b, u.kind) < u.amount {
+            budget_ok = false
+        }
+    }
+    let requires_approval = risk == .HIGH || risk == .CRITICAL || !budget_ok
+    let allowed = (risk == .SAFE || risk == .LOW) && budget_ok
+    let reason = "denied"
+    if allowed {
+        reason = "auto-allowed"
+    } else if requires_approval {
+        reason = "requires_approval"
+    }
+    let remaining: Vec<i64> = []
+    for k in all_kinds() {
+        remaining.push(limit_of(b, k) - used_of(b, k))
+    }
+    RiskDecision {
+        allowed: allowed,
+        risk_level: risk,
+        reason: reason,
+        budget_check_passed: budget_ok,
+        requires_approval: requires_approval,
+        remaining: remaining,
+    }
+}

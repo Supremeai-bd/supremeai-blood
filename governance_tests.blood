@@ -1,0 +1,41 @@
+/// Unit tests for the governance port. Expected values come from the upstream Python reference.
+namespace governance
+
+test "a known safe name is SAFE whatever the context says" {
+    assert classify("Read", "", false, false) == .SAFE
+    assert classify(" logs ", "CRITICAL", true, true) == .SAFE
+}
+
+test "a known high-risk name stays HIGH and ignores explicit risk" {
+    assert classify("deploy", "SAFE", false, false) == .HIGH
+}
+
+test "unknown names follow explicit risk, approval flag, then external flag" {
+    assert classify("custom", "high", false, false) == .HIGH
+    assert classify("custom", "bogus", true, false) == .HIGH
+    assert classify("custom", "", false, true) == .MEDIUM
+    assert classify("custom", "", false, false) == .LOW
+}
+
+test "a budget use within the limit succeeds, the next one is refused" {
+    let b = Budgets.defaults()
+    assert b.use_kind(.COMPUTE, 1)
+    assert !b.use_kind(.COMPUTE, 1)
+    assert b.remaining(.COMPUTE) == 0
+}
+
+test "authorize: exhausted budget requires approval, as in Python" {
+    let uses: Vec<BudgetAmount> = []
+    uses.push(BudgetAmount { kind: .COMPUTE, amount: 2 })
+    let d = authorize(Budgets.defaults(), "read", "", false, false, uses)
+    assert !d.allowed
+    assert d.requires_approval
+    assert d.reason == "requires_approval"
+}
+
+test "authorize: a SAFE or LOW call with budget left is auto-allowed" {
+    let d = authorize(Budgets.defaults(), "read", "", false, false, [])
+    assert d.allowed
+    assert d.reason == "auto-allowed"
+    assert d.remaining[0] == 60
+}

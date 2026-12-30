@@ -33,11 +33,11 @@ priv fn hex_digit(c: u32) -> u32 {
     c - 55
 }
 
-/// Four hex digits at `at`, read from the borrowed slice.
-priv fn hex4(raw: [u32], at: u64) -> u32 {
+/// `count` hex digits at `at`, read from the borrowed slice.
+priv fn hexn(raw: [u32], at: u64, count: u64) -> u32 {
     let v: u32 = 0
     let k: u64 = 0
-    while k < 4 {
+    while k < count {
         v = v * 16 + hex_digit(raw[at + k])
         k += 1
     }
@@ -76,8 +76,11 @@ priv fn unescape(s: str) -> Vec<u32> {
                 out.push(92)
                 i += 2
             } else if e == 117 {
-                out.push(hex4(raw, i + 2))
+                out.push(hexn(raw, i + 2, 4))
                 i += 6
+            } else if e == 85 {
+                out.push(hexn(raw, i + 2, 8))
+                i += 10
             } else {
                 out.push(e)
                 i += 2

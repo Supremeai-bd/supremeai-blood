@@ -1,0 +1,26 @@
+/// Unit tests for the mcp_audit port. Expected values come from the upstream Python reference.
+namespace mcp_audit
+
+test "a default tenant is refused, as Python raises ValueError" {
+    let r = try {
+        let _e = AuditEntry.new("i1", "t", "tool", "ALLOW", "R0", 0, .None, .Some("default"), .None, "unknown", "agent", "unknown", "", "ok", .None, false, .None)?
+        "allowed"
+    } catch {
+        AuditError { why: m } => m,
+    }
+    assert r == "MCP audit requires an explicit tenant_id"
+}
+
+test "negative centi-milliseconds render like Python's float repr" {
+    let e = AuditEntry.new("i2", "t", "tool", "ALLOW", "R0", -5, .None, .Some(" acme "), .None, "", "", "", "", "", .None, false, .None)?
+    let j = AuditEntry.to_json(e)
+    assert j.contains("\"latency_ms\": -0.05")
+    assert j.contains("\"tenant_id\": \"acme\"")
+    assert j.contains("\"agent_id\": \"unknown\"")
+}
+
+test "empty result status is derived from the error, as in Python" {
+    let e = AuditEntry.new("i3", "t", "tool", "DENY", "R6", 1230, .Some("boom"), .Some("acme"), .None, "a", "agent", "p", "", "", .None, true, .Some("boss"))?
+    assert e.result_status == "error"
+    assert e.latency_centi == 1230
+}
