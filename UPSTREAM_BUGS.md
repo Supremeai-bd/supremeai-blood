@@ -14,12 +14,18 @@
 4. **উন্নতি মাপা হবে:** প্রতিটি fixed-variant-এর জন্য "আগে/পরে" diff এবং একটি regression test থাকবে।
 5. **upstream-এ ফেরত:** যাচাইকৃত fix repo-তে ভালো প্রমাণিত হলে তবেই upstream-এ patch হিসেবে যাবে।
 
+## fixed-variant ফাইল
+
+- `fixed_circuit_breaker.blood` (+ `fixed_harness.blood`, `fixed_circuit_breaker_tests.blood`) এবং Python রেফারেন্স `reference/python_fixed/circuit_breaker_fixed.py`।
+- নোট: নিয়মে `fixed/` ফোল্ডার লেখা ছিল, কিন্তু Blood package-এর লেআউট যাচাই না করে root-এ `fixed_*` নামে রাখা হয়েছে।
+- পরিবর্তনের diff: `fixed_circuit_breaker.diff`।
+
 ## বাগের তালিকা
 
 | ID | ফাইল:লাইন | সমস্যা (বাংলা) | গুরুত্ব | যাচাই | fixed-variant |
 |---|---|---|---|---|---|
-| UB-001 | `apps/gateway/circuit_breaker.py:69-71` | HALF_OPEN-এ probe ছাড়ার পর সেটার ফলাফল না এলে `_half_open_in_flight` কখনো কমে না। ফলে provider চিরকাল HALF_OPEN-এ আটকে থাকে এবং কোনো request যায় না। কোনো timeout বা probe-expiry নেই। | **উচ্চ** | reproduced: cooldown শেষে একটা probe ছাড়া হলো, ১০,০০০ সেকেন্ড পরেও `allow()` = `False`, state = `half_open` | pending |
-| UB-002 | `apps/gateway/circuit_breaker.py:88-94` | OPEN অবস্থায় থাকা provider-এ পুরোনো in-flight request-এর দেরিতে আসা failure পেলে `opened_at` নতুন করে সেট হয়, ফলে cooldown বাড়ে। | মাঝারি | reproduced: t=0-এ খুলল, t=9-এ দেরিতে failure, t=10-এ `allow()` = `False` (cooldown 10 হওয়ার কথা ছিল) | pending |
+| UB-001 | `apps/gateway/circuit_breaker.py:69-71` | HALF_OPEN-এ probe ছাড়ার পর সেটার ফলাফল না এলে `_half_open_in_flight` কখনো কমে না। ফলে provider চিরকাল HALF_OPEN-এ আটকে থাকে এবং কোনো request যায় না। কোনো timeout বা probe-expiry নেই। | **উচ্চ** | reproduced: cooldown শেষে একটা probe ছাড়া হলো, ১০,০০০ সেকেন্ড পরেও `allow()` = `False`, state = `half_open` | done: `fixed_circuit_breaker.blood`, CI green; 87/7,505 ops change (allow/state/snap only) |
+| UB-002 | `apps/gateway/circuit_breaker.py:88-94` | OPEN অবস্থায় থাকা provider-এ পুরোনো in-flight request-এর দেরিতে আসা failure পেলে `opened_at` নতুন করে সেট হয়, ফলে cooldown বাড়ে। | মাঝারি | reproduced: t=0-এ খুলল, t=9-এ দেরিতে failure, t=10-এ `allow()` = `False` (cooldown 10 হওয়ার কথা ছিল) | done: `fixed_circuit_breaker.blood`, CI green; 87/7,505 ops change (allow/state/snap only) |
 | UB-003 | `apps/gateway/sanitization.py:95-110` | `mask_secret_value` key-র মধ্যে substring খোঁজে। ফলে `max_tokens=4096`, `monkey=hello`, `keyboard` ইত্যাদি মাস্ক হয়ে যায়। | নিম্ন-মাঝারি (over-masking, debug তথ্য হারায়) | reproduced: `mask_secret_value("max_tokens","4096")` → `***MASKED***` | pending |
 | UB-004 | `apps/gateway/sanitization.py:63` | শুধু hex দিয়ে ৩২+ অক্ষরের যেকোনো স্ট্রিং (MD5/SHA-256 hash, request ID) secret ধরা হয়। | নিম্ন (over-masking) | reproduced: SHA-256 hex `9f86d0…` → `looks_like_secret_value` = `True` | pending |
 | UB-005 | `apps/gateway/sanitization.py:144-145` | `sanitize()` tuple-কে list বানিয়ে ফেরত দেয়। Type বদলে যায়, কোথাও documented নেই। | নিম্ন | reproduced: `type(sanitize(("a","b")))` → `list` | pending |
