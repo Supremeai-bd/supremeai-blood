@@ -11,8 +11,9 @@ on identical inputs.
 |---|---|---|---|
 | Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | CI green: `blood check`, `lint`, `test`, and 7,505-op corpus diff identical |
 | Sanitization | `apps/gateway/sanitization.py` | `sanitization.blood` | CI green: check, lint, unit tests, 5,205-op corpus diff identical |
+| Rate limit (in-memory) | `apps/gateway/rate_limit.py` | `rate_limit.blood` | pending CI: unit tests + 7,209-op corpus diff (`compare/run_rate_python.py`) |
 
-Next, in order: `rate_limit.py` (in-memory sliding window), then `core/mcp_runtime/mcp_policy.py` (R0-R6).
+Next: fixed rate-limit variant for UB-008 and UB-011, then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
 
 **Rule:** ports stay identical to upstream (parity). Bugs are listed, not fixed, in the port. Fixed variants go in `fixed/` and are compared against the same corpus. Only verified fixes go back to upstream.

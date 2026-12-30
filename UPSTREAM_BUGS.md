@@ -31,9 +31,10 @@
 | UB-005 | `apps/gateway/sanitization.py:144-145` | `sanitize()` tuple-কে list বানিয়ে ফেরত দেয়। Type বদলে যায়, কোথাও documented নেই। | নিম্ন | reproduced: `type(sanitize(("a","b")))` → `list` | pending |
 | UB-006 | `apps/gateway/sanitization.py:137-143` | `sanitize()` dict-এর key redact করে না, শুধু value করে। Secret কোনো key হিসেবে থাকলে সেটা client-এ ফেরত যায়। | মাঝারি (leak-এর ঝুঁকি) | reproduced: `sanitize({"sk-abcdefghijklmnopqrstu": "x"})` key অপরিবর্তিত | pending |
 | UB-007 | `apps/gateway/sanitization.py:17-20` | `_sub()`-এর দুটি branch একই কাজ করে; `callable` check অর্থহীন। Dead code। | নিম্ন (code smell) | code-reading | pending |
-| UB-008 | `apps/gateway/rate_limit.py:62-63` | `max_keys` পূর্ণ হলে নতুন key এলেই সবচেয়ে পুরোনো key-র window মুছে ফেলা হয়। একাধিক আলাদা key দিয়ে flood করলে অন্য client-এর limit reset হয়ে যায় (rate-limit বাইপাস)। | **উচ্চ** (security) | code-reading; port-এর সময় test দিয়ে যাচাই করা হবে | pending |
+| UB-008 | `apps/gateway/rate_limit.py:62-63` | `max_keys` পূর্ণ হলে নতুন key এলেই সবচেয়ে পুরোনো key-র window মুছে ফেলা হয়। একাধিক আলাদা key দিয়ে flood করলে অন্য client-এর limit reset হয়ে যায় (rate-limit বাইপাস)। | **উচ্চ** (security) | reproduced: 2টি attacker key-র পরে victim-এর 1/60s limit আবার খুলে যায় | pending (rate-limit fixed-variant পরবর্তী ধাপ) |
 | UB-009 | `apps/gateway/config.py:532-534` + `rate_limit.py:46` | Rate limiter wall-clock (`time.time()`) ব্যবহার করে, monotonic নয়। NTP বা clock পিছিয়ে গেলে window ভুলভাবে খালি বা জমে থাকে। | মাঝারি | code-reading | pending |
 | UB-010 | `apps/gateway/circuit_breaker.py:83-94` | `record_failure` একই provider-এর জন্য `last_failure` সেট করে কিন্তু কোথাও ব্যবহার হয় না। Dead state। | নিম্ন | code-reading | pending |
+| UB-011 | `apps/gateway/rate_limit.py:57-63` | `max_keys=0` দিলে constructor কোনো আপত্তি করে না, কিন্তু প্রতিটি `check()` `RuntimeError: coroutine raised StopIteration` দিয়ে ভাঙে (`next(iter({}))`)। Config validation নেই। | মাঝারি (চালু হলেই সব request fail) | reproduced | pending |
 
 ## Blood পোর্টে কী করা হয়েছে
 

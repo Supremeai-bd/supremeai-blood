@@ -1,0 +1,95 @@
+/// Port of `apps/gateway/rate_limit.py` in-memory `SlidingWindowLimiter` (supremeai @ 9d5065c).
+///
+/// Same decisions, same numbers, same eviction order. Differences, all deliberate:
+/// - `now` is an explicit argument (integer seconds). Python reads an injected clock. The harness drives both sides.
+/// - No asyncio lock: calls are sequential here. Python's lock only serialises awaits, it never changes results.
+/// - `deque` is a `Vec` plus a `head` index (pop-front just advances `head`).
+/// - Eviction uses `shift_remove`, which keeps insertion order, the same as Python's dict.
+/// - Errors (`window_s`/`max_requests` not positive, or a check with nothing to evict) return
+///   `LimiterError`. Python raises `ValueError` / `RuntimeError`. Both are "fail", so parity holds.
+namespace rate_limit
+
+pub struct LimiterError {
+    pub why: str,
+}
+
+pub struct RateDecision {
+    pub allowed: bool,
+    pub remaining: i64,
+    pub reset_epoch: i64,
+    pub retry_after_s: Option<i64>,
+}
+
+/// One key's hit timestamps. Live entries are `items[head..]`, oldest first.
+pub struct Window {
+    pub items: Vec<i64>,
+    pub head: u64,
+}
+
+pub struct SlidingWindowLimiter {
+    pub window_s: i64,
+    pub max_requests: i64,
+    pub max_keys: i64,
+    priv hits: Map<str, Window>,
+}
+
+/// Build without validation. Matches Python's `__init__` only when the config is valid.
+pub fn SlidingWindowLimiter.unchecked(window_s: i64, max_requests: i64, max_keys: i64) -> SlidingWindowLimiter {
+    SlidingWindowLimiter { window_s, max_requests, max_keys, hits: Map.new() }
+}
+
+/// Validated constructor, as in Python: positive window and max_requests, else refused.
+pub fn SlidingWindowLimiter.new(window_s: i64, max_requests: i64, max_keys: i64) -> SlidingWindowLimiter fails { LimiterError } {
+    if window_s <= 0 || max_requests <= 0 {
+        fail LimiterError { why: "window_s and max_requests must be positive (fail-closed)" }
+    }
+    SlidingWindowLimiter.unchecked(window_s, max_requests, max_keys)
+}
+
+priv fn imax(a: i64, b: i64) -> i64 {
+    if a > b { a } else { b }
+}
+
+/// Record one request for `key` at time `now`. Returns the decision. State changes even on deny, as in Python.
+pub fn SlidingWindowLimiter.check(mut l: SlidingWindowLimiter, key: str, now: i64) -> RateDecision fails { LimiterError } {
+    let cutoff = now - l.window_s
+    // Bound memory: a new key at capacity evicts the oldest key (first in insertion order).
+    if !l.hits.contains_str(key) && l.hits.len().to_i64() >= l.max_keys {
+        if l.hits.len() == 0 {
+            fail LimiterError { why: "max_keys reached with no keys to evict (Python: StopIteration)" }
+        }
+        let oldest = l.hits.keys_view()[0].clone()
+        let _ = l.hits.shift_remove(oldest)
+    }
+    let w = match l.hits.lookup_str(key) {
+        .Some(x) => x,
+        .None => Window { items: [], head: 0 },
+    }
+    let head: u64 = w.head
+    let items = w.items
+    let n: u64 = items.len()
+    while head < n && items[head] <= cutoff {
+        head += 1
+    }
+    let count: i64 = (n - head).to_i64()
+    if count >= l.max_requests {
+        let first = items[head]
+        l.hits.insert_str_view(key, Window { items, head })
+        return RateDecision {
+            allowed: false,
+            remaining: 0,
+            reset_epoch: first + l.window_s,
+            retry_after_s: .Some(imax(1, first + l.window_s - now)),
+        }
+    }
+    let grown = items
+    grown.push(now)
+    let first = grown[head]
+    l.hits.insert_str_view(key, Window { items: grown, head })
+    RateDecision {
+        allowed: true,
+        remaining: l.max_requests - (count + 1),
+        reset_epoch: first + l.window_s,
+        retry_after_s: .None,
+    }
+}

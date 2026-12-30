@@ -33,6 +33,8 @@ suite() {
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
+suite rate_limit compare/corpus/rate_limit.txt compare/run_rate_python.py rate_harness.main
+
 # FIXED variant (UB-001, UB-002): must match its own Python reference exactly.
 suite circuit_breaker_fixed compare/corpus/circuit_breaker.txt compare/run_python_fixed.py fixed_harness.main
 

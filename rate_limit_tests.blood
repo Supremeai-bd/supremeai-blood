@@ -1,0 +1,51 @@
+/// Unit tests for the rate-limit port. Expected values come from the Python reference.
+namespace rate_limit
+
+test "allows up to max, then denies with retry_after" {
+    let l = SlidingWindowLimiter.new(10, 2, 4)?
+    let d1 = l.check("a", 0)?
+    assert d1.allowed && d1.remaining == 1 && d1.reset_epoch == 10
+    let d2 = l.check("a", 1)?
+    assert d2.allowed && d2.remaining == 0
+    let d3 = l.check("a", 2)?
+    assert !d3.allowed && d3.retry_after_s == .Some(8)
+}
+
+test "window slides: old hits expire" {
+    let l = SlidingWindowLimiter.new(10, 2, 4)?
+    let _ = l.check("a", 0)?
+    let _ = l.check("a", 1)?
+    let d = l.check("a", 10)?
+    assert d.allowed && d.remaining == 0 && d.reset_epoch == 11
+}
+
+test "new key at capacity evicts the oldest key" {
+    let l = SlidingWindowLimiter.new(60, 1, 2)?
+    let _ = l.check("x", 0)?
+    let _ = l.check("y", 0)?
+    let d = l.check("z", 0)?
+    assert d.allowed
+    // "x" was evicted, so it starts fresh and is allowed again.
+    assert l.check("x", 0)?.allowed
+}
+
+test "invalid config is refused" {
+    let refused = try {
+        let _ = SlidingWindowLimiter.new(0, 1, 1)?
+        false
+    } catch {
+        LimiterError { .. } => true,
+    }
+    assert refused
+}
+
+test "max_keys zero makes check fail (Python: RuntimeError)" {
+    let l = SlidingWindowLimiter.unchecked(5, 1, 0)
+    let failed = try {
+        let _ = l.check("a", 0)?
+        false
+    } catch {
+        LimiterError { .. } => true,
+    }
+    assert failed
+}
