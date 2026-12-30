@@ -59,3 +59,14 @@ jobs:
           if-no-files-found: warn
 
 
+
+      # TEMP (debug): post parity log as commit comment. Remove after use.
+      - name: TEMP post parity log as commit comment
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in build/blood-parity.log; do
+            [ -f "$f" ] || continue
+            gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments -f body="$(grep -v '^ok' "$f" | head -c 9000)" || true
+          done
