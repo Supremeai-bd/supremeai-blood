@@ -1,0 +1,27 @@
+/// Unit tests for the tower_authz port. Expected values come from the upstream Python reference.
+namespace tower_authz
+
+test "category is the first underscore segment, lowercased" {
+    assert tool_category("GitHub_create_pr") == "github"
+    assert tool_category("fs") == "fs"
+}
+
+test "an active tenant with the category is allowed" {
+    let cats: Vec<str> = []
+    cats.push("github")
+    let tenants: Vec<TenantPolicy> = []
+    tenants.push(TenantPolicy { tenant_id: "acme", status: "active", allowed_categories: cats })
+    let p = authorize(" acme ", "github_create_pr", tenants)?
+    assert p.tenant_id == "acme"
+}
+
+test "an unknown owner is refused as not registered" {
+    let tenants: Vec<TenantPolicy> = []
+    let r = try {
+        let _p = authorize("ghost", "github_x", tenants)?
+        "allowed"
+    } catch {
+        TowerAuthzDenied { why: m } => m,
+    }
+    assert r == "Tower tool 'github_x' denied: tenant is not registered in the MCP gateway"
+}

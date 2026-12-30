@@ -40,6 +40,9 @@ suite json_helpers compare/corpus/json_helpers.txt compare/run_json_helpers_pyth
 
 suite correlation compare/corpus/correlation.txt compare/run_correlation_python.py correlation_harness.main
 
+suite tower_authz compare/corpus/tower_authz.txt compare/run_tower_authz_python.py tower_authz_harness.main
+suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
+
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
 suite rate_limit compare/corpus/rate_limit.txt compare/run_rate_python.py rate_harness.main

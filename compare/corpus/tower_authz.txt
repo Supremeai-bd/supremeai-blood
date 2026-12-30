@@ -1,0 +1,521 @@
+tenant	t 3	active	GitHub
+tenant	t 3	active	fs
+tenant	t2	suspended	-
+tenant	Acme	suspended	render,GitHub,slack
+tenant	t2	active	fs,render,slack
+tenant	acme	suspended	-
+tenant	t 3	suspended	render,fs,github
+tenant	ghost-x	active	-
+tenant	acme	active	github
+tenant	ghost-x	active	slack,fs,render
+tenant	Acme	active	slack
+tenant	t2	active	render,fs,GitHub
+tenant	Acme	active	-
+tenant	ghost-x		GitHub,github
+authz	Acme	unknown_tool
+authz	ghost-x	
+authz		  github_x  
+authz	t 3	*_x
+authz	t2	unknown_tool
+authz	Acme	fs
+authz	 acme 	fs
+authz	acme	fs
+authz	 acme 	*_x
+authz	Acme	unknown_tool
+authz	acme	unknown_tool
+authz	 acme 	t_1
+authz	 acme 	Slack_post
+authz	t2	fs
+authz	*	render_deploy
+authz	acme	
+authz	*	unknown_tool
+authz	t 3	t_1
+authz	ghost-x	t_1
+authz	ghost-x	_x
+authz	 acme 	Slack_post
+tenant	acme	active	slack,fs,render
+authz		  github_x  
+authz	 acme 	
+authz	t 3	GITHUB_Read
+authz	*	
+authz	t 3	fs
+authz		_x
+authz	t 3	fs
+authz	 acme 	t_1
+authz		github_create_pr
+authz	 acme 	t_1
+tenant	t2	active	-
+authz	acme	  github_x  
+authz	t 3	*_x
+authz	t2	fs
+tenant	t 3		-
+authz	*	_x
+authz		t_1
+authz		fs_read_text
+authz	t 3	_x
+authz		render_deploy
+category	  github_x  
+tenant	ghost-x		fs,GitHub
+authz	t2	GITHUB_Read
+authz	t 3	_x
+category	fs_read_text
+authz	 acme 	fs
+authz	t 3	fs_read_text
+authz	t 3	fs_read_text
+authz	t 3	
+authz		t_1
+authz	acme	unknown_tool
+authz	ghost-x	fs_read_text
+authz	acme	*_x
+authz		_x
+authz		*_x
+category	
+tenant	acme	active	slack,GitHub,github
+authz	t2	render_deploy
+authz	acme	render_deploy
+authz		GITHUB_Read
+authz		_x
+authz	Acme	GITHUB_Read
+authz	ghost-x	GITHUB_Read
+authz	Acme	GITHUB_Read
+authz		_x
+category	unknown_tool
+authz	Acme	*_x
+authz	Acme	_x
+authz	 acme 	unknown_tool
+authz	Acme	GITHUB_Read
+tenant	t2	active	github
+authz	ghost-x	  github_x  
+category	github_create_pr
+authz	*	github_create_pr
+authz	 acme 	github_create_pr
+authz	*	t_1
+authz	*	  github_x  
+authz		github_create_pr
+authz	ghost-x	unknown_tool
+category	  github_x  
+authz	ghost-x	*_x
+authz	t 3	fs
+tenant	ghost-x		fs
+authz	ghost-x	Slack_post
+authz	acme	  github_x  
+authz	*	*_x
+authz	 acme 	render_deploy
+authz	Acme	render_deploy
+authz		t_1
+authz	t2	github
+authz	ghost-x	github_create_pr
+tenant	acme	active	GitHub
+authz	ghost-x	fs
+authz	 acme 	t_1
+category	render_deploy
+authz	Acme	github_create_pr
+authz	 acme 	fs
+authz	t2	unknown_tool
+category	_x
+authz	*	render_deploy
+authz		render_deploy
+authz	Acme	github_create_pr
+authz	ghost-x	GITHUB_Read
+authz	acme	*_x
+authz	ghost-x	GITHUB_Read
+authz		_x
+authz		github_create_pr
+authz	acme	fs_read_text
+tenant	Acme		-
+authz	t 3	fs
+authz	ghost-x	github_create_pr
+tenant	Acme	active	-
+authz	t 3	*_x
+authz	 acme 	*_x
+category	github_create_pr
+authz	 acme 	t_1
+authz	acme	github_create_pr
+authz	ghost-x	unknown_tool
+authz		github
+authz	acme	t_1
+authz	t 3	unknown_tool
+tenant	ghost-x	active	render,GitHub
+category	github_create_pr
+authz		fs
+tenant	t2	suspended	render
+authz	 acme 	github_create_pr
+category	fs
+authz	 acme 	*_x
+authz		_x
+authz	 acme 	_x
+authz	*	Slack_post
+authz		fs
+category	unknown_tool
+authz	Acme	GITHUB_Read
+authz	 acme 	fs
+authz	t 3	fs_read_text
+authz		Slack_post
+authz	t2	render_deploy
+authz	 acme 	unknown_tool
+category	fs_read_text
+tenant	acme	suspended	render,github,fs
+authz	*	
+authz		
+category	Slack_post
+category	  github_x  
+authz		fs_read_text
+category	unknown_tool
+authz	 acme 	*_x
+authz	*	unknown_tool
+authz	t2	_x
+authz	Acme	unknown_tool
+tenant	t 3	suspended	GitHub,render,slack
+authz	 acme 	
+authz	*	t_1
+authz	acme	t_1
+authz	ghost-x	_x
+category	*_x
+authz	*	github
+authz		Slack_post
+authz	t 3	github_create_pr
+authz	ghost-x	
+authz	*	
+authz		GITHUB_Read
+authz	Acme	fs_read_text
+authz	ghost-x	github
+authz		  github_x  
+authz	 acme 	render_deploy
+authz	t 3	t_1
+tenant	t 3		-
+authz	Acme	fs_read_text
+authz	*	github_create_pr
+authz	Acme	GITHUB_Read
+authz	t 3	t_1
+authz	t2	GITHUB_Read
+authz	Acme	github_create_pr
+authz	t2	github_create_pr
+authz	 acme 	render_deploy
+authz	ghost-x	
+authz	acme	render_deploy
+category	_x
+authz	t2	fs
+category	github
+authz	 acme 	GITHUB_Read
+authz	*	t_1
+authz	Acme	  github_x  
+authz	t 3	unknown_tool
+category	fs
+authz	Acme	t_1
+authz	*	*_x
+authz		_x
+authz	acme	
+authz	Acme	github
+authz	acme	render_deploy
+authz	Acme	t_1
+authz	ghost-x	Slack_post
+authz	Acme	_x
+authz	t 3	GITHUB_Read
+authz	*	github_create_pr
+category	unknown_tool
+authz	 acme 	  github_x  
+category	_x
+authz	*	render_deploy
+authz	ghost-x	_x
+category	render_deploy
+authz		t_1
+authz	*	fs
+authz	 acme 	github_create_pr
+authz		Slack_post
+authz	 acme 	GITHUB_Read
+category	fs_read_text
+authz	*	t_1
+authz		  github_x  
+authz	 acme 	fs_read_text
+authz	 acme 	t_1
+tenant	t 3	suspended	-
+authz	t2	
+tenant	acme	suspended	-
+authz		unknown_tool
+authz	t2	github_create_pr
+authz	t2	Slack_post
+authz	t2	Slack_post
+authz	t 3	_x
+authz	t 3	fs
+category	t_1
+authz	ghost-x	fs_read_text
+authz	Acme	
+authz	t2	Slack_post
+authz	ghost-x	  github_x  
+authz		t_1
+authz	Acme	Slack_post
+authz	acme	*_x
+tenant	t 3	suspended	github
+authz	*	
+authz	 acme 	github
+authz	*	github_create_pr
+authz	ghost-x	Slack_post
+authz	 acme 	t_1
+authz	acme	Slack_post
+tenant	Acme	active	-
+authz	*	GITHUB_Read
+authz		_x
+authz	ghost-x	Slack_post
+authz	t 3	fs_read_text
+authz	acme	*_x
+authz	ghost-x	fs
+authz	t 3	render_deploy
+authz	*	github_create_pr
+tenant	Acme	active	-
+authz	ghost-x	t_1
+authz	*	t_1
+authz	Acme	Slack_post
+category	unknown_tool
+authz	 acme 	render_deploy
+authz	Acme	
+authz		
+tenant	t 3		GitHub
+authz	*	
+authz	 acme 	Slack_post
+authz	acme	github
+authz	 acme 	github_create_pr
+authz	Acme	fs
+category	github_create_pr
+authz	ghost-x	  github_x  
+authz	ghost-x	
+authz	t2	github_create_pr
+authz	Acme	_x
+authz		github
+category	GITHUB_Read
+authz	Acme	fs
+authz	t2	t_1
+authz	t2	t_1
+authz		github_create_pr
+tenant	acme	suspended	-
+authz	ghost-x	Slack_post
+category	GITHUB_Read
+authz	acme	fs_read_text
+authz	ghost-x	
+tenant	t 3	active	fs,GitHub,render
+authz	t2	_x
+authz	Acme	github_create_pr
+authz	 acme 	Slack_post
+authz	 acme 	*_x
+authz	Acme	unknown_tool
+authz	ghost-x	GITHUB_Read
+authz	acme	t_1
+authz	t 3	github_create_pr
+authz		github
+authz	t2	  github_x  
+authz	t 3	
+authz	 acme 	  github_x  
+authz		t_1
+authz	*	unknown_tool
+tenant	ghost-x	suspended	fs,github
+authz		  github_x  
+authz	*	  github_x  
+authz		Slack_post
+authz	 acme 	t_1
+authz	*	Slack_post
+authz	 acme 	unknown_tool
+category	*_x
+authz	acme	fs_read_text
+tenant	t2	active	github,fs
+tenant	t 3	active	slack
+authz	t 3	Slack_post
+authz	 acme 	Slack_post
+authz	*	  github_x  
+authz	ghost-x	  github_x  
+authz	*	github
+authz	*	  github_x  
+authz	Acme	*_x
+authz	t 3	_x
+authz	acme	github
+authz	 acme 	github
+authz	ghost-x	
+authz	acme	github
+category	unknown_tool
+tenant	t2		fs,render
+authz	 acme 	t_1
+authz	*	
+category	  github_x  
+authz	t 3	unknown_tool
+authz		GITHUB_Read
+category	fs_read_text
+authz	acme	github_create_pr
+authz	acme	
+authz	acme	_x
+authz	ghost-x	GITHUB_Read
+authz	acme	t_1
+authz		GITHUB_Read
+authz	Acme	unknown_tool
+authz		t_1
+authz	ghost-x	unknown_tool
+authz	*	render_deploy
+authz	*	github_create_pr
+authz	 acme 	GITHUB_Read
+authz	ghost-x	fs
+authz	*	t_1
+authz	*	render_deploy
+authz	t2	render_deploy
+authz		_x
+authz	Acme	  github_x  
+authz	ghost-x	render_deploy
+authz	 acme 	GITHUB_Read
+tenant	t 3	active	github,GitHub,slack
+authz	Acme	  github_x  
+tenant	Acme	suspended	slack,render
+authz	ghost-x	  github_x  
+authz		fs_read_text
+tenant	ghost-x	suspended	GitHub,github,slack
+authz		  github_x  
+authz	*	*_x
+authz	acme	*_x
+category	github_create_pr
+authz	 acme 	unknown_tool
+authz	*	fs
+authz	t2	unknown_tool
+authz	 acme 	fs
+authz	 acme 	github_create_pr
+authz	Acme	unknown_tool
+authz	ghost-x	_x
+authz	t 3	GITHUB_Read
+authz	Acme	_x
+authz	Acme	github
+authz		github_create_pr
+category	GITHUB_Read
+authz	ghost-x	fs_read_text
+authz	t2	GITHUB_Read
+authz	acme	t_1
+authz	t2	GITHUB_Read
+authz		
+authz	t2	github
+authz	acme	  github_x  
+authz		unknown_tool
+authz	 acme 	github
+category	github_create_pr
+authz	ghost-x	fs_read_text
+authz	*	github
+authz	acme	*_x
+authz	*	GITHUB_Read
+authz	 acme 	github
+authz	 acme 	fs
+authz	acme	unknown_tool
+authz	t2	render_deploy
+authz	ghost-x	render_deploy
+authz		GITHUB_Read
+authz	t2	unknown_tool
+authz	t2	
+authz		*_x
+authz	t 3	github
+authz	t2	unknown_tool
+authz	acme	_x
+authz	t 3	_x
+authz	acme	fs
+authz	t2	
+authz	t2	_x
+authz		render_deploy
+authz	t2	GITHUB_Read
+authz	*	_x
+authz	ghost-x	*_x
+authz	ghost-x	Slack_post
+authz	 acme 	t_1
+authz	ghost-x	t_1
+category	unknown_tool
+authz	 acme 	unknown_tool
+authz		github_create_pr
+authz	t2	*_x
+authz	*	GITHUB_Read
+authz	Acme	github
+authz	Acme	github
+authz	acme	fs
+tenant	acme	active	fs
+authz	*	fs
+authz	 acme 	github_create_pr
+authz	t2	GITHUB_Read
+authz	t2	
+authz	*	github
+authz	t 3	github_create_pr
+authz	t 3	render_deploy
+authz	Acme	Slack_post
+tenant	acme	active	slack,GitHub,render
+authz	Acme	*_x
+tenant	acme	active	-
+authz	*	  github_x  
+authz	t 3	t_1
+tenant	Acme	suspended	render,GitHub,fs
+authz	t 3	fs_read_text
+authz	ghost-x	fs_read_text
+tenant	Acme	active	-
+authz		t_1
+tenant	t2	suspended	slack,github
+category	unknown_tool
+authz	t2	*_x
+authz	t 3	  github_x  
+authz	t2	fs_read_text
+tenant	t2	suspended	-
+authz		  github_x  
+authz	acme	
+authz		Slack_post
+authz		_x
+authz	*	  github_x  
+authz	ghost-x	render_deploy
+category	fs_read_text
+authz	acme	  github_x  
+authz	 acme 	  github_x  
+category	*_x
+tenant	t 3		github,GitHub,fs
+authz	t2	fs_read_text
+authz		github
+authz	*	render_deploy
+authz	ghost-x	fs
+authz	 acme 	GITHUB_Read
+authz	acme	Slack_post
+authz	Acme	_x
+authz	t 3	github
+authz	*	GITHUB_Read
+authz	 acme 	
+authz		unknown_tool
+authz	Acme	
+authz		t_1
+authz	ghost-x	fs
+category	Slack_post
+authz		render_deploy
+authz	*	github_create_pr
+authz		GITHUB_Read
+authz	Acme	
+authz	ghost-x	unknown_tool
+category	unknown_tool
+authz	*	fs_read_text
+authz	 acme 	github_create_pr
+authz	*	_x
+authz	t2	t_1
+authz	*	t_1
+authz		*_x
+tenant	acme		-
+authz		fs_read_text
+authz	 acme 	github
+category	  github_x  
+tenant	ghost-x		-
+authz	*	github
+authz		Slack_post
+category	github
+authz	t2	fs_read_text
+authz	*	
+authz	acme	  github_x  
+authz		GITHUB_Read
+category	
+authz	*	fs
+authz	Acme	t_1
+authz	Acme	GITHUB_Read
+category	fs_read_text
+authz	acme	github
+category	t_1
+authz	Acme	render_deploy
+authz	t2	Slack_post
+authz	Acme	fs
+authz	t 3	fs_read_text
+authz	t 3	t_1
+authz	ghost-x	Slack_post
+authz		
+authz	acme	
+category	
+authz	*	github_x
+tenant	acme	active	fs
+authz	acme	fs_read
+authz	acme	github_x
