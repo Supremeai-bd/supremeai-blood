@@ -110,7 +110,7 @@ pub fn has(id: str) -> bool {
 pub fn lookup(id: str) -> Entry fails { HorizonError } {
     for e in table() {
         if e.id == id {
-            return e
+            return e.clone()
         }
     }
     fail HorizonError { why: "model not in horizon registry" }
