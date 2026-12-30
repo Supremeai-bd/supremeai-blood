@@ -20,6 +20,14 @@
 - নোট: নিয়মে `fixed/` ফোল্ডার লেখা ছিল, কিন্তু Blood package-এর লেআউট যাচাই না করে root-এ `fixed_*` নামে রাখা হয়েছে।
 - পরিবর্তনের diff: `fixed_circuit_breaker.diff`।
 
+## Rate-limit fix-এর প্রভাব (Python, 7,217 ops)
+
+- UB-008 + UB-011 fix মোট ১,৩৯৫টি অপারেশনের output বদলায়:
+  - ৯৮৫টি `allow → deny`: upstream একটা live window মুছে দিত, fix সেটা করে না, নতুন key-কে deny করে।
+  - ৪০২টি `allow → allow` কিন্তু remaining/reset আলাদা: মুছে যাওয়া key-র পরের হিসাব বদলায়।
+  - ২টি `cfg → err`: `max_keys=0` এখন constructor-এই ধরা পড়ে।
+- **Trade-off:** flood-এর সময় নতুন বৈধ user-ও deny হয়, যতক্ষণ না কোনো window expire করে। এটা integrity-র জন্য availability ছাড়ার সিদ্ধান্ত। Production-এ `max_keys=10000`, তাই প্রভাব অনেক কম হওয়ার কথা, কিন্তু সেটা এখনো মাপা হয়নি।
+
 ## বাগের তালিকা
 
 | ID | ফাইল:লাইন | সমস্যা (বাংলা) | গুরুত্ব | যাচাই | fixed-variant |
@@ -31,10 +39,10 @@
 | UB-005 | `apps/gateway/sanitization.py:144-145` | `sanitize()` tuple-কে list বানিয়ে ফেরত দেয়। Type বদলে যায়, কোথাও documented নেই। | নিম্ন | reproduced: `type(sanitize(("a","b")))` → `list` | pending |
 | UB-006 | `apps/gateway/sanitization.py:137-143` | `sanitize()` dict-এর key redact করে না, শুধু value করে। Secret কোনো key হিসেবে থাকলে সেটা client-এ ফেরত যায়। | মাঝারি (leak-এর ঝুঁকি) | reproduced: `sanitize({"sk-abcdefghijklmnopqrstu": "x"})` key অপরিবর্তিত | pending |
 | UB-007 | `apps/gateway/sanitization.py:17-20` | `_sub()`-এর দুটি branch একই কাজ করে; `callable` check অর্থহীন। Dead code। | নিম্ন (code smell) | code-reading | pending |
-| UB-008 | `apps/gateway/rate_limit.py:62-63` | `max_keys` পূর্ণ হলে নতুন key এলেই সবচেয়ে পুরোনো key-র window মুছে ফেলা হয়। একাধিক আলাদা key দিয়ে flood করলে অন্য client-এর limit reset হয়ে যায় (rate-limit বাইপাস)। | **উচ্চ** (security) | reproduced: 2টি attacker key-র পরে victim-এর 1/60s limit আবার খুলে যায় | pending (rate-limit fixed-variant পরবর্তী ধাপ) |
+| UB-008 | `apps/gateway/rate_limit.py:62-63` | `max_keys` পূর্ণ হলে নতুন key এলেই সবচেয়ে পুরোনো key-র window মুছে ফেলা হয়। একাধিক আলাদা key দিয়ে flood করলে অন্য client-এর limit reset হয়ে যায় (rate-limit বাইপাস)। | **উচ্চ** (security) | reproduced: 2টি attacker key-র পরে victim-এর 1/60s limit আবার খুলে যায় | done: `fixed_rate_limit.blood`, CI pending; see fix impact below |
 | UB-009 | `apps/gateway/config.py:532-534` + `rate_limit.py:46` | Rate limiter wall-clock (`time.time()`) ব্যবহার করে, monotonic নয়। NTP বা clock পিছিয়ে গেলে window ভুলভাবে খালি বা জমে থাকে। | মাঝারি | code-reading | pending |
 | UB-010 | `apps/gateway/circuit_breaker.py:83-94` | `record_failure` একই provider-এর জন্য `last_failure` সেট করে কিন্তু কোথাও ব্যবহার হয় না। Dead state। | নিম্ন | code-reading | pending |
-| UB-011 | `apps/gateway/rate_limit.py:57-63` | `max_keys=0` দিলে constructor কোনো আপত্তি করে না, কিন্তু প্রতিটি `check()` `RuntimeError: coroutine raised StopIteration` দিয়ে ভাঙে (`next(iter({}))`)। Config validation নেই। | মাঝারি (চালু হলেই সব request fail) | reproduced | pending |
+| UB-011 | `apps/gateway/rate_limit.py:57-63` | `max_keys=0` দিলে constructor কোনো আপত্তি করে না, কিন্তু প্রতিটি `check()` `RuntimeError: coroutine raised StopIteration` দিয়ে ভাঙে (`next(iter({}))`)। Config validation নেই। | মাঝারি (চালু হলেই সব request fail) | reproduced | done: `fixed_rate_limit.blood` (`new` refuses `max_keys<=0`) |
 
 ## Blood পোর্টে কী করা হয়েছে
 

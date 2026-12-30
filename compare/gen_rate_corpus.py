@@ -25,6 +25,10 @@ def generate() -> list[str]:
                 step = -rng.randint(1, 4)
             now = max(0, now + step)
             lines.append(f"check {now} {rng.choice(KEYS)}")
+    # UB-008 flood scenario: a victim at its limit, then new keys fill the map.
+    lines += ["cfg 60 1 2", "check 0 victim", "check 1 victim", "check 2 atk1", "check 3 atk2", "check 4 victim"]
+    # UB-011: max_keys zero, then a check.
+    lines += ["cfg 5 1 0", "check 0 a"]
     return lines
 
 
