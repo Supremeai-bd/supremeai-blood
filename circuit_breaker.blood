@@ -1,0 +1,158 @@
+/// Port of `apps/gateway/circuit_breaker.py` (supremeai @ 9d5065c).
+///
+/// Same state machine, same operations, same snapshot shape. Deliberate differences:
+/// - `now` is passed in as integer seconds instead of read from a clock service, so one
+///   operation script drives both the Python and the Blood implementation identically.
+/// - Python's `threading.Lock` is not needed: a breaker value has one owner at a time.
+/// - Python `float` seconds become `u64` seconds. Parity is proven for integer clocks only.
+namespace circuit_breaker
+
+/// Mirrors `CircuitState(str, Enum)`. `as_str` gives the Python `.value`.
+@derive(Copy, Eq) pub enum CircuitState {
+    Closed,
+    Open,
+    HalfOpen,
+}
+
+pub fn CircuitState.as_str(s: CircuitState) -> str {
+    match s {
+        .Closed => "closed",
+        .Open => "open",
+        .HalfOpen => "half_open",
+    }
+}
+
+/// Mirrors `_ProviderState`. `in_flight` replaces Python's `_half_open_in_flight` dict:
+/// it is only non-zero while the provider is HALF_OPEN, which is the only time Python keeps it.
+@derive(Copy) priv struct ProviderState {
+    state: CircuitState,
+    failure_count: u64,
+    opened_at: u64,
+    in_flight: u64,
+}
+
+priv fn ProviderState.fresh() -> ProviderState {
+    ProviderState { state: CircuitState.Closed, failure_count: 0, opened_at: 0, in_flight: 0 }
+}
+
+pub struct CircuitBreaker {
+    pub failure_threshold: u64,
+    pub cooldown_s: u64,
+    pub half_open_max: u64,
+    priv states: Map<str, ProviderState>,
+}
+
+pub fn CircuitBreaker.new(failure_threshold: u64, cooldown_s: u64, half_open_max: u64) -> CircuitBreaker {
+    CircuitBreaker { failure_threshold, cooldown_s, half_open_max, states: Map.new() }
+}
+
+/// `_get`: returns the provider's state, creating a CLOSED entry if absent (Python does the same,
+/// so even a `state_of` query makes the provider show up in `snapshot`).
+priv fn load_state(mut cb: CircuitBreaker, provider: str) -> ProviderState {
+    match cb.states.lookup_str(provider) {
+        .Some(st) => st,
+        .None => {
+            let fresh = ProviderState.fresh()
+            cb.states.insert_str_view(provider, fresh)
+            fresh
+        },
+    }
+}
+
+/// HALF_OPEN admission: admit one probe while `in_flight < half_open_max`. The state is always
+/// written back, because Python moves OPEN -> HALF_OPEN even when the probe is refused.
+priv fn half_open_admit(mut cb: CircuitBreaker, provider: str, st: ProviderState) -> bool {
+    let admitted = st.in_flight < cb.half_open_max
+    let inflight = if admitted { st.in_flight + 1 } else { st.in_flight }
+    cb.states.insert_str_view(provider, ProviderState {
+        state: CircuitState.HalfOpen,
+        failure_count: st.failure_count,
+        opened_at: st.opened_at,
+        in_flight: inflight,
+    })
+    admitted
+}
+
+/// True if a request to this provider should be attempted.
+pub fn CircuitBreaker.allow(mut cb: CircuitBreaker, provider: str, now: u64) -> bool {
+    let st = load_state(mut cb, provider)
+    match st.state {
+        .Closed => true,
+        .Open => {
+            if now >= st.opened_at + cb.cooldown_s {
+                half_open_admit(mut cb, provider, ProviderState {
+                    state: CircuitState.HalfOpen,
+                    failure_count: st.failure_count,
+                    opened_at: st.opened_at,
+                    in_flight: 0,
+                })
+            } else {
+                false
+            }
+        },
+        .HalfOpen => half_open_admit(mut cb, provider, st),
+    }
+}
+
+/// Success closes the circuit and clears the failure count. `opened_at` is kept, as in Python.
+pub fn CircuitBreaker.record_success(mut cb: CircuitBreaker, provider: str) {
+    let st = load_state(mut cb, provider)
+    cb.states.insert_str_view(provider, ProviderState {
+        state: CircuitState.Closed,
+        failure_count: 0,
+        opened_at: st.opened_at,
+        in_flight: 0,
+    })
+}
+
+/// A failure in HALF_OPEN re-opens at once. Otherwise the circuit opens at `failure_threshold`
+/// consecutive failures. An OPEN circuit that fails again while still at threshold refreshes `opened_at`.
+pub fn CircuitBreaker.record_failure(mut cb: CircuitBreaker, provider: str, now: u64) {
+    let st = load_state(mut cb, provider)
+    let count = st.failure_count + 1
+    let trips = st.state == CircuitState.HalfOpen || count >= cb.failure_threshold
+    let next_state = if trips { CircuitState.Open } else { st.state }
+    let next_opened = if trips { now } else { st.opened_at }
+    let next_inflight = if trips { 0 } else { st.in_flight }
+    cb.states.insert_str_view(provider, ProviderState {
+        state: next_state,
+        failure_count: count,
+        opened_at: next_opened,
+        in_flight: next_inflight,
+    })
+}
+
+/// Current state. Creates a CLOSED entry if the provider is unseen, as Python does.
+pub fn CircuitBreaker.state_of(mut cb: CircuitBreaker, provider: str) -> CircuitState {
+    load_state(mut cb, provider).state
+}
+
+/// Forget one provider (Python `reset(provider)`).
+pub fn CircuitBreaker.reset_one(mut cb: CircuitBreaker, provider: str) {
+    let _ = cb.states.remove(provider.clone())
+}
+
+/// Forget every provider (Python `reset()`).
+pub fn CircuitBreaker.reset_all(mut cb: CircuitBreaker) {
+    cb.states.clear()
+}
+
+/// Python `snapshot()` rendered as one line: `snap` then ` name:state:failures` per provider,
+/// names sorted (Python dicts keep insertion order, so both sides sort for a stable comparison).
+/// Ends with a newline.
+pub fn CircuitBreaker.snapshot_line(cb: CircuitBreaker) -> str {
+    let names: Vec<str> = []
+    for k in cb.states.keys_view() {
+        names.push(k.clone())
+    }
+    names.sort()
+    let out = "snap"
+    for n in names {
+        match cb.states.lookup_str(n) {
+            .Some(st) => out.push(" ${n}:${st.state.as_str()}:${st.failure_count}"),
+            .None => (),
+        }
+    }
+    out.push("\n")
+    out
+}

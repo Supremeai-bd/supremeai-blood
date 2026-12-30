@@ -1,0 +1,79 @@
+/// Unit tests for the Blood circuit breaker. Each case mirrors a Python behaviour that the
+/// parity corpus also exercises.
+namespace circuit_breaker
+
+test "closed circuit allows and stays closed under successes" {
+    let cb = CircuitBreaker.new(3, 30, 1)
+    assert cb.allow("p", 0)
+    cb.record_success("p")
+    assert cb.allow("p", 1)
+    assert cb.state_of("p") == CircuitState.Closed
+}
+
+test "opens exactly at the failure threshold" {
+    let cb = CircuitBreaker.new(2, 30, 1)
+    cb.record_failure("p", 0)
+    assert cb.allow("p", 1)
+    cb.record_failure("p", 1)
+    assert !cb.allow("p", 2)
+    assert cb.state_of("p") == CircuitState.Open
+}
+
+test "success resets the consecutive failure count" {
+    let cb = CircuitBreaker.new(2, 30, 1)
+    cb.record_failure("p", 0)
+    cb.record_success("p")
+    cb.record_failure("p", 1)
+    assert cb.state_of("p") == CircuitState.Closed
+}
+
+test "cooldown then a single half-open probe" {
+    let cb = CircuitBreaker.new(1, 10, 1)
+    cb.record_failure("p", 0)
+    assert !cb.allow("p", 9)
+    assert cb.allow("p", 10)
+    assert !cb.allow("p", 10)
+    cb.record_success("p")
+    assert cb.allow("p", 11)
+}
+
+test "half-open failure re-opens with a fresh cooldown" {
+    let cb = CircuitBreaker.new(1, 10, 1)
+    cb.record_failure("p", 0)
+    assert cb.allow("p", 10)
+    cb.record_failure("p", 12)
+    assert cb.state_of("p") == CircuitState.Open
+    assert !cb.allow("p", 21)
+    assert cb.allow("p", 22)
+}
+
+test "half_open_max zero never admits a probe" {
+    let cb = CircuitBreaker.new(1, 10, 0)
+    cb.record_failure("p", 0)
+    assert !cb.allow("p", 10)
+    assert cb.state_of("p") == CircuitState.HalfOpen
+}
+
+test "providers are isolated" {
+    let cb = CircuitBreaker.new(1, 30, 1)
+    cb.record_failure("a", 0)
+    assert !cb.allow("a", 1)
+    assert cb.allow("b", 1)
+}
+
+test "snapshot is sorted and reset works per provider and globally" {
+    let cb = CircuitBreaker.new(5, 30, 1)
+    cb.record_failure("b", 0)
+    cb.record_failure("a", 0)
+    assert cb.snapshot_line() == "snap a:closed:1 b:closed:1\n"
+    cb.reset_one("a")
+    assert cb.snapshot_line() == "snap b:closed:1\n"
+    cb.reset_all()
+    assert cb.snapshot_line() == "snap\n"
+}
+
+test "state query registers an unseen provider as closed" {
+    let cb = CircuitBreaker.new(5, 30, 1)
+    assert cb.state_of("z") == CircuitState.Closed
+    assert cb.snapshot_line() == "snap z:closed:0\n"
+}

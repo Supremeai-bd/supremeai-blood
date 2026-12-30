@@ -1,0 +1,47 @@
+name: blood-parity
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    env:
+      BLOOD_VERSION: v0.0.28
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        run: |
+          git clone --depth 1 --branch "$BLOOD_VERSION" https://github.com/anomalyco/blood "$RUNNER_TEMP/blood-src"
+          bash "$RUNNER_TEMP/blood-src/tools/install/install.sh"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Toolchain version
+        run: blood --version
+
+      - name: Check
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: Unit tests
+        run: blood test
+
+      - name: Python vs Blood parity
+        run: bash compare/run_parity.sh
+
+      - name: Upload parity outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-outputs
+          path: build/out_*.txt
+          if-no-files-found: ignore
