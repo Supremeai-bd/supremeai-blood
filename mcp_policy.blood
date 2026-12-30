@@ -1,0 +1,292 @@
+/// Port of `apps/core/mcp_runtime/mcp_policy.py` (supremeai @ 9d5065c): RiskEngine, PolicyEngine,
+/// evaluate_tool and the dynamic-grant overlay.
+///
+/// Same decisions as upstream, including its known defects (UB-012, UB-013 in UPSTREAM_BUGS.md).
+/// Those are NOT fixed here, so parity holds.
+///
+/// Differences, all deliberate:
+/// - Risk levels and decisions are plain `str` values ("R0".."R6", "ALLOW", ...), as in Python.
+/// - The DB overlay is gone. `grants` is always an argument (Python's `grants=None` path loads
+///   from Postgres, which is out of scope). An empty list means "no grants".
+/// - Python's `sorted(..., reverse=True)` (stable) followed by a first-match scan is equal to
+///   "highest priority wins, earliest row wins on ties". That is what this code does, with no sort.
+namespace mcp_policy
+
+pub struct Grant {
+    pub scope_type: str,
+    pub scope_value: str,
+    pub tool_name: str,
+    pub effect: str,
+    pub priority: i64,
+}
+
+pub struct Verdict {
+    pub decision: str,
+    pub risk: str,
+}
+
+priv fn read_only_keywords() -> Vec<str> {
+    let kws: Vec<str> = []
+    kws.push("read")
+    kws.push("list")
+    kws.push("summary")
+    kws.push("status")
+    kws.push("search")
+    kws.push("get")
+    kws.push("query")
+    kws.push("fetch")
+    kws.push("open")
+    kws.push("verify")
+    kws
+}
+
+priv fn has_read_only_kw(action: str) -> bool {
+    for kw in read_only_keywords() {
+        if std.text.contains(action, kw) {
+            return true
+        }
+    }
+    false
+}
+
+/// Python `_evaluate_infra_provider`. Returns "" when the provider has no rule here (Python `None`).
+priv fn infra_risk(provider: str, action: str) -> str {
+    if provider == "render" {
+        if action == "restart" || action == "deploy" || action == "rollback" {
+            return "R2"
+        }
+        if action == "suspend" {
+            return "R4"
+        }
+        if action == "delete" {
+            return "R6"
+        }
+    }
+    if provider == "supabase" {
+        if action == "restart" {
+            return "R3"
+        }
+        if action == "delete_table" || action == "drop_db" {
+            return "R6"
+        }
+        if action == "insert" || action == "update" {
+            return "R2"
+        }
+    }
+    if provider == "redis" {
+        if action == "flushall" {
+            return "R5"
+        }
+        if action == "set" {
+            return "R1"
+        }
+        if action == "del" {
+            return "R2"
+        }
+    }
+    if provider == "github" {
+        if action == "commit" || action == "push" {
+            return "R2"
+        }
+        if action == "create_pr" || action == "update_pr" {
+            return "R1"
+        }
+        if action == "push_file" || action == "delete_file" {
+            return "R1"
+        }
+        if action == "merge_pr" {
+            return "R2"
+        }
+        if action == "delete_repo" {
+            return "R6"
+        }
+    }
+    ""
+}
+
+/// Python `RiskEngine.evaluate`. Order matters and matches upstream: the R0 keyword check runs first.
+pub fn risk_of(provider: str, action: str) -> str {
+    // R0: Safe Read-Only
+    if provider == "system" || provider == "health" || has_read_only_kw(action) {
+        return "R0"
+    }
+
+    let inf = infra_risk(provider, action)
+    if inf != "" {
+        return inf
+    }
+
+    if provider == "agent_tools" {
+        if action == "execute" || action == "execute_code" {
+            return "R5"
+        }
+        if action == "sandbox_execute" {
+            return "R1"
+        }
+        if action == "health" || action == "search" || action == "read" || action == "status" || action == "verify" {
+            return "R0"
+        }
+        return "R3"
+    }
+
+    if provider == "memory" {
+        if action == "delete" || action == "clear" || action == "drop" {
+            return "R2"
+        }
+        if action == "create" || action == "add" || action == "store" || action == "save" || action == "record" || action == "remember" || action == "ingest" || action == "confirm" || action == "reject" {
+            return "R1"
+        }
+        return "R0"
+    }
+
+    if provider == "mcp_tools" {
+        if action == "refresh" || action == "live_query" {
+            return "R2"
+        }
+        return "R0"
+    }
+
+    if provider == "mesh" {
+        if action == "dispatch" || action == "release" || action == "renew" {
+            return "R1"
+        }
+        if action == "send" || action == "inbox" || action == "ack" || action == "subscribe" {
+            return "R1"
+        }
+        return "R0"
+    }
+
+    if provider == "contacts" {
+        if action == "resolve" {
+            return "R1"
+        }
+        if action == "send" {
+            return "R2"
+        }
+        return "R0"
+    }
+
+    if provider == "browser" {
+        if action == "open" || action == "read" || action == "screenshot" || action == "inspect" || action == "extract" {
+            return "R0"
+        }
+        if action == "click" || action == "fill" || action == "type" || action == "submit" {
+            return "R2"
+        }
+        return "R3"
+    }
+
+    if provider == "tower" {
+        if action == "invoke" || action == "describe" || action == "catalog" {
+            return "R1"
+        }
+        return "R0"
+    }
+
+    if provider == "fs" {
+        if action == "read" || action == "write" {
+            return "R1"
+        }
+        return "R2"
+    }
+
+    if provider == "task" {
+        if action == "create" || action == "update" || action == "read" || action == "list" {
+            return "R1"
+        }
+        return "R2"
+    }
+
+    // Default fallback for unknown writes
+    "R3"
+}
+
+/// Python `PolicyEngine.decide`.
+pub fn decide(risk: str) -> str {
+    if risk == "R6" {
+        return "REQUIRE_APPROVAL"
+    }
+    if risk == "R0" || risk == "R1" {
+        return "ALLOW"
+    }
+    "REQUIRE_APPROVAL"
+}
+
+/// Python `PolicyEngine.evaluate(provider, action)`.
+pub fn evaluate(provider: str, action: str) -> Verdict {
+    let risk = risk_of(provider, action)
+    Verdict { decision: decide(risk), risk: risk }
+}
+
+/// Python `evaluate_tool`. Unknown tools map to ("unknown", "unknown"), which falls to R3.
+pub fn evaluate_tool(tool_name: str) -> Verdict {
+    let mut prov = "unknown"
+    let mut act = "unknown"
+    for row in mcp_policy_tools.table() {
+        if row.tool == tool_name {
+            prov = row.provider
+            act = row.action
+            break
+        }
+    }
+    evaluate(prov, act)
+}
+
+priv fn verdict_from_effect(effect: str, base: Verdict) -> Verdict {
+    if effect == "deny" {
+        return Verdict { decision: "DENY", risk: base.risk }
+    }
+    if base.risk == "R5" || base.risk == "R6" {
+        return base
+    }
+    Verdict { decision: "ALLOW", risk: base.risk }
+}
+
+/// Python `evaluate_tool_with_dynamic_policy` with `grants` passed in.
+///
+/// Scope order: client first, then role. In each scope the matching row with the highest priority
+/// wins, and the earliest row wins on ties. The first scope with a match decides.
+/// deny -> DENY. allow -> ALLOW, except R5/R6 keep the static decision (hard floor).
+/// No match, or an empty scope value -> the static decision.
+///
+/// One pass collects the best client row and the best role row, so no sorting or tuples are needed.
+pub fn evaluate_tool_with_dynamic_policy(tool_name: str, role: str, client_id: str, grants: Vec<Grant>) -> Verdict {
+    let base = evaluate_tool(tool_name)
+
+    let mut found_c = false
+    let mut best_c: i64 = 0
+    let mut eff_c = ""
+    let mut found_r = false
+    let mut best_r: i64 = 0
+    let mut eff_r = ""
+    for g in grants {
+        if g.tool_name == tool_name {
+            if g.scope_type == "client" && g.scope_value == client_id {
+                if !found_c || g.priority > best_c {
+                    found_c = true
+                    best_c = g.priority
+                    eff_c = g.effect
+                }
+            }
+            if g.scope_type == "role" && g.scope_value == role {
+                if !found_r || g.priority > best_r {
+                    found_r = true
+                    best_r = g.priority
+                    eff_r = g.effect
+                }
+            }
+        }
+    }
+    if client_id != "" && found_c {
+        return verdict_from_effect(eff_c, base)
+    }
+    if role != "" && found_r {
+        return verdict_from_effect(eff_r, base)
+    }
+    base
+}
+
+/// Python `is_tool_allowed`: auto-allowed (R0/R1)?
+pub fn is_tool_allowed(tool_name: str) -> bool {
+    evaluate_tool(tool_name).decision == "ALLOW"
+}

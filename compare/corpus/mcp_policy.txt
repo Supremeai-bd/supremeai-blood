@@ -1,0 +1,3124 @@
+eval agent_tools ack
+eval agent_tools add
+eval agent_tools catalog
+eval agent_tools clear
+eval agent_tools click
+eval agent_tools commit
+eval agent_tools confirm
+eval agent_tools create
+eval agent_tools create_pr
+eval agent_tools del
+eval agent_tools delete
+eval agent_tools delete_file
+eval agent_tools delete_repo
+eval agent_tools delete_table
+eval agent_tools deploy
+eval agent_tools describe
+eval agent_tools dispatch
+eval agent_tools drop
+eval agent_tools drop_db
+eval agent_tools execute
+eval agent_tools execute_code
+eval agent_tools extract
+eval agent_tools fetch
+eval agent_tools fill
+eval agent_tools flushall
+eval agent_tools get
+eval agent_tools getaway
+eval agent_tools health
+eval agent_tools inbox
+eval agent_tools ingest
+eval agent_tools insert
+eval agent_tools inspect
+eval agent_tools invoke
+eval agent_tools list
+eval agent_tools list_deploys
+eval agent_tools live_query
+eval agent_tools merge_pr
+eval agent_tools open
+eval agent_tools push
+eval agent_tools push_file
+eval agent_tools query
+eval agent_tools read
+eval agent_tools record
+eval agent_tools refresh
+eval agent_tools reject
+eval agent_tools release
+eval agent_tools remember
+eval agent_tools renew
+eval agent_tools reopen
+eval agent_tools resolve
+eval agent_tools restart
+eval agent_tools rollback
+eval agent_tools sandbox_execute
+eval agent_tools save
+eval agent_tools screenshot
+eval agent_tools search
+eval agent_tools send
+eval agent_tools sendmail
+eval agent_tools set
+eval agent_tools status
+eval agent_tools status_check
+eval agent_tools store
+eval agent_tools submit
+eval agent_tools subscribe
+eval agent_tools summary
+eval agent_tools suspend
+eval agent_tools type
+eval agent_tools update
+eval agent_tools update_pr
+eval agent_tools verify
+eval agent_tools write
+eval agent_tools x_read_y
+eval bogus ack
+eval bogus add
+eval bogus catalog
+eval bogus clear
+eval bogus click
+eval bogus commit
+eval bogus confirm
+eval bogus create
+eval bogus create_pr
+eval bogus del
+eval bogus delete
+eval bogus delete_file
+eval bogus delete_repo
+eval bogus delete_table
+eval bogus deploy
+eval bogus describe
+eval bogus dispatch
+eval bogus drop
+eval bogus drop_db
+eval bogus execute
+eval bogus execute_code
+eval bogus extract
+eval bogus fetch
+eval bogus fill
+eval bogus flushall
+eval bogus get
+eval bogus getaway
+eval bogus health
+eval bogus inbox
+eval bogus ingest
+eval bogus insert
+eval bogus inspect
+eval bogus invoke
+eval bogus list
+eval bogus list_deploys
+eval bogus live_query
+eval bogus merge_pr
+eval bogus open
+eval bogus push
+eval bogus push_file
+eval bogus query
+eval bogus read
+eval bogus record
+eval bogus refresh
+eval bogus reject
+eval bogus release
+eval bogus remember
+eval bogus renew
+eval bogus reopen
+eval bogus resolve
+eval bogus restart
+eval bogus rollback
+eval bogus sandbox_execute
+eval bogus save
+eval bogus screenshot
+eval bogus search
+eval bogus send
+eval bogus sendmail
+eval bogus set
+eval bogus status
+eval bogus status_check
+eval bogus store
+eval bogus submit
+eval bogus subscribe
+eval bogus summary
+eval bogus suspend
+eval bogus type
+eval bogus update
+eval bogus update_pr
+eval bogus verify
+eval bogus write
+eval bogus x_read_y
+eval browser ack
+eval browser add
+eval browser catalog
+eval browser clear
+eval browser click
+eval browser commit
+eval browser confirm
+eval browser create
+eval browser create_pr
+eval browser del
+eval browser delete
+eval browser delete_file
+eval browser delete_repo
+eval browser delete_table
+eval browser deploy
+eval browser describe
+eval browser dispatch
+eval browser drop
+eval browser drop_db
+eval browser execute
+eval browser execute_code
+eval browser extract
+eval browser fetch
+eval browser fill
+eval browser flushall
+eval browser get
+eval browser getaway
+eval browser health
+eval browser inbox
+eval browser ingest
+eval browser insert
+eval browser inspect
+eval browser invoke
+eval browser list
+eval browser list_deploys
+eval browser live_query
+eval browser merge_pr
+eval browser open
+eval browser push
+eval browser push_file
+eval browser query
+eval browser read
+eval browser record
+eval browser refresh
+eval browser reject
+eval browser release
+eval browser remember
+eval browser renew
+eval browser reopen
+eval browser resolve
+eval browser restart
+eval browser rollback
+eval browser sandbox_execute
+eval browser save
+eval browser screenshot
+eval browser search
+eval browser send
+eval browser sendmail
+eval browser set
+eval browser status
+eval browser status_check
+eval browser store
+eval browser submit
+eval browser subscribe
+eval browser summary
+eval browser suspend
+eval browser type
+eval browser update
+eval browser update_pr
+eval browser verify
+eval browser write
+eval browser x_read_y
+eval contacts ack
+eval contacts add
+eval contacts catalog
+eval contacts clear
+eval contacts click
+eval contacts commit
+eval contacts confirm
+eval contacts create
+eval contacts create_pr
+eval contacts del
+eval contacts delete
+eval contacts delete_file
+eval contacts delete_repo
+eval contacts delete_table
+eval contacts deploy
+eval contacts describe
+eval contacts dispatch
+eval contacts drop
+eval contacts drop_db
+eval contacts execute
+eval contacts execute_code
+eval contacts extract
+eval contacts fetch
+eval contacts fill
+eval contacts flushall
+eval contacts get
+eval contacts getaway
+eval contacts health
+eval contacts inbox
+eval contacts ingest
+eval contacts insert
+eval contacts inspect
+eval contacts invoke
+eval contacts list
+eval contacts list_deploys
+eval contacts live_query
+eval contacts merge_pr
+eval contacts open
+eval contacts push
+eval contacts push_file
+eval contacts query
+eval contacts read
+eval contacts record
+eval contacts refresh
+eval contacts reject
+eval contacts release
+eval contacts remember
+eval contacts renew
+eval contacts reopen
+eval contacts resolve
+eval contacts restart
+eval contacts rollback
+eval contacts sandbox_execute
+eval contacts save
+eval contacts screenshot
+eval contacts search
+eval contacts send
+eval contacts sendmail
+eval contacts set
+eval contacts status
+eval contacts status_check
+eval contacts store
+eval contacts submit
+eval contacts subscribe
+eval contacts summary
+eval contacts suspend
+eval contacts type
+eval contacts update
+eval contacts update_pr
+eval contacts verify
+eval contacts write
+eval contacts x_read_y
+eval fs ack
+eval fs add
+eval fs catalog
+eval fs clear
+eval fs click
+eval fs commit
+eval fs confirm
+eval fs create
+eval fs create_pr
+eval fs del
+eval fs delete
+eval fs delete_file
+eval fs delete_repo
+eval fs delete_table
+eval fs deploy
+eval fs describe
+eval fs dispatch
+eval fs drop
+eval fs drop_db
+eval fs execute
+eval fs execute_code
+eval fs extract
+eval fs fetch
+eval fs fill
+eval fs flushall
+eval fs get
+eval fs getaway
+eval fs health
+eval fs inbox
+eval fs ingest
+eval fs insert
+eval fs inspect
+eval fs invoke
+eval fs list
+eval fs list_deploys
+eval fs live_query
+eval fs merge_pr
+eval fs open
+eval fs push
+eval fs push_file
+eval fs query
+eval fs read
+eval fs record
+eval fs refresh
+eval fs reject
+eval fs release
+eval fs remember
+eval fs renew
+eval fs reopen
+eval fs resolve
+eval fs restart
+eval fs rollback
+eval fs sandbox_execute
+eval fs save
+eval fs screenshot
+eval fs search
+eval fs send
+eval fs sendmail
+eval fs set
+eval fs status
+eval fs status_check
+eval fs store
+eval fs submit
+eval fs subscribe
+eval fs summary
+eval fs suspend
+eval fs type
+eval fs update
+eval fs update_pr
+eval fs verify
+eval fs write
+eval fs x_read_y
+eval github ack
+eval github add
+eval github catalog
+eval github clear
+eval github click
+eval github commit
+eval github confirm
+eval github create
+eval github create_pr
+eval github del
+eval github delete
+eval github delete_file
+eval github delete_repo
+eval github delete_table
+eval github deploy
+eval github describe
+eval github dispatch
+eval github drop
+eval github drop_db
+eval github execute
+eval github execute_code
+eval github extract
+eval github fetch
+eval github fill
+eval github flushall
+eval github get
+eval github getaway
+eval github health
+eval github inbox
+eval github ingest
+eval github insert
+eval github inspect
+eval github invoke
+eval github list
+eval github list_deploys
+eval github live_query
+eval github merge_pr
+eval github open
+eval github push
+eval github push_file
+eval github query
+eval github read
+eval github record
+eval github refresh
+eval github reject
+eval github release
+eval github remember
+eval github renew
+eval github reopen
+eval github resolve
+eval github restart
+eval github rollback
+eval github sandbox_execute
+eval github save
+eval github screenshot
+eval github search
+eval github send
+eval github sendmail
+eval github set
+eval github status
+eval github status_check
+eval github store
+eval github submit
+eval github subscribe
+eval github summary
+eval github suspend
+eval github type
+eval github update
+eval github update_pr
+eval github verify
+eval github write
+eval github x_read_y
+eval health ack
+eval health add
+eval health catalog
+eval health clear
+eval health click
+eval health commit
+eval health confirm
+eval health create
+eval health create_pr
+eval health del
+eval health delete
+eval health delete_file
+eval health delete_repo
+eval health delete_table
+eval health deploy
+eval health describe
+eval health dispatch
+eval health drop
+eval health drop_db
+eval health execute
+eval health execute_code
+eval health extract
+eval health fetch
+eval health fill
+eval health flushall
+eval health get
+eval health getaway
+eval health health
+eval health inbox
+eval health ingest
+eval health insert
+eval health inspect
+eval health invoke
+eval health list
+eval health list_deploys
+eval health live_query
+eval health merge_pr
+eval health open
+eval health push
+eval health push_file
+eval health query
+eval health read
+eval health record
+eval health refresh
+eval health reject
+eval health release
+eval health remember
+eval health renew
+eval health reopen
+eval health resolve
+eval health restart
+eval health rollback
+eval health sandbox_execute
+eval health save
+eval health screenshot
+eval health search
+eval health send
+eval health sendmail
+eval health set
+eval health status
+eval health status_check
+eval health store
+eval health submit
+eval health subscribe
+eval health summary
+eval health suspend
+eval health type
+eval health update
+eval health update_pr
+eval health verify
+eval health write
+eval health x_read_y
+eval mcp_tools ack
+eval mcp_tools add
+eval mcp_tools catalog
+eval mcp_tools clear
+eval mcp_tools click
+eval mcp_tools commit
+eval mcp_tools confirm
+eval mcp_tools create
+eval mcp_tools create_pr
+eval mcp_tools del
+eval mcp_tools delete
+eval mcp_tools delete_file
+eval mcp_tools delete_repo
+eval mcp_tools delete_table
+eval mcp_tools deploy
+eval mcp_tools describe
+eval mcp_tools dispatch
+eval mcp_tools drop
+eval mcp_tools drop_db
+eval mcp_tools execute
+eval mcp_tools execute_code
+eval mcp_tools extract
+eval mcp_tools fetch
+eval mcp_tools fill
+eval mcp_tools flushall
+eval mcp_tools get
+eval mcp_tools getaway
+eval mcp_tools health
+eval mcp_tools inbox
+eval mcp_tools ingest
+eval mcp_tools insert
+eval mcp_tools inspect
+eval mcp_tools invoke
+eval mcp_tools list
+eval mcp_tools list_deploys
+eval mcp_tools live_query
+eval mcp_tools merge_pr
+eval mcp_tools open
+eval mcp_tools push
+eval mcp_tools push_file
+eval mcp_tools query
+eval mcp_tools read
+eval mcp_tools record
+eval mcp_tools refresh
+eval mcp_tools reject
+eval mcp_tools release
+eval mcp_tools remember
+eval mcp_tools renew
+eval mcp_tools reopen
+eval mcp_tools resolve
+eval mcp_tools restart
+eval mcp_tools rollback
+eval mcp_tools sandbox_execute
+eval mcp_tools save
+eval mcp_tools screenshot
+eval mcp_tools search
+eval mcp_tools send
+eval mcp_tools sendmail
+eval mcp_tools set
+eval mcp_tools status
+eval mcp_tools status_check
+eval mcp_tools store
+eval mcp_tools submit
+eval mcp_tools subscribe
+eval mcp_tools summary
+eval mcp_tools suspend
+eval mcp_tools type
+eval mcp_tools update
+eval mcp_tools update_pr
+eval mcp_tools verify
+eval mcp_tools write
+eval mcp_tools x_read_y
+eval memory ack
+eval memory add
+eval memory catalog
+eval memory clear
+eval memory click
+eval memory commit
+eval memory confirm
+eval memory create
+eval memory create_pr
+eval memory del
+eval memory delete
+eval memory delete_file
+eval memory delete_repo
+eval memory delete_table
+eval memory deploy
+eval memory describe
+eval memory dispatch
+eval memory drop
+eval memory drop_db
+eval memory execute
+eval memory execute_code
+eval memory extract
+eval memory fetch
+eval memory fill
+eval memory flushall
+eval memory get
+eval memory getaway
+eval memory health
+eval memory inbox
+eval memory ingest
+eval memory insert
+eval memory inspect
+eval memory invoke
+eval memory list
+eval memory list_deploys
+eval memory live_query
+eval memory merge_pr
+eval memory open
+eval memory push
+eval memory push_file
+eval memory query
+eval memory read
+eval memory record
+eval memory refresh
+eval memory reject
+eval memory release
+eval memory remember
+eval memory renew
+eval memory reopen
+eval memory resolve
+eval memory restart
+eval memory rollback
+eval memory sandbox_execute
+eval memory save
+eval memory screenshot
+eval memory search
+eval memory send
+eval memory sendmail
+eval memory set
+eval memory status
+eval memory status_check
+eval memory store
+eval memory submit
+eval memory subscribe
+eval memory summary
+eval memory suspend
+eval memory type
+eval memory update
+eval memory update_pr
+eval memory verify
+eval memory write
+eval memory x_read_y
+eval mesh ack
+eval mesh add
+eval mesh catalog
+eval mesh clear
+eval mesh click
+eval mesh commit
+eval mesh confirm
+eval mesh create
+eval mesh create_pr
+eval mesh del
+eval mesh delete
+eval mesh delete_file
+eval mesh delete_repo
+eval mesh delete_table
+eval mesh deploy
+eval mesh describe
+eval mesh dispatch
+eval mesh drop
+eval mesh drop_db
+eval mesh execute
+eval mesh execute_code
+eval mesh extract
+eval mesh fetch
+eval mesh fill
+eval mesh flushall
+eval mesh get
+eval mesh getaway
+eval mesh health
+eval mesh inbox
+eval mesh ingest
+eval mesh insert
+eval mesh inspect
+eval mesh invoke
+eval mesh list
+eval mesh list_deploys
+eval mesh live_query
+eval mesh merge_pr
+eval mesh open
+eval mesh push
+eval mesh push_file
+eval mesh query
+eval mesh read
+eval mesh record
+eval mesh refresh
+eval mesh reject
+eval mesh release
+eval mesh remember
+eval mesh renew
+eval mesh reopen
+eval mesh resolve
+eval mesh restart
+eval mesh rollback
+eval mesh sandbox_execute
+eval mesh save
+eval mesh screenshot
+eval mesh search
+eval mesh send
+eval mesh sendmail
+eval mesh set
+eval mesh status
+eval mesh status_check
+eval mesh store
+eval mesh submit
+eval mesh subscribe
+eval mesh summary
+eval mesh suspend
+eval mesh type
+eval mesh update
+eval mesh update_pr
+eval mesh verify
+eval mesh write
+eval mesh x_read_y
+eval redis ack
+eval redis add
+eval redis catalog
+eval redis clear
+eval redis click
+eval redis commit
+eval redis confirm
+eval redis create
+eval redis create_pr
+eval redis del
+eval redis delete
+eval redis delete_file
+eval redis delete_repo
+eval redis delete_table
+eval redis deploy
+eval redis describe
+eval redis dispatch
+eval redis drop
+eval redis drop_db
+eval redis execute
+eval redis execute_code
+eval redis extract
+eval redis fetch
+eval redis fill
+eval redis flushall
+eval redis get
+eval redis getaway
+eval redis health
+eval redis inbox
+eval redis ingest
+eval redis insert
+eval redis inspect
+eval redis invoke
+eval redis list
+eval redis list_deploys
+eval redis live_query
+eval redis merge_pr
+eval redis open
+eval redis push
+eval redis push_file
+eval redis query
+eval redis read
+eval redis record
+eval redis refresh
+eval redis reject
+eval redis release
+eval redis remember
+eval redis renew
+eval redis reopen
+eval redis resolve
+eval redis restart
+eval redis rollback
+eval redis sandbox_execute
+eval redis save
+eval redis screenshot
+eval redis search
+eval redis send
+eval redis sendmail
+eval redis set
+eval redis status
+eval redis status_check
+eval redis store
+eval redis submit
+eval redis subscribe
+eval redis summary
+eval redis suspend
+eval redis type
+eval redis update
+eval redis update_pr
+eval redis verify
+eval redis write
+eval redis x_read_y
+eval render ack
+eval render add
+eval render catalog
+eval render clear
+eval render click
+eval render commit
+eval render confirm
+eval render create
+eval render create_pr
+eval render del
+eval render delete
+eval render delete_file
+eval render delete_repo
+eval render delete_table
+eval render deploy
+eval render describe
+eval render dispatch
+eval render drop
+eval render drop_db
+eval render execute
+eval render execute_code
+eval render extract
+eval render fetch
+eval render fill
+eval render flushall
+eval render get
+eval render getaway
+eval render health
+eval render inbox
+eval render ingest
+eval render insert
+eval render inspect
+eval render invoke
+eval render list
+eval render list_deploys
+eval render live_query
+eval render merge_pr
+eval render open
+eval render push
+eval render push_file
+eval render query
+eval render read
+eval render record
+eval render refresh
+eval render reject
+eval render release
+eval render remember
+eval render renew
+eval render reopen
+eval render resolve
+eval render restart
+eval render rollback
+eval render sandbox_execute
+eval render save
+eval render screenshot
+eval render search
+eval render send
+eval render sendmail
+eval render set
+eval render status
+eval render status_check
+eval render store
+eval render submit
+eval render subscribe
+eval render summary
+eval render suspend
+eval render type
+eval render update
+eval render update_pr
+eval render verify
+eval render write
+eval render x_read_y
+eval supabase ack
+eval supabase add
+eval supabase catalog
+eval supabase clear
+eval supabase click
+eval supabase commit
+eval supabase confirm
+eval supabase create
+eval supabase create_pr
+eval supabase del
+eval supabase delete
+eval supabase delete_file
+eval supabase delete_repo
+eval supabase delete_table
+eval supabase deploy
+eval supabase describe
+eval supabase dispatch
+eval supabase drop
+eval supabase drop_db
+eval supabase execute
+eval supabase execute_code
+eval supabase extract
+eval supabase fetch
+eval supabase fill
+eval supabase flushall
+eval supabase get
+eval supabase getaway
+eval supabase health
+eval supabase inbox
+eval supabase ingest
+eval supabase insert
+eval supabase inspect
+eval supabase invoke
+eval supabase list
+eval supabase list_deploys
+eval supabase live_query
+eval supabase merge_pr
+eval supabase open
+eval supabase push
+eval supabase push_file
+eval supabase query
+eval supabase read
+eval supabase record
+eval supabase refresh
+eval supabase reject
+eval supabase release
+eval supabase remember
+eval supabase renew
+eval supabase reopen
+eval supabase resolve
+eval supabase restart
+eval supabase rollback
+eval supabase sandbox_execute
+eval supabase save
+eval supabase screenshot
+eval supabase search
+eval supabase send
+eval supabase sendmail
+eval supabase set
+eval supabase status
+eval supabase status_check
+eval supabase store
+eval supabase submit
+eval supabase subscribe
+eval supabase summary
+eval supabase suspend
+eval supabase type
+eval supabase update
+eval supabase update_pr
+eval supabase verify
+eval supabase write
+eval supabase x_read_y
+eval system ack
+eval system add
+eval system catalog
+eval system clear
+eval system click
+eval system commit
+eval system confirm
+eval system create
+eval system create_pr
+eval system del
+eval system delete
+eval system delete_file
+eval system delete_repo
+eval system delete_table
+eval system deploy
+eval system describe
+eval system dispatch
+eval system drop
+eval system drop_db
+eval system execute
+eval system execute_code
+eval system extract
+eval system fetch
+eval system fill
+eval system flushall
+eval system get
+eval system getaway
+eval system health
+eval system inbox
+eval system ingest
+eval system insert
+eval system inspect
+eval system invoke
+eval system list
+eval system list_deploys
+eval system live_query
+eval system merge_pr
+eval system open
+eval system push
+eval system push_file
+eval system query
+eval system read
+eval system record
+eval system refresh
+eval system reject
+eval system release
+eval system remember
+eval system renew
+eval system reopen
+eval system resolve
+eval system restart
+eval system rollback
+eval system sandbox_execute
+eval system save
+eval system screenshot
+eval system search
+eval system send
+eval system sendmail
+eval system set
+eval system status
+eval system status_check
+eval system store
+eval system submit
+eval system subscribe
+eval system summary
+eval system suspend
+eval system type
+eval system update
+eval system update_pr
+eval system verify
+eval system write
+eval system x_read_y
+eval task ack
+eval task add
+eval task catalog
+eval task clear
+eval task click
+eval task commit
+eval task confirm
+eval task create
+eval task create_pr
+eval task del
+eval task delete
+eval task delete_file
+eval task delete_repo
+eval task delete_table
+eval task deploy
+eval task describe
+eval task dispatch
+eval task drop
+eval task drop_db
+eval task execute
+eval task execute_code
+eval task extract
+eval task fetch
+eval task fill
+eval task flushall
+eval task get
+eval task getaway
+eval task health
+eval task inbox
+eval task ingest
+eval task insert
+eval task inspect
+eval task invoke
+eval task list
+eval task list_deploys
+eval task live_query
+eval task merge_pr
+eval task open
+eval task push
+eval task push_file
+eval task query
+eval task read
+eval task record
+eval task refresh
+eval task reject
+eval task release
+eval task remember
+eval task renew
+eval task reopen
+eval task resolve
+eval task restart
+eval task rollback
+eval task sandbox_execute
+eval task save
+eval task screenshot
+eval task search
+eval task send
+eval task sendmail
+eval task set
+eval task status
+eval task status_check
+eval task store
+eval task submit
+eval task subscribe
+eval task summary
+eval task suspend
+eval task type
+eval task update
+eval task update_pr
+eval task verify
+eval task write
+eval task x_read_y
+eval tower ack
+eval tower add
+eval tower catalog
+eval tower clear
+eval tower click
+eval tower commit
+eval tower confirm
+eval tower create
+eval tower create_pr
+eval tower del
+eval tower delete
+eval tower delete_file
+eval tower delete_repo
+eval tower delete_table
+eval tower deploy
+eval tower describe
+eval tower dispatch
+eval tower drop
+eval tower drop_db
+eval tower execute
+eval tower execute_code
+eval tower extract
+eval tower fetch
+eval tower fill
+eval tower flushall
+eval tower get
+eval tower getaway
+eval tower health
+eval tower inbox
+eval tower ingest
+eval tower insert
+eval tower inspect
+eval tower invoke
+eval tower list
+eval tower list_deploys
+eval tower live_query
+eval tower merge_pr
+eval tower open
+eval tower push
+eval tower push_file
+eval tower query
+eval tower read
+eval tower record
+eval tower refresh
+eval tower reject
+eval tower release
+eval tower remember
+eval tower renew
+eval tower reopen
+eval tower resolve
+eval tower restart
+eval tower rollback
+eval tower sandbox_execute
+eval tower save
+eval tower screenshot
+eval tower search
+eval tower send
+eval tower sendmail
+eval tower set
+eval tower status
+eval tower status_check
+eval tower store
+eval tower submit
+eval tower subscribe
+eval tower summary
+eval tower suspend
+eval tower type
+eval tower update
+eval tower update_pr
+eval tower verify
+eval tower write
+eval tower x_read_y
+eval unknown ack
+eval unknown add
+eval unknown catalog
+eval unknown clear
+eval unknown click
+eval unknown commit
+eval unknown confirm
+eval unknown create
+eval unknown create_pr
+eval unknown del
+eval unknown delete
+eval unknown delete_file
+eval unknown delete_repo
+eval unknown delete_table
+eval unknown deploy
+eval unknown describe
+eval unknown dispatch
+eval unknown drop
+eval unknown drop_db
+eval unknown execute
+eval unknown execute_code
+eval unknown extract
+eval unknown fetch
+eval unknown fill
+eval unknown flushall
+eval unknown get
+eval unknown getaway
+eval unknown health
+eval unknown inbox
+eval unknown ingest
+eval unknown insert
+eval unknown inspect
+eval unknown invoke
+eval unknown list
+eval unknown list_deploys
+eval unknown live_query
+eval unknown merge_pr
+eval unknown open
+eval unknown push
+eval unknown push_file
+eval unknown query
+eval unknown read
+eval unknown record
+eval unknown refresh
+eval unknown reject
+eval unknown release
+eval unknown remember
+eval unknown renew
+eval unknown reopen
+eval unknown resolve
+eval unknown restart
+eval unknown rollback
+eval unknown sandbox_execute
+eval unknown save
+eval unknown screenshot
+eval unknown search
+eval unknown send
+eval unknown sendmail
+eval unknown set
+eval unknown status
+eval unknown status_check
+eval unknown store
+eval unknown submit
+eval unknown subscribe
+eval unknown summary
+eval unknown suspend
+eval unknown type
+eval unknown update
+eval unknown update_pr
+eval unknown verify
+eval unknown write
+eval unknown x_read_y
+tool search_database
+tool check_system_health
+tool execute_python_code
+tool sandbox_execute
+tool github.push_file
+tool github.delete_file
+tool github.create_pr
+tool github.update_pr
+tool github.merge_pr
+tool render.rollback
+tool render.list_deploys
+tool cot_verify_math
+tool create_entities
+tool create_relations
+tool add_observations
+tool delete_entities
+tool delete_observations
+tool delete_relations
+tool read_graph
+tool search_nodes
+tool open_nodes
+tool store_document
+tool search_semantic
+tool ingest_document_rag
+tool record_task
+tool get_similar_tasks
+tool get_recent_episodes
+tool build_context
+tool get_session_stats
+tool clear_session
+tool remember_fact
+tool recall_facts
+tool save_learned_fact
+tool search_learned_facts
+tool save_memory
+tool recall_memories
+tool list_candidates
+tool confirm_memory
+tool reject_memory
+tool get_skill_dependencies
+tool find_optimal_learning_path
+tool get_render_deploy_preflight
+tool get_render_account_status
+tool refresh_render_account_status
+tool mesh_dispatch_task
+tool mesh_task_status
+tool mesh_release_task
+tool agent_send
+tool agent_inbox
+tool agent_ack
+tool topic_subscribe
+tool contacts_resolve
+tool contacts_send
+tool approval_request
+tool browser_click
+tool browser_fill
+tool browser_inspect
+tool browser_open
+tool browser_screenshot
+tool browser_verify_result
+tool file_read
+tool file_write
+tool mcp_tower_catalog
+tool mcp_tower_describe
+tool mcp_tower_invoke
+tool memory_recall
+tool memory_store
+tool supabase_query
+tool task_create
+tool task_update
+tool web_fetch
+tool nonexistent_tool
+tool bogus.tool
+allowed search_database
+allowed check_system_health
+allowed execute_python_code
+allowed sandbox_execute
+allowed github.push_file
+allowed github.delete_file
+allowed github.create_pr
+allowed github.update_pr
+allowed github.merge_pr
+allowed render.rollback
+allowed render.list_deploys
+allowed cot_verify_math
+allowed create_entities
+allowed create_relations
+allowed add_observations
+allowed delete_entities
+allowed delete_observations
+allowed delete_relations
+allowed read_graph
+allowed search_nodes
+allowed open_nodes
+allowed store_document
+allowed search_semantic
+allowed ingest_document_rag
+allowed record_task
+allowed get_similar_tasks
+allowed get_recent_episodes
+allowed build_context
+allowed get_session_stats
+allowed clear_session
+allowed remember_fact
+allowed recall_facts
+allowed save_learned_fact
+allowed search_learned_facts
+allowed save_memory
+allowed recall_memories
+allowed list_candidates
+allowed confirm_memory
+allowed reject_memory
+allowed get_skill_dependencies
+allowed find_optimal_learning_path
+allowed get_render_deploy_preflight
+allowed get_render_account_status
+allowed refresh_render_account_status
+allowed mesh_dispatch_task
+allowed mesh_task_status
+allowed mesh_release_task
+allowed agent_send
+allowed agent_inbox
+allowed agent_ack
+allowed topic_subscribe
+allowed contacts_resolve
+allowed contacts_send
+allowed approval_request
+allowed browser_click
+allowed browser_fill
+allowed browser_inspect
+allowed browser_open
+allowed browser_screenshot
+allowed browser_verify_result
+allowed file_read
+allowed file_write
+allowed mcp_tower_catalog
+allowed mcp_tower_describe
+allowed mcp_tower_invoke
+allowed memory_recall
+allowed memory_store
+allowed supabase_query
+allowed task_create
+allowed task_update
+allowed web_fetch
+clear
+grant client bob store_document deny 2
+grant client alice get_session_stats allow 2
+grant team ops mesh_task_status allow 0
+grant team ops list_candidates deny 3
+grant role admin mesh_task_status deny -2
+dyn github.push_file admin carol
+dyn contacts_send ops -
+dyn create_relations - carol
+dyn create_relations ops alice
+dyn task_create admin alice
+dyn github.merge_pr admin -
+dyn build_context ops carol
+dyn check_system_health admin bob
+dyn topic_subscribe - bob
+dyn browser_fill - carol
+dyn browser_inspect - bob
+dyn ingest_document_rag admin -
+dyn search_database - carol
+dyn check_system_health - carol
+dyn approval_request - -
+dyn file_write - carol
+dyn agent_send - carol
+dyn contacts_send - -
+dyn memory_recall ops bob
+dyn mcp_tower_catalog admin bob
+dyn mcp_tower_catalog admin alice
+dyn clear_session - alice
+dyn build_context - alice
+dyn delete_relations - -
+dyn mcp_tower_catalog admin carol
+clear
+dyn mcp_tower_describe - alice
+dyn render.list_deploys admin carol
+dyn search_semantic admin alice
+dyn record_task admin -
+dyn store_document - alice
+dyn get_render_deploy_preflight - carol
+dyn clear_session ops alice
+dyn browser_fill - -
+dyn get_render_account_status - carol
+dyn find_optimal_learning_path ops carol
+dyn render.list_deploys admin alice
+dyn delete_observations - -
+dyn read_graph - -
+dyn github.delete_file admin carol
+dyn list_candidates ops -
+dyn supabase_query admin carol
+dyn find_optimal_learning_path ops -
+dyn create_entities admin bob
+dyn refresh_render_account_status ops bob
+dyn browser_click admin -
+dyn memory_recall ops carol
+dyn agent_ack - -
+dyn record_task ops alice
+dyn contacts_resolve admin carol
+dyn github.create_pr ops alice
+clear
+grant client ops cot_verify_math deny -2
+grant role alice contacts_resolve bogus 1
+grant role admin execute_python_code deny -1
+grant client alice execute_python_code bogus 2
+grant role ops recall_facts allow 2
+dyn search_learned_facts - bob
+dyn search_learned_facts - alice
+dyn topic_subscribe ops -
+dyn browser_open ops bob
+dyn check_system_health ops alice
+dyn memory_recall - carol
+dyn browser_click - -
+dyn get_skill_dependencies - -
+dyn memory_store admin bob
+dyn browser_click ops -
+dyn create_entities admin alice
+dyn contacts_resolve - -
+dyn delete_relations - -
+dyn find_optimal_learning_path - carol
+dyn recall_memories admin alice
+dyn file_read admin bob
+dyn find_optimal_learning_path - alice
+dyn browser_fill - carol
+dyn confirm_memory admin carol
+dyn mesh_task_status admin -
+dyn read_graph admin bob
+dyn delete_entities - bob
+dyn ingest_document_rag - bob
+dyn search_nodes ops alice
+dyn store_document ops carol
+clear
+grant role ops get_render_deploy_preflight bogus 0
+grant role admin confirm_memory allow -2
+dyn browser_verify_result - -
+dyn delete_entities - -
+dyn save_learned_fact - alice
+dyn file_write - -
+dyn sandbox_execute admin bob
+dyn create_entities admin alice
+dyn file_write admin carol
+dyn browser_fill ops alice
+dyn search_semantic ops bob
+dyn check_system_health ops carol
+dyn render.rollback admin bob
+dyn delete_relations - bob
+dyn topic_subscribe - carol
+dyn execute_python_code ops carol
+dyn mcp_tower_catalog ops bob
+dyn mesh_dispatch_task - -
+dyn recall_facts admin bob
+dyn contacts_send - carol
+dyn topic_subscribe ops carol
+dyn cot_verify_math ops bob
+dyn github.push_file ops alice
+dyn remember_fact ops alice
+dyn ingest_document_rag - -
+dyn file_read admin -
+dyn cot_verify_math ops -
+clear
+grant client admin search_database allow 2
+dyn read_graph - alice
+dyn create_entities - carol
+dyn get_session_stats admin carol
+dyn add_observations - -
+dyn search_semantic ops -
+dyn github.push_file ops bob
+dyn mcp_tower_invoke admin bob
+dyn nonexistent_tool ops bob
+dyn browser_open ops bob
+dyn open_nodes ops carol
+dyn delete_relations ops alice
+dyn mcp_tower_describe admin carol
+dyn search_nodes ops alice
+dyn render.list_deploys - carol
+dyn web_fetch - carol
+dyn get_skill_dependencies - carol
+dyn search_database - alice
+dyn github.update_pr admin alice
+dyn topic_subscribe ops carol
+dyn task_create ops bob
+dyn search_learned_facts ops alice
+dyn github.delete_file admin -
+dyn get_similar_tasks ops alice
+dyn browser_click - alice
+dyn github.create_pr - -
+clear
+dyn approval_request - alice
+dyn github.update_pr ops carol
+dyn file_write - carol
+dyn task_create ops alice
+dyn execute_python_code - -
+dyn file_write admin carol
+dyn find_optimal_learning_path - carol
+dyn get_skill_dependencies - bob
+dyn github.delete_file admin carol
+dyn remember_fact admin bob
+dyn save_memory admin carol
+dyn contacts_send - alice
+dyn execute_python_code admin alice
+dyn memory_store ops carol
+dyn get_skill_dependencies ops alice
+dyn save_learned_fact ops bob
+dyn get_similar_tasks admin -
+dyn browser_click - carol
+dyn get_session_stats ops -
+dyn get_recent_episodes ops carol
+dyn find_optimal_learning_path admin bob
+dyn recall_memories ops -
+dyn save_learned_fact admin carol
+dyn ingest_document_rag admin bob
+dyn create_relations ops alice
+clear
+grant role admin search_database deny -2
+grant role admin search_database deny 0
+grant client admin get_render_deploy_preflight allow -2
+grant client ops agent_send allow 3
+grant role ops search_semantic allow -2
+grant client bob build_context deny -2
+dyn store_document ops bob
+dyn file_write ops alice
+dyn approval_request - carol
+dyn mesh_dispatch_task - carol
+dyn create_relations ops bob
+dyn mcp_tower_describe admin alice
+dyn github.create_pr - -
+dyn github.merge_pr ops carol
+dyn contacts_send admin carol
+dyn supabase_query ops alice
+dyn topic_subscribe admin alice
+dyn nonexistent_tool ops carol
+dyn web_fetch admin carol
+dyn ingest_document_rag ops carol
+dyn memory_recall - -
+dyn browser_open ops carol
+dyn nonexistent_tool - carol
+dyn approval_request ops alice
+dyn render.list_deploys admin -
+dyn remember_fact ops alice
+dyn create_relations - -
+dyn topic_subscribe - -
+dyn contacts_send - bob
+dyn execute_python_code admin -
+dyn save_memory ops bob
+clear
+dyn memory_store admin -
+dyn browser_verify_result - -
+dyn github.delete_file - -
+dyn delete_observations admin -
+dyn add_observations admin alice
+dyn find_optimal_learning_path ops carol
+dyn github.update_pr admin alice
+dyn get_skill_dependencies - bob
+dyn recall_facts - bob
+dyn add_observations - bob
+dyn confirm_memory ops -
+dyn agent_ack ops carol
+dyn contacts_resolve ops bob
+dyn mcp_tower_catalog - bob
+dyn mesh_task_status admin -
+dyn save_learned_fact ops alice
+dyn agent_send admin -
+dyn mcp_tower_invoke ops bob
+dyn github.delete_file admin carol
+dyn file_write - alice
+dyn github.merge_pr - carol
+dyn add_observations admin -
+dyn mcp_tower_describe ops bob
+dyn get_similar_tasks - -
+dyn contacts_resolve - bob
+clear
+dyn github.push_file ops alice
+dyn browser_fill ops carol
+dyn mcp_tower_catalog admin bob
+dyn mesh_task_status ops bob
+dyn get_session_stats - carol
+dyn reject_memory admin bob
+dyn cot_verify_math admin alice
+dyn sandbox_execute ops carol
+dyn create_entities - alice
+dyn get_skill_dependencies - bob
+dyn agent_send admin carol
+dyn save_learned_fact ops carol
+dyn create_entities - bob
+dyn recall_facts admin alice
+dyn render.list_deploys - carol
+dyn memory_recall ops bob
+dyn mesh_dispatch_task admin -
+dyn sandbox_execute admin carol
+dyn mcp_tower_describe ops -
+dyn mcp_tower_describe admin bob
+dyn check_system_health ops bob
+dyn render.list_deploys ops bob
+dyn render.list_deploys - -
+dyn recall_memories admin -
+dyn build_context - -
+clear
+grant role alice browser_inspect deny 0
+grant team admin store_document allow 3
+grant team admin browser_fill deny 0
+dyn recall_memories - bob
+dyn browser_screenshot admin bob
+dyn mcp_tower_describe admin alice
+dyn search_learned_facts admin alice
+dyn supabase_query - carol
+dyn save_learned_fact - bob
+dyn mesh_task_status admin alice
+dyn render.list_deploys - -
+dyn get_session_stats admin carol
+dyn agent_send admin bob
+dyn render.rollback admin -
+dyn delete_relations - alice
+dyn github.merge_pr admin carol
+dyn cot_verify_math ops bob
+dyn get_similar_tasks - bob
+dyn confirm_memory ops -
+dyn sandbox_execute ops alice
+dyn create_entities ops alice
+dyn execute_python_code admin -
+dyn agent_send admin alice
+dyn contacts_send admin bob
+dyn check_system_health admin alice
+dyn browser_fill - alice
+dyn delete_observations - carol
+dyn browser_verify_result - bob
+clear
+grant team ops github.merge_pr deny 1
+grant client bob reject_memory deny 0
+grant role alice recall_memories allow -2
+grant client bob memory_store bogus 2
+grant role admin check_system_health deny 0
+dyn file_read admin alice
+dyn render.rollback - alice
+dyn github.delete_file - alice
+dyn github.update_pr - bob
+dyn file_write admin -
+dyn check_system_health admin carol
+dyn memory_recall ops -
+dyn get_render_deploy_preflight ops bob
+dyn github.delete_file ops carol
+dyn mcp_tower_catalog ops carol
+dyn save_learned_fact - bob
+dyn build_context admin -
+dyn remember_fact ops bob
+dyn search_semantic - carol
+dyn mcp_tower_describe admin carol
+dyn save_memory admin alice
+dyn github.create_pr admin carol
+dyn clear_session - carol
+dyn create_entities - alice
+dyn file_read ops carol
+dyn agent_send admin -
+dyn browser_verify_result ops -
+dyn github.delete_file ops bob
+dyn store_document ops carol
+dyn file_write admin -
+clear
+grant client alice reject_memory allow -1
+grant role ops browser_verify_result allow 0
+grant team bob github.create_pr allow 1
+grant client admin supabase_query deny -1
+grant role ops approval_request deny 0
+dyn browser_screenshot admin alice
+dyn agent_inbox - carol
+dyn memory_store - bob
+dyn file_read admin -
+dyn get_render_account_status - -
+dyn cot_verify_math ops carol
+dyn refresh_render_account_status admin carol
+dyn agent_ack admin bob
+dyn agent_inbox - bob
+dyn confirm_memory admin bob
+dyn check_system_health admin bob
+dyn recall_facts admin bob
+dyn task_update admin -
+dyn save_learned_fact admin alice
+dyn save_learned_fact admin -
+dyn remember_fact admin alice
+dyn cot_verify_math - bob
+dyn recall_facts - bob
+dyn search_learned_facts admin -
+dyn render.list_deploys - alice
+dyn add_observations - carol
+dyn get_similar_tasks ops bob
+dyn find_optimal_learning_path ops carol
+dyn get_session_stats - carol
+dyn clear_session ops -
+clear
+grant team bob mcp_tower_invoke deny 0
+grant client bob create_entities bogus 2
+grant role admin browser_verify_result allow 2
+grant client ops github.delete_file allow 1
+grant role bob supabase_query deny 2
+grant role alice agent_inbox allow 2
+dyn memory_recall - bob
+dyn mesh_task_status ops -
+dyn browser_fill ops bob
+dyn get_render_deploy_preflight - carol
+dyn task_update - -
+dyn execute_python_code admin carol
+dyn browser_fill admin carol
+dyn mesh_release_task ops alice
+dyn save_memory - -
+dyn find_optimal_learning_path - bob
+dyn mcp_tower_catalog admin carol
+dyn get_skill_dependencies - carol
+dyn browser_open ops carol
+dyn list_candidates - carol
+dyn file_write - bob
+dyn open_nodes ops bob
+dyn execute_python_code admin alice
+dyn get_session_stats ops bob
+dyn file_read - bob
+dyn build_context - bob
+dyn ingest_document_rag - alice
+dyn read_graph admin carol
+dyn github.merge_pr ops carol
+dyn browser_open ops carol
+dyn delete_relations - alice
+clear
+grant client alice supabase_query deny -2
+grant team alice browser_screenshot bogus 2
+grant team alice browser_open deny -2
+grant team admin get_recent_episodes allow 1
+grant role bob agent_send allow 1
+grant client admin github.delete_file allow 1
+dyn task_create - alice
+dyn save_memory ops carol
+dyn recall_memories ops bob
+dyn cot_verify_math - alice
+dyn check_system_health ops alice
+dyn browser_screenshot admin bob
+dyn recall_facts ops alice
+dyn open_nodes ops alice
+dyn remember_fact - bob
+dyn task_update - alice
+dyn execute_python_code - -
+dyn browser_open admin -
+dyn agent_send ops carol
+dyn browser_fill - bob
+dyn search_database ops carol
+dyn browser_verify_result - bob
+dyn approval_request ops alice
+dyn search_learned_facts - -
+dyn recall_memories - carol
+dyn get_render_deploy_preflight admin bob
+dyn reject_memory - alice
+dyn agent_ack admin bob
+dyn mesh_task_status ops carol
+dyn find_optimal_learning_path ops alice
+dyn read_graph - bob
+clear
+dyn execute_python_code ops carol
+dyn reject_memory ops -
+dyn create_entities - bob
+dyn search_database admin carol
+dyn mesh_release_task - bob
+dyn task_update - alice
+dyn browser_fill - bob
+dyn save_learned_fact - alice
+dyn web_fetch admin alice
+dyn remember_fact admin -
+dyn github.push_file ops carol
+dyn file_write - bob
+dyn open_nodes - carol
+dyn store_document - -
+dyn search_learned_facts - bob
+dyn ingest_document_rag ops carol
+dyn github.create_pr admin carol
+dyn nonexistent_tool ops carol
+dyn get_render_account_status - -
+dyn web_fetch ops alice
+dyn search_semantic ops bob
+dyn search_database ops -
+dyn agent_ack ops carol
+dyn find_optimal_learning_path - alice
+dyn get_recent_episodes admin carol
+clear
+grant team bob search_learned_facts bogus 2
+grant role bob read_graph bogus -1
+grant team bob remember_fact allow 1
+grant team admin get_similar_tasks allow 0
+grant client bob web_fetch allow 3
+grant client admin create_relations deny 3
+dyn create_entities ops -
+dyn memory_recall ops alice
+dyn read_graph admin carol
+dyn build_context - bob
+dyn web_fetch ops carol
+dyn memory_store ops carol
+dyn record_task admin bob
+dyn render.list_deploys admin -
+dyn create_entities admin bob
+dyn get_recent_episodes - alice
+dyn github.push_file admin carol
+dyn ingest_document_rag - bob
+dyn get_render_account_status - bob
+dyn supabase_query - -
+dyn execute_python_code - -
+dyn read_graph ops -
+dyn render.rollback admin alice
+dyn mcp_tower_catalog - bob
+dyn delete_observations - alice
+dyn clear_session - -
+dyn github.merge_pr - alice
+dyn render.rollback admin -
+dyn add_observations admin -
+dyn recall_memories - -
+dyn github.merge_pr - -
+clear
+grant role ops get_render_deploy_preflight bogus 3
+grant role ops agent_send allow 3
+dyn render.rollback - -
+dyn mcp_tower_invoke admin -
+dyn reject_memory - alice
+dyn list_candidates admin alice
+dyn get_similar_tasks ops -
+dyn delete_entities admin bob
+dyn memory_store ops -
+dyn nonexistent_tool - bob
+dyn check_system_health - alice
+dyn get_similar_tasks ops carol
+dyn contacts_resolve admin carol
+dyn execute_python_code ops carol
+dyn cot_verify_math ops bob
+dyn list_candidates ops -
+dyn get_session_stats admin -
+dyn browser_screenshot ops bob
+dyn save_memory admin -
+dyn search_semantic - alice
+dyn contacts_send - alice
+dyn mcp_tower_invoke ops alice
+dyn github.merge_pr admin -
+dyn memory_store admin alice
+dyn list_candidates - -
+dyn check_system_health admin bob
+dyn get_render_account_status ops carol
+clear
+grant team ops add_observations bogus -1
+dyn render.list_deploys - alice
+dyn delete_entities - bob
+dyn mcp_tower_catalog ops alice
+dyn agent_ack - bob
+dyn add_observations admin alice
+dyn contacts_resolve - alice
+dyn get_render_deploy_preflight ops bob
+dyn confirm_memory ops bob
+dyn browser_screenshot ops -
+dyn save_memory - -
+dyn delete_observations ops bob
+dyn github.update_pr admin carol
+dyn search_semantic ops alice
+dyn build_context admin carol
+dyn web_fetch - -
+dyn get_render_account_status ops -
+dyn file_read admin bob
+dyn render.list_deploys admin alice
+dyn ingest_document_rag admin carol
+dyn refresh_render_account_status admin alice
+dyn remember_fact - carol
+dyn github.create_pr - alice
+dyn render.list_deploys ops bob
+dyn mesh_dispatch_task ops carol
+dyn file_read - alice
+clear
+grant team ops render.list_deploys allow 2
+grant client admin browser_inspect deny 0
+grant team bob supabase_query allow 2
+grant role alice execute_python_code bogus 3
+dyn open_nodes - bob
+dyn get_session_stats ops alice
+dyn search_database ops bob
+dyn confirm_memory - -
+dyn mesh_dispatch_task - bob
+dyn build_context - -
+dyn render.rollback ops carol
+dyn sandbox_execute admin -
+dyn github.merge_pr - -
+dyn search_semantic - bob
+dyn create_relations admin -
+dyn file_write admin -
+dyn browser_verify_result - -
+dyn mesh_dispatch_task admin alice
+dyn get_render_account_status admin -
+dyn delete_entities - alice
+dyn mcp_tower_describe ops bob
+dyn browser_inspect ops carol
+dyn delete_observations - carol
+dyn search_learned_facts admin carol
+dyn supabase_query admin alice
+dyn get_recent_episodes admin bob
+dyn browser_screenshot - -
+dyn get_similar_tasks ops alice
+dyn get_recent_episodes admin -
+clear
+grant role ops ingest_document_rag deny 1
+dyn reject_memory ops -
+dyn read_graph ops alice
+dyn browser_click ops -
+dyn browser_click - bob
+dyn task_update admin bob
+dyn create_relations ops -
+dyn supabase_query ops bob
+dyn mesh_release_task ops alice
+dyn github.delete_file - -
+dyn browser_fill - bob
+dyn confirm_memory admin -
+dyn memory_recall admin -
+dyn check_system_health admin -
+dyn memory_recall admin -
+dyn agent_ack ops carol
+dyn agent_inbox admin -
+dyn memory_recall ops carol
+dyn browser_click admin carol
+dyn github.create_pr - alice
+dyn mcp_tower_catalog admin carol
+dyn remember_fact - alice
+dyn contacts_resolve - alice
+dyn get_recent_episodes admin carol
+dyn mesh_release_task admin carol
+dyn delete_observations ops alice
+clear
+grant client alice refresh_render_account_status deny -1
+grant role bob get_render_deploy_preflight deny 0
+grant team bob search_semantic bogus 3
+dyn confirm_memory - carol
+dyn record_task - bob
+dyn delete_relations ops bob
+dyn browser_fill ops carol
+dyn delete_entities ops bob
+dyn browser_fill admin carol
+dyn get_similar_tasks - bob
+dyn task_update admin carol
+dyn get_recent_episodes - alice
+dyn mesh_task_status ops -
+dyn execute_python_code ops bob
+dyn github.merge_pr ops alice
+dyn browser_screenshot ops -
+dyn delete_observations ops carol
+dyn create_relations ops -
+dyn build_context - -
+dyn delete_entities ops bob
+dyn get_render_account_status ops alice
+dyn get_session_stats ops alice
+dyn mcp_tower_catalog ops bob
+dyn search_semantic - carol
+dyn recall_memories - alice
+dyn contacts_send admin carol
+dyn browser_screenshot admin -
+dyn ingest_document_rag - alice
+clear
+grant role alice execute_python_code allow 2
+grant client bob cot_verify_math deny 1
+dyn confirm_memory ops alice
+dyn confirm_memory ops bob
+dyn check_system_health - bob
+dyn create_entities admin -
+dyn open_nodes admin bob
+dyn cot_verify_math - -
+dyn supabase_query admin carol
+dyn read_graph - -
+dyn recall_facts admin carol
+dyn get_similar_tasks ops carol
+dyn delete_entities - carol
+dyn approval_request ops bob
+dyn recall_memories - -
+dyn web_fetch ops alice
+dyn save_memory - carol
+dyn github.push_file admin bob
+dyn github.update_pr ops alice
+dyn mesh_task_status - -
+dyn execute_python_code ops bob
+dyn check_system_health admin carol
+dyn read_graph ops -
+dyn save_learned_fact - -
+dyn browser_click admin carol
+dyn topic_subscribe admin carol
+dyn cot_verify_math admin bob
+clear
+grant role bob contacts_send allow 1
+grant team admin render.rollback allow -2
+grant client alice read_graph bogus 2
+grant team admin check_system_health bogus 3
+dyn get_render_deploy_preflight - alice
+dyn mcp_tower_invoke - -
+dyn github.delete_file ops alice
+dyn get_session_stats admin alice
+dyn add_observations ops alice
+dyn browser_open - carol
+dyn build_context - alice
+dyn delete_observations admin -
+dyn render.rollback admin -
+dyn web_fetch ops bob
+dyn list_candidates - -
+dyn github.delete_file ops bob
+dyn list_candidates - alice
+dyn list_candidates admin -
+dyn delete_entities admin -
+dyn mesh_task_status ops carol
+dyn render.list_deploys admin alice
+dyn search_nodes - alice
+dyn browser_verify_result admin -
+dyn memory_store ops bob
+dyn search_learned_facts ops bob
+dyn remember_fact ops carol
+dyn get_skill_dependencies ops carol
+dyn recall_facts - carol
+dyn search_nodes admin alice
+clear
+grant client ops browser_fill deny 1
+grant client admin execute_python_code allow 3
+dyn store_document - alice
+dyn search_nodes admin alice
+dyn get_skill_dependencies - carol
+dyn get_render_deploy_preflight ops bob
+dyn file_read admin -
+dyn save_learned_fact admin carol
+dyn web_fetch - -
+dyn agent_inbox admin -
+dyn mesh_task_status ops alice
+dyn browser_inspect ops bob
+dyn remember_fact ops carol
+dyn mcp_tower_catalog - -
+dyn file_read - -
+dyn recall_memories admin bob
+dyn task_update ops alice
+dyn save_learned_fact ops alice
+dyn github.delete_file admin carol
+dyn save_memory - alice
+dyn delete_relations admin carol
+dyn agent_ack ops -
+dyn read_graph - carol
+dyn open_nodes - bob
+dyn get_similar_tasks admin alice
+dyn mesh_release_task ops -
+dyn open_nodes ops bob
+clear
+grant client alice add_observations allow 1
+grant team ops browser_inspect deny 0
+dyn get_session_stats ops alice
+dyn open_nodes ops carol
+dyn store_document ops -
+dyn mcp_tower_catalog ops -
+dyn add_observations ops -
+dyn sandbox_execute admin alice
+dyn contacts_send admin carol
+dyn mesh_task_status admin bob
+dyn delete_relations admin carol
+dyn render.rollback - alice
+dyn search_database - bob
+dyn save_memory ops -
+dyn agent_send - carol
+dyn mesh_release_task admin alice
+dyn mesh_release_task ops carol
+dyn github.delete_file ops carol
+dyn file_write ops bob
+dyn confirm_memory admin carol
+dyn confirm_memory ops carol
+dyn store_document ops carol
+dyn browser_verify_result ops -
+dyn mesh_task_status ops -
+dyn build_context - bob
+dyn sandbox_execute admin -
+dyn ingest_document_rag admin carol
+clear
+grant client alice contacts_resolve allow -2
+dyn topic_subscribe - alice
+dyn nonexistent_tool - carol
+dyn get_recent_episodes - bob
+dyn mesh_task_status admin alice
+dyn sandbox_execute ops bob
+dyn mesh_task_status - -
+dyn check_system_health admin -
+dyn github.create_pr admin carol
+dyn get_recent_episodes ops alice
+dyn render.rollback admin carol
+dyn get_recent_episodes - carol
+dyn agent_inbox admin alice
+dyn github.create_pr ops alice
+dyn web_fetch - bob
+dyn get_skill_dependencies ops -
+dyn memory_recall ops -
+dyn agent_send ops -
+dyn save_memory - carol
+dyn refresh_render_account_status - bob
+dyn refresh_render_account_status - carol
+dyn refresh_render_account_status - -
+dyn file_write ops alice
+dyn task_create - -
+dyn supabase_query - carol
+dyn github.create_pr - bob
+clear
+grant client alice agent_ack deny -2
+grant client bob github.delete_file deny -2
+grant client alice get_render_account_status deny 3
+grant role ops contacts_resolve bogus 2
+grant client admin topic_subscribe allow -1
+dyn add_observations admin carol
+dyn get_skill_dependencies - alice
+dyn approval_request - -
+dyn memory_recall - carol
+dyn browser_fill - -
+dyn memory_recall ops bob
+dyn build_context - alice
+dyn open_nodes admin carol
+dyn recall_memories ops carol
+dyn task_create ops bob
+dyn file_write - bob
+dyn github.create_pr - -
+dyn github.push_file ops bob
+dyn file_write ops carol
+dyn get_skill_dependencies ops bob
+dyn get_render_deploy_preflight - carol
+dyn mcp_tower_describe ops bob
+dyn record_task - alice
+dyn search_semantic - alice
+dyn check_system_health ops bob
+dyn cot_verify_math ops alice
+dyn agent_inbox - bob
+dyn clear_session - carol
+dyn agent_send - alice
+dyn read_graph ops carol
+clear
+grant client admin browser_click deny 2
+grant role bob create_relations deny 3
+dyn file_write ops bob
+dyn task_update ops -
+dyn mesh_dispatch_task - -
+dyn mesh_dispatch_task ops bob
+dyn github.merge_pr - bob
+dyn sandbox_execute ops bob
+dyn search_semantic ops -
+dyn get_render_deploy_preflight - -
+dyn memory_recall ops carol
+dyn record_task ops bob
+dyn refresh_render_account_status admin alice
+dyn open_nodes admin bob
+dyn check_system_health - carol
+dyn search_database ops bob
+dyn find_optimal_learning_path admin bob
+dyn file_write - bob
+dyn get_similar_tasks ops carol
+dyn add_observations ops -
+dyn github.create_pr admin bob
+dyn contacts_resolve - alice
+dyn record_task admin carol
+dyn agent_send ops bob
+dyn get_recent_episodes admin -
+dyn mcp_tower_describe admin bob
+dyn read_graph admin -
+clear
+grant client admin task_update bogus -2
+dyn cot_verify_math - bob
+dyn get_render_deploy_preflight admin alice
+dyn add_observations admin alice
+dyn reject_memory - bob
+dyn github.push_file - bob
+dyn get_recent_episodes admin alice
+dyn mesh_release_task ops -
+dyn store_document admin carol
+dyn agent_send ops bob
+dyn save_memory - alice
+dyn mesh_dispatch_task ops alice
+dyn agent_inbox - alice
+dyn read_graph ops carol
+dyn delete_observations admin carol
+dyn github.create_pr - carol
+dyn web_fetch - -
+dyn file_read admin bob
+dyn web_fetch - bob
+dyn github.update_pr admin -
+dyn mesh_dispatch_task - -
+dyn remember_fact ops bob
+dyn delete_relations ops bob
+dyn search_database admin alice
+dyn recall_memories ops alice
+dyn save_memory admin alice
+clear
+grant team admin contacts_resolve allow -1
+grant role admin reject_memory bogus -2
+grant team alice delete_observations allow 2
+grant team ops find_optimal_learning_path bogus 1
+grant role admin search_learned_facts deny 0
+grant team bob search_learned_facts deny 0
+dyn create_entities - bob
+dyn browser_open - carol
+dyn cot_verify_math ops carol
+dyn get_render_deploy_preflight ops -
+dyn task_update - carol
+dyn get_skill_dependencies ops bob
+dyn open_nodes ops alice
+dyn contacts_send admin alice
+dyn agent_inbox - carol
+dyn topic_subscribe admin -
+dyn task_update admin alice
+dyn get_recent_episodes ops bob
+dyn create_entities admin bob
+dyn mesh_dispatch_task admin alice
+dyn mcp_tower_describe - bob
+dyn save_memory - alice
+dyn render.list_deploys admin -
+dyn search_nodes admin bob
+dyn get_render_account_status admin -
+dyn browser_fill - bob
+dyn browser_inspect ops carol
+dyn search_semantic ops alice
+dyn get_render_deploy_preflight ops carol
+dyn check_system_health ops bob
+dyn add_observations - carol
+clear
+grant team bob search_learned_facts deny 2
+grant role bob search_semantic allow 3
+grant role ops file_read bogus 0
+grant team alice recall_facts bogus 2
+grant team alice ingest_document_rag deny 0
+grant team ops sandbox_execute deny 1
+dyn agent_inbox - alice
+dyn mesh_dispatch_task ops bob
+dyn memory_recall ops -
+dyn delete_relations - alice
+dyn get_similar_tasks - carol
+dyn clear_session admin bob
+dyn mesh_release_task ops carol
+dyn delete_relations admin bob
+dyn search_semantic ops bob
+dyn get_recent_episodes ops carol
+dyn get_recent_episodes - carol
+dyn supabase_query admin alice
+dyn confirm_memory ops bob
+dyn mesh_task_status admin alice
+dyn clear_session - alice
+dyn ingest_document_rag - carol
+dyn save_learned_fact admin -
+dyn get_render_account_status ops carol
+dyn delete_entities ops alice
+dyn sandbox_execute admin carol
+dyn mcp_tower_catalog ops -
+dyn check_system_health ops -
+dyn github.update_pr ops -
+dyn store_document - alice
+dyn delete_observations ops carol
+clear
+grant role ops mcp_tower_describe allow -1
+grant client bob add_observations bogus 3
+grant team ops get_skill_dependencies allow 2
+grant team alice task_create bogus 0
+grant role alice mesh_release_task allow 2
+grant role admin render.rollback deny -2
+dyn store_document ops bob
+dyn execute_python_code ops bob
+dyn get_skill_dependencies ops alice
+dyn execute_python_code admin carol
+dyn render.list_deploys - -
+dyn get_session_stats ops bob
+dyn recall_memories admin bob
+dyn cot_verify_math admin alice
+dyn render.rollback - bob
+dyn read_graph ops alice
+dyn mcp_tower_catalog ops alice
+dyn supabase_query - alice
+dyn file_read - alice
+dyn ingest_document_rag - alice
+dyn get_similar_tasks ops alice
+dyn delete_relations ops alice
+dyn add_observations ops carol
+dyn topic_subscribe - bob
+dyn list_candidates ops -
+dyn get_render_account_status admin -
+dyn search_database admin carol
+dyn get_recent_episodes admin carol
+dyn approval_request - -
+dyn delete_entities admin alice
+dyn record_task ops alice
+clear
+grant client ops search_semantic deny 3
+dyn get_similar_tasks admin bob
+dyn remember_fact - alice
+dyn create_relations ops -
+dyn browser_verify_result - alice
+dyn store_document ops bob
+dyn agent_send ops bob
+dyn mcp_tower_describe admin alice
+dyn get_skill_dependencies - bob
+dyn get_similar_tasks admin -
+dyn nonexistent_tool ops bob
+dyn browser_fill - alice
+dyn search_nodes admin carol
+dyn github.push_file - bob
+dyn github.create_pr - bob
+dyn github.delete_file ops -
+dyn topic_subscribe ops bob
+dyn create_entities - carol
+dyn file_write - carol
+dyn approval_request admin alice
+dyn recall_memories ops bob
+dyn mcp_tower_catalog ops bob
+dyn mesh_release_task ops bob
+dyn list_candidates ops carol
+dyn recall_facts - -
+dyn cot_verify_math ops carol
+clear
+grant client alice github.delete_file allow -2
+grant role alice get_render_deploy_preflight deny -1
+grant role alice sandbox_execute allow -2
+grant client ops file_write allow 0
+grant team alice mesh_release_task allow -2
+grant client admin contacts_resolve deny 0
+dyn search_semantic admin alice
+dyn web_fetch ops bob
+dyn cot_verify_math admin bob
+dyn nonexistent_tool ops bob
+dyn confirm_memory admin bob
+dyn get_similar_tasks admin alice
+dyn reject_memory - alice
+dyn check_system_health ops alice
+dyn search_nodes - alice
+dyn task_create admin -
+dyn save_learned_fact ops -
+dyn store_document - carol
+dyn topic_subscribe admin alice
+dyn clear_session admin bob
+dyn store_document - -
+dyn create_relations ops alice
+dyn task_update ops carol
+dyn github.push_file - bob
+dyn get_session_stats admin alice
+dyn agent_send ops carol
+dyn get_similar_tasks admin alice
+dyn mcp_tower_invoke admin bob
+dyn agent_inbox ops alice
+dyn browser_click - bob
+dyn search_learned_facts ops carol
+clear
+grant team bob remember_fact deny 0
+grant client bob web_fetch deny 0
+grant role bob create_entities deny -1
+grant team bob execute_python_code allow 0
+dyn get_render_deploy_preflight ops alice
+dyn contacts_send - alice
+dyn add_observations ops carol
+dyn recall_memories admin -
+dyn get_skill_dependencies - -
+dyn mesh_task_status ops -
+dyn nonexistent_tool admin alice
+dyn ingest_document_rag - alice
+dyn find_optimal_learning_path ops carol
+dyn github.merge_pr - carol
+dyn topic_subscribe ops carol
+dyn file_read - carol
+dyn render.list_deploys ops -
+dyn create_relations ops carol
+dyn contacts_send - -
+dyn list_candidates - bob
+dyn delete_entities - carol
+dyn browser_inspect admin carol
+dyn search_nodes ops carol
+dyn github.push_file ops -
+dyn web_fetch ops carol
+dyn save_memory - alice
+dyn mesh_dispatch_task - -
+dyn list_candidates ops carol
+dyn find_optimal_learning_path admin -
+clear
+grant client ops file_read deny 1
+grant client alice store_document deny -2
+dyn cot_verify_math admin alice
+dyn create_entities admin bob
+dyn file_read ops carol
+dyn agent_ack ops bob
+dyn search_semantic admin bob
+dyn browser_screenshot ops carol
+dyn task_create admin carol
+dyn mcp_tower_catalog ops -
+dyn browser_open ops bob
+dyn clear_session - carol
+dyn build_context ops alice
+dyn mcp_tower_invoke - -
+dyn get_recent_episodes admin alice
+dyn agent_send admin bob
+dyn clear_session - alice
+dyn agent_send admin bob
+dyn memory_recall ops alice
+dyn check_system_health ops -
+dyn refresh_render_account_status ops carol
+dyn mcp_tower_catalog admin alice
+dyn github.merge_pr - -
+dyn github.merge_pr admin carol
+dyn browser_click - alice
+dyn cot_verify_math - -
+dyn github.push_file ops carol
+clear
+grant role admin search_database deny 0
+grant team admin get_session_stats allow 2
+grant team ops find_optimal_learning_path allow 0
+grant team alice ingest_document_rag allow 1
+grant role ops confirm_memory deny 2
+dyn contacts_send ops bob
+dyn github.update_pr ops carol
+dyn confirm_memory admin bob
+dyn memory_store admin -
+dyn memory_recall - carol
+dyn github.create_pr admin carol
+dyn github.push_file ops alice
+dyn contacts_resolve - carol
+dyn search_nodes admin alice
+dyn agent_inbox ops alice
+dyn file_read - carol
+dyn mesh_release_task - -
+dyn get_render_deploy_preflight admin -
+dyn browser_screenshot admin bob
+dyn mcp_tower_catalog admin -
+dyn memory_store ops -
+dyn search_semantic ops carol
+dyn browser_inspect ops alice
+dyn agent_inbox - alice
+dyn search_database - carol
+dyn search_database ops alice
+dyn get_render_deploy_preflight admin alice
+dyn browser_verify_result admin carol
+dyn agent_ack admin bob
+dyn get_render_deploy_preflight - carol
+clear
+grant team admin github.delete_file deny -2
+grant client bob record_task deny -1
+grant role admin browser_fill allow 3
+grant client ops clear_session allow 1
+grant team admin execute_python_code allow 1
+grant team admin search_learned_facts allow -2
+dyn mesh_release_task - bob
+dyn agent_send ops alice
+dyn browser_screenshot admin carol
+dyn browser_click - -
+dyn recall_memories ops bob
+dyn execute_python_code admin -
+dyn list_candidates - carol
+dyn recall_memories admin bob
+dyn check_system_health admin -
+dyn github.update_pr ops alice
+dyn mcp_tower_invoke ops bob
+dyn mesh_release_task - alice
+dyn open_nodes ops alice
+dyn browser_click - bob
+dyn recall_facts admin -
+dyn reject_memory ops carol
+dyn topic_subscribe ops carol
+dyn record_task - bob
+dyn remember_fact - bob
+dyn browser_open admin carol
+dyn browser_inspect admin alice
+dyn confirm_memory ops -
+dyn file_read - alice
+dyn read_graph admin alice
+dyn add_observations - -
+clear
+grant client bob browser_inspect deny 3
+grant team admin list_candidates bogus 3
+grant client bob ingest_document_rag deny 2
+grant client bob topic_subscribe allow 3
+grant role bob get_session_stats deny -1
+grant client ops confirm_memory deny -1
+dyn create_relations ops carol
+dyn contacts_send - carol
+dyn save_memory - alice
+dyn list_candidates - carol
+dyn save_learned_fact - -
+dyn mesh_release_task admin alice
+dyn mcp_tower_catalog ops -
+dyn search_learned_facts admin bob
+dyn clear_session ops carol
+dyn delete_observations ops bob
+dyn get_skill_dependencies - bob
+dyn file_write - bob
+dyn search_database - -
+dyn recall_memories ops -
+dyn task_create ops -
+dyn sandbox_execute - -
+dyn approval_request - bob
+dyn render.list_deploys - alice
+dyn create_entities - alice
+dyn task_create ops carol
+dyn browser_inspect - -
+dyn search_nodes ops -
+dyn nonexistent_tool admin bob
+dyn ingest_document_rag admin -
+dyn github.create_pr ops bob
+clear
+grant role alice supabase_query allow -2
+dyn open_nodes ops carol
+dyn record_task admin alice
+dyn record_task ops carol
+dyn confirm_memory admin -
+dyn browser_inspect - alice
+dyn sandbox_execute admin carol
+dyn mesh_task_status admin alice
+dyn sandbox_execute - carol
+dyn agent_send ops alice
+dyn save_memory ops -
+dyn search_database admin -
+dyn agent_send - alice
+dyn browser_click admin -
+dyn agent_send - carol
+dyn browser_open - carol
+dyn recall_facts - carol
+dyn browser_open admin -
+dyn agent_ack admin -
+dyn browser_screenshot - -
+dyn get_render_deploy_preflight admin carol
+dyn browser_screenshot - alice
+dyn refresh_render_account_status - -
+dyn mesh_task_status ops carol
+dyn github.delete_file - -
+dyn get_skill_dependencies ops alice
+clear
+grant team bob mcp_tower_describe bogus 0
+dyn delete_relations - bob
+dyn mesh_release_task admin -
+dyn nonexistent_tool ops alice
+dyn refresh_render_account_status admin -
+dyn create_entities ops -
+dyn topic_subscribe ops -
+dyn mesh_dispatch_task admin -
+dyn github.create_pr admin bob
+dyn save_learned_fact ops carol
+dyn create_relations ops carol
+dyn get_skill_dependencies - alice
+dyn create_relations ops carol
+dyn contacts_resolve - carol
+dyn github.merge_pr ops bob
+dyn github.update_pr - bob
+dyn github.update_pr admin -
+dyn github.push_file ops carol
+dyn open_nodes admin alice
+dyn mesh_dispatch_task admin bob
+dyn read_graph ops -
+dyn mesh_task_status ops carol
+dyn confirm_memory - alice
+dyn task_update admin alice
+dyn file_write admin carol
+dyn record_task ops alice
+clear
+grant team bob search_database allow 0
+grant team alice remember_fact allow 0
+dyn task_update admin bob
+dyn clear_session - -
+dyn render.rollback ops alice
+dyn browser_click ops alice
+dyn delete_relations admin carol
+dyn contacts_send ops -
+dyn mesh_task_status admin bob
+dyn recall_memories - alice
+dyn nonexistent_tool - alice
+dyn browser_open ops -
+dyn check_system_health ops carol
+dyn mcp_tower_catalog - alice
+dyn agent_ack ops carol
+dyn build_context admin -
+dyn browser_fill admin bob
+dyn supabase_query - bob
+dyn mcp_tower_invoke - alice
+dyn clear_session ops bob
+dyn browser_click ops carol
+dyn sandbox_execute admin -
+dyn github.delete_file admin carol
+dyn contacts_send ops bob
+dyn github.delete_file ops bob
+dyn browser_inspect admin carol
+dyn ingest_document_rag - alice
+clear
+grant client alice github.delete_file allow 2
+grant team ops task_create allow 2
+grant client admin reject_memory allow 2
+grant team alice search_database deny -1
+dyn browser_inspect admin bob
+dyn search_nodes - carol
+dyn cot_verify_math - -
+dyn topic_subscribe ops bob
+dyn get_recent_episodes - bob
+dyn search_learned_facts - -
+dyn github.merge_pr - bob
+dyn mesh_release_task ops bob
+dyn agent_send admin bob
+dyn execute_python_code - alice
+dyn render.rollback admin bob
+dyn mesh_release_task - bob
+dyn ingest_document_rag - alice
+dyn search_learned_facts ops alice
+dyn mcp_tower_describe ops -
+dyn file_read - -
+dyn get_render_deploy_preflight ops -
+dyn contacts_resolve - -
+dyn approval_request admin carol
+dyn reject_memory ops -
+dyn read_graph ops bob
+dyn get_session_stats - carol
+dyn contacts_send - -
+dyn open_nodes admin alice
+dyn github.update_pr admin -
+clear
+dyn search_learned_facts - alice
+dyn memory_recall - alice
+dyn mcp_tower_describe ops bob
+dyn render.list_deploys admin alice
+dyn supabase_query - -
+dyn search_database - alice
+dyn topic_subscribe ops carol
+dyn task_create admin -
+dyn recall_memories admin carol
+dyn delete_entities ops bob
+dyn cot_verify_math - -
+dyn build_context ops bob
+dyn recall_facts - -
+dyn github.delete_file - -
+dyn refresh_render_account_status - -
+dyn remember_fact - carol
+dyn search_nodes ops carol
+dyn mesh_release_task - carol
+dyn agent_inbox ops alice
+dyn mesh_dispatch_task ops alice
+dyn browser_inspect admin bob
+dyn list_candidates admin -
+dyn mesh_release_task - -
+dyn record_task ops carol
+dyn build_context - carol
+clear
+grant role bob store_document deny 0
+grant client alice get_render_account_status bogus 3
+grant client admin get_session_stats deny -2
+grant role ops delete_observations bogus -1
+grant team ops task_update allow 2
+grant role bob mesh_release_task deny 2
+dyn github.push_file - bob
+dyn render.rollback - alice
+dyn memory_store ops bob
+dyn task_create ops -
+dyn search_learned_facts ops alice
+dyn supabase_query admin bob
+dyn contacts_resolve - bob
+dyn list_candidates admin -
+dyn agent_send ops bob
+dyn topic_subscribe admin alice
+dyn mcp_tower_invoke ops -
+dyn save_memory admin carol
+dyn execute_python_code - bob
+dyn search_semantic ops -
+dyn read_graph admin alice
+dyn mesh_dispatch_task ops -
+dyn execute_python_code ops alice
+dyn task_create ops -
+dyn contacts_send - bob
+dyn approval_request admin carol
+dyn store_document ops -
+dyn search_nodes - -
+dyn search_semantic - bob
+dyn remember_fact admin carol
+dyn supabase_query admin -
+clear
+grant role admin open_nodes allow 0
+grant team ops check_system_health deny 0
+grant team ops sandbox_execute deny 3
+grant team alice clear_session bogus 0
+grant client ops delete_entities allow -1
+dyn github.delete_file - bob
+dyn file_read - carol
+dyn recall_memories - carol
+dyn list_candidates ops carol
+dyn search_nodes - -
+dyn build_context - -
+dyn add_observations ops alice
+dyn agent_ack admin alice
+dyn check_system_health admin alice
+dyn ingest_document_rag - alice
+dyn memory_recall admin carol
+dyn agent_ack - -
+dyn list_candidates ops alice
+dyn browser_open admin carol
+dyn execute_python_code - carol
+dyn contacts_resolve - carol
+dyn memory_store - -
+dyn reject_memory ops alice
+dyn approval_request - carol
+dyn render.rollback admin bob
+dyn search_nodes - carol
+dyn browser_screenshot admin -
+dyn agent_send admin bob
+dyn render.list_deploys ops -
+dyn list_candidates - alice
+clear
+grant role ops browser_screenshot allow 0
+grant team admin get_render_deploy_preflight deny 1
+grant role alice get_session_stats bogus 3
+grant client alice browser_open bogus 3
+grant role admin delete_entities deny 2
+dyn read_graph admin -
+dyn search_learned_facts admin -
+dyn get_skill_dependencies ops carol
+dyn get_recent_episodes - carol
+dyn delete_observations - bob
+dyn build_context ops bob
+dyn browser_verify_result ops bob
+dyn mcp_tower_describe - alice
+dyn confirm_memory admin carol
+dyn get_render_account_status - bob
+dyn get_render_account_status ops carol
+dyn list_candidates admin -
+dyn agent_ack ops bob
+dyn execute_python_code ops carol
+dyn sandbox_execute - bob
+dyn get_recent_episodes ops bob
+dyn check_system_health admin bob
+dyn store_document - bob
+dyn confirm_memory - carol
+dyn contacts_send admin -
+dyn clear_session admin carol
+dyn browser_inspect admin carol
+dyn render.rollback ops carol
+dyn find_optimal_learning_path admin bob
+dyn browser_verify_result admin carol
+clear
+grant client ops get_session_stats deny -1
+grant client bob github.merge_pr deny 1
+grant client ops record_task allow 0
+grant client bob recall_memories deny -1
+dyn memory_recall - -
+dyn create_relations - alice
+dyn get_render_deploy_preflight admin -
+dyn execute_python_code - -
+dyn delete_relations - -
+dyn refresh_render_account_status ops -
+dyn mcp_tower_catalog ops carol
+dyn mesh_dispatch_task ops carol
+dyn supabase_query admin bob
+dyn file_write admin alice
+dyn render.list_deploys admin -
+dyn read_graph ops -
+dyn search_semantic ops -
+dyn github.merge_pr - alice
+dyn search_semantic - carol
+dyn sandbox_execute admin alice
+dyn get_render_deploy_preflight ops bob
+dyn sandbox_execute admin carol
+dyn memory_recall ops bob
+dyn browser_open ops -
+dyn file_write - -
+dyn confirm_memory admin bob
+dyn nonexistent_tool - -
+dyn get_recent_episodes ops -
+dyn mcp_tower_describe - -
+clear
+grant role alice record_task deny 1
+grant team admin contacts_send bogus -2
+grant role alice github.create_pr deny 0
+grant role bob get_similar_tasks allow -2
+grant client admin browser_screenshot bogus 3
+dyn sandbox_execute ops alice
+dyn search_nodes ops -
+dyn create_relations ops carol
+dyn render.rollback admin bob
+dyn contacts_resolve - -
+dyn create_entities admin carol
+dyn memory_recall ops -
+dyn save_memory ops alice
+dyn list_candidates - alice
+dyn mcp_tower_invoke admin carol
+dyn recall_memories admin bob
+dyn find_optimal_learning_path ops bob
+dyn web_fetch ops alice
+dyn refresh_render_account_status admin bob
+dyn search_nodes - carol
+dyn build_context - -
+dyn agent_inbox ops alice
+dyn create_entities admin bob
+dyn github.merge_pr admin carol
+dyn memory_recall admin -
+dyn agent_inbox ops carol
+dyn browser_fill admin carol
+dyn delete_observations admin bob
+dyn file_write admin -
+dyn memory_recall - alice
+clear
+dyn get_render_account_status ops alice
+dyn task_update ops bob
+dyn get_skill_dependencies admin bob
+dyn mesh_dispatch_task ops -
+dyn check_system_health admin bob
+dyn nonexistent_tool admin bob
+dyn github.update_pr ops alice
+dyn execute_python_code ops carol
+dyn get_session_stats - -
+dyn store_document - carol
+dyn agent_inbox admin carol
+dyn browser_screenshot ops bob
+dyn get_render_account_status - -
+dyn delete_relations - alice
+dyn execute_python_code ops alice
+dyn add_observations admin bob
+dyn execute_python_code - carol
+dyn check_system_health ops carol
+dyn render.rollback - -
+dyn record_task ops alice
+dyn agent_send admin -
+dyn get_session_stats ops alice
+dyn file_write - bob
+dyn github.update_pr ops carol
+dyn browser_click ops bob
+clear
+grant team bob build_context bogus -1
+grant client ops browser_verify_result deny 1
+grant team admin web_fetch deny -2
+grant client bob delete_entities allow 1
+grant role ops read_graph allow -1
+grant role ops search_semantic deny -2
+dyn approval_request ops bob
+dyn file_read admin bob
+dyn github.merge_pr - alice
+dyn agent_ack - carol
+dyn get_render_deploy_preflight ops carol
+dyn approval_request - carol
+dyn render.rollback admin bob
+dyn get_similar_tasks ops bob
+dyn get_render_account_status admin -
+dyn task_update ops bob
+dyn file_write ops carol
+dyn approval_request admin -
+dyn nonexistent_tool ops bob
+dyn get_similar_tasks admin alice
+dyn get_render_deploy_preflight ops -
+dyn mesh_task_status admin bob
+dyn recall_memories ops -
+dyn delete_relations ops bob
+dyn github.update_pr ops carol
+dyn build_context ops -
+dyn browser_click ops carol
+dyn render.list_deploys ops carol
+dyn list_candidates - bob
+dyn browser_open ops bob
+dyn sandbox_execute admin carol
+clear
+grant role bob browser_click deny 1
+grant role ops contacts_resolve allow 0
+grant role bob list_candidates bogus 1
+grant role alice create_entities allow 1
+grant client bob web_fetch allow 3
+grant team ops execute_python_code bogus 3
+dyn browser_screenshot ops carol
+dyn mesh_task_status admin -
+dyn get_session_stats - -
+dyn mesh_task_status - -
+dyn task_create ops alice
+dyn save_learned_fact admin carol
+dyn approval_request - carol
+dyn get_render_account_status ops alice
+dyn create_entities admin alice
+dyn get_render_deploy_preflight admin -
+dyn search_semantic admin -
+dyn cot_verify_math ops -
+dyn list_candidates - carol
+dyn agent_ack - carol
+dyn task_update ops -
+dyn open_nodes admin carol
+dyn task_create - carol
+dyn agent_send - -
+dyn browser_fill admin carol
+dyn mcp_tower_catalog ops -
+dyn github.update_pr ops -
+dyn browser_screenshot admin bob
+dyn mesh_task_status - alice
+dyn topic_subscribe admin bob
+dyn render.list_deploys ops carol
+clear
+grant client alice github.push_file bogus -1
+grant role admin file_read deny -2
+grant team ops reject_memory allow -2
+dyn delete_entities ops bob
+dyn get_similar_tasks - alice
+dyn find_optimal_learning_path ops bob
+dyn task_create - carol
+dyn list_candidates - carol
+dyn read_graph - -
+dyn execute_python_code - alice
+dyn add_observations - bob
+dyn get_render_account_status admin -
+dyn get_session_stats ops -
+dyn mcp_tower_describe - bob
+dyn supabase_query - carol
+dyn refresh_render_account_status admin -
+dyn get_render_deploy_preflight admin bob
+dyn mesh_release_task ops alice
+dyn read_graph - bob
+dyn clear_session admin carol
+dyn agent_ack - carol
+dyn find_optimal_learning_path ops -
+dyn search_learned_facts admin bob
+dyn create_entities - -
+dyn create_relations admin alice
+dyn mcp_tower_catalog admin carol
+dyn task_update - bob
+dyn delete_observations ops bob
+clear
+grant role bob browser_screenshot allow -1
+grant client alice github.delete_file allow 0
+grant role ops browser_fill allow -1
+grant team alice create_entities allow 3
+grant client admin browser_open allow -1
+grant client alice store_document bogus 1
+dyn list_candidates - -
+dyn browser_open ops -
+dyn remember_fact admin carol
+dyn cot_verify_math - alice
+dyn get_session_stats ops carol
+dyn recall_memories admin bob
+dyn get_render_account_status - alice
+dyn execute_python_code ops bob
+dyn save_learned_fact ops carol
+dyn find_optimal_learning_path ops alice
+dyn task_create ops bob
+dyn browser_open - alice
+dyn cot_verify_math - carol
+dyn create_entities ops -
+dyn agent_send admin -
+dyn agent_ack admin alice
+dyn browser_verify_result admin -
+dyn execute_python_code admin carol
+dyn task_create ops carol
+dyn browser_fill ops bob
+dyn agent_send admin -
+dyn read_graph admin -
+dyn github.merge_pr ops bob
+dyn mesh_task_status - alice
+dyn save_memory - bob
+clear
+grant client ops search_nodes bogus 3
+grant role alice get_skill_dependencies bogus -2
+dyn mesh_dispatch_task - bob
+dyn get_similar_tasks admin carol
+dyn approval_request ops bob
+dyn render.rollback - alice
+dyn memory_store admin carol
+dyn get_recent_episodes - -
+dyn browser_inspect admin -
+dyn clear_session ops -
+dyn store_document - carol
+dyn record_task - bob
+dyn create_relations admin bob
+dyn get_recent_episodes admin alice
+dyn mesh_task_status ops bob
+dyn store_document - -
+dyn save_memory admin -
+dyn delete_relations ops alice
+dyn open_nodes ops carol
+dyn delete_entities admin carol
+dyn browser_click - carol
+dyn supabase_query admin alice
+dyn record_task - alice
+dyn browser_fill - carol
+dyn execute_python_code admin -
+dyn topic_subscribe - alice
+dyn github.push_file admin -
+clear
+grant team admin mcp_tower_invoke allow 2
+grant client admin browser_open deny 2
+dyn file_write ops bob
+dyn store_document - alice
+dyn create_relations admin carol
+dyn create_relations admin bob
+dyn refresh_render_account_status admin alice
+dyn get_skill_dependencies ops alice
+dyn browser_click ops alice
+dyn reject_memory - carol
+dyn render.list_deploys ops alice
+dyn github.update_pr - alice
+dyn recall_memories admin bob
+dyn agent_ack - bob
+dyn approval_request - -
+dyn sandbox_execute ops carol
+dyn sandbox_execute ops alice
+dyn agent_send admin carol
+dyn mcp_tower_describe admin carol
+dyn browser_screenshot admin carol
+dyn open_nodes admin alice
+dyn agent_ack ops alice
+dyn get_similar_tasks - carol
+dyn recall_facts ops carol
+dyn search_database admin alice
+dyn contacts_send ops carol
+dyn get_render_deploy_preflight admin -
+clear
+grant role ops task_update allow -2
+dyn clear_session ops alice
+dyn search_learned_facts - carol
+dyn mesh_dispatch_task ops carol
+dyn sandbox_execute - bob
+dyn contacts_send ops -
+dyn web_fetch - bob
+dyn mcp_tower_invoke ops alice
+dyn ingest_document_rag - bob
+dyn github.push_file - -
+dyn execute_python_code - -
+dyn browser_screenshot ops alice
+dyn execute_python_code ops alice
+dyn clear_session - -
+dyn contacts_resolve - bob
+dyn sandbox_execute admin -
+dyn render.rollback admin alice
+dyn remember_fact - carol
+dyn github.update_pr - carol
+dyn save_memory - -
+dyn delete_relations - carol
+dyn search_database admin carol
+dyn build_context admin alice
+dyn delete_entities admin alice
+dyn read_graph admin bob
+dyn create_relations ops -
+clear
+grant role admin get_render_account_status allow 2
+grant role admin browser_fill bogus 2
+grant team admin create_relations allow 3
+dyn search_nodes - bob
+dyn browser_inspect ops bob
+dyn execute_python_code admin bob
+dyn browser_verify_result ops alice
+dyn delete_relations admin alice
+dyn search_nodes admin alice
+dyn memory_store ops -
+dyn refresh_render_account_status - carol
+dyn search_learned_facts admin bob
+dyn file_read ops carol
+dyn memory_recall - alice
+dyn agent_ack ops bob
+dyn github.push_file admin bob
+dyn file_write - bob
+dyn browser_inspect ops alice
+dyn find_optimal_learning_path admin -
+dyn remember_fact - alice
+dyn agent_inbox - alice
+dyn github.create_pr admin alice
+dyn browser_fill ops -
+dyn save_learned_fact admin bob
+dyn mcp_tower_catalog admin carol
+dyn agent_ack admin carol
+dyn store_document - bob
+dyn save_learned_fact ops alice
+clear
+grant client alice supabase_query bogus -2
+dyn browser_screenshot - carol
+dyn get_render_account_status admin carol
+dyn memory_recall admin carol
+dyn file_write - bob
+dyn get_recent_episodes ops carol
+dyn clear_session - alice
+dyn get_render_account_status ops -
+dyn recall_memories - carol
+dyn get_session_stats ops carol
+dyn save_memory admin -
+dyn nonexistent_tool - -
+dyn nonexistent_tool admin bob
+dyn search_semantic - carol
+dyn get_skill_dependencies ops bob
+dyn list_candidates ops alice
+dyn mcp_tower_catalog ops -
+dyn mcp_tower_catalog admin bob
+dyn clear_session admin carol
+dyn file_read - alice
+dyn contacts_send ops alice
+dyn search_learned_facts ops alice
+dyn browser_fill admin bob
+dyn agent_inbox ops carol
+dyn save_learned_fact - carol
+dyn mcp_tower_describe admin alice
+clear
+grant client admin supabase_query deny -1
+grant client ops store_document allow 0
+grant role ops get_session_stats allow 0
+grant client ops search_semantic deny 0
+grant client bob confirm_memory deny -2
+dyn github.update_pr ops -
+dyn mcp_tower_describe - alice
+dyn search_nodes - alice
+dyn search_semantic - -
+dyn browser_open ops bob
+dyn search_learned_facts admin alice
+dyn ingest_document_rag admin carol
+dyn reject_memory ops bob
+dyn memory_recall admin carol
+dyn store_document ops carol
+dyn create_relations - carol
+dyn nonexistent_tool admin alice
+dyn agent_send admin -
+dyn topic_subscribe - -
+dyn contacts_resolve ops -
+dyn agent_inbox - bob
+dyn browser_click ops carol
+dyn mcp_tower_catalog ops alice
+dyn cot_verify_math admin bob
+dyn github.push_file - carol
+dyn read_graph admin bob
+dyn read_graph ops carol
+dyn browser_fill admin -
+dyn supabase_query admin bob
+dyn render.list_deploys - alice

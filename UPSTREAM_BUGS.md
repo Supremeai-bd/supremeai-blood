@@ -50,4 +50,5 @@
 
 - **UB-001 থেকে UB-006**: Blood পোর্টে upstream আচরণ হুবহু আছে (parity-র জন্য)।
 - **UB-007, UB-010**: Blood-এ আনা হয়নি (dead code / অব্যবহৃত state)।
+- **UB-012, UB-013**: mcp_policy Blood পোর্টে upstream আচরণ (R0 keyword আগে) হুবহু রাখা হয়েছে; fix নয়।
 - **UB-008, UB-009**: rate-limit পোর্টের সময় যাচাই করা হবে, তারপর fixed-variant যোগ হবে।
