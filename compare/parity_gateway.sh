@@ -1,0 +1,17 @@
+# Agent B (gateway side): circuit breaker (+ fixed), sanitization, rate limit (+ fixed),
+# model_horizon, model_registry, dynamic_llm_router tombstone.
+# Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
+
+suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
+
+suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
+suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
+suite rate_limit compare/corpus/rate_limit.txt compare/run_rate_python.py rate_harness.main
+suite model_horizon compare/corpus/model_horizon.txt compare/run_model_horizon_python.py model_horizon_harness.main
+suite model_registry compare/corpus/model_registry.txt compare/run_model_registry_python.py model_registry_harness.main
+
+# FIXED rate limiter (UB-008, UB-011): must match its own Python reference exactly.
+suite rate_limit_fixed compare/corpus/rate_limit.txt compare/run_rate_fixed_python.py fixed_rate_harness.main
+
+# FIXED variant (UB-001, UB-002): must match its own Python reference exactly.
+suite circuit_breaker_fixed compare/corpus/circuit_breaker.txt compare/run_python_fixed.py fixed_harness.main
