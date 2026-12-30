@@ -8,7 +8,7 @@ driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity
 ## Progress
 - Agent A: `run_parity.sh` split done (`parity_core.sh` / `parity_gateway.sh`); `mcp_audit` pure part done (UB-014 recorded).
 - Agent A: `text_helpers` supplementary-plane escapes fixed (`\UHHHHHHHH`, both sides). `tower_authz` confirmed green.
-- Agent A: M3 started: `governance` pure part green (UB-015, UB-016). Remaining M3: `mcp_client`, `intent_parser`.
+- Agent A: M3: `governance` (UB-015, UB-016), `intent_parser` rule part (UB-017, UB-019), `mcp_client` pure parts (UB-018) green. M3 remaining: none in the list; next is M4/M5 in coordination with Agent B.
 
 ## Done (on this branch)
 - circuit_breaker, sanitization, rate_limit (+ fixed variants), mcp_policy (+ generated tool table), mcp_allowlist,

@@ -1,0 +1,88 @@
+/// Parity harness for the mcp_client port. Script lines (TAB-separated):
+///   endpoints<TAB>URL                       -> `http=.. sse=..` (as Python derives them, through the real code)
+///   discover<TAB>DOMAIN<TAB>SERVER...       -> names joined by `,`, or `-`
+///     SERVER is `ok` or `fail`, then `;NAME=TAG,TAG` items (`-` for no tags). `fail` means discovery raised.
+/// Format matches `compare/run_mcp_client_python.py`.
+namespace mcp_client_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn join_comma(xs: Vec<str>) -> str {
+    let out = ""
+    let first = true
+    for x in xs {
+        if first {
+            out.push(x)
+            first = false
+        } else {
+            out.push(",")
+            out.push(x)
+        }
+    }
+    out
+}
+
+priv fn parse_server(sf: str) -> mcp_client.ServerResult {
+    let parts = sf.split(";")
+    let tools: Vec<mcp_client.ToolTags> = []
+    let ok = parts[0] == "ok"
+    let k: u64 = 1
+    while k < parts.len() {
+        let kv = parts[k].split("=")
+        let tags: Vec<str> = []
+        if kv[1] != "-" {
+            for t in kv[1].split(",") {
+                tags.push(t.clone())
+            }
+        }
+        tools.push(mcp_client.ToolTags { name: kv[0].clone(), tags: tags })
+        k += 1
+    }
+    mcp_client.ServerResult { ok: ok, tools: tools }
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "endpoints" {
+                let e = mcp_client.endpoints(f[1].clone())
+                out.push("http=${e.http} sse=${e.sse}")
+            } else if op == "discover" {
+                let servers: Vec<mcp_client.ServerResult> = []
+                let k: u64 = 2
+                while k < f.len() {
+                    servers.push(parse_server(f[k].clone()))
+                    k += 1
+                }
+                let txt = join_comma(mcp_client.discover(f[1].clone(), servers))
+                if txt.len() == 0 {
+                    out.push("-")
+                } else {
+                    out.push(txt)
+                }
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

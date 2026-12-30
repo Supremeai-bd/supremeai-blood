@@ -1,0 +1,41 @@
+/// Unit tests for the intent_parser port. Expected values come from the upstream Python reference.
+namespace intent_parser
+
+test "a short input with no action word is ambiguous, and one clarify in history stops it" {
+    let none: Vec<ChatMsg> = []
+    let a = parse_meta_cognition("ok", none)
+    assert a.is_ambiguous
+    if a.clarification_question is .Some(q) {
+        assert q.len() > 0
+    }
+    let h: Vec<ChatMsg> = []
+    h.push(ChatMsg { role: "assistant", content: "could you specify which file?" })
+    let b = parse_meta_cognition("ok", h)
+    assert !b.is_ambiguous
+}
+
+test "an action word makes a short input unambiguous" {
+    let none: Vec<ChatMsg> = []
+    let a = parse_meta_cognition("fix it", none)
+    assert !a.is_ambiguous
+    assert a.core_intent == "direct_local_task"
+}
+
+test "a destructive phrase is refused for a human admin" {
+    let none: Vec<ChatMsg> = []
+    let a = parse_meta_cognition("drop database now", none)
+    assert a.is_destructive_or_sensitive
+    assert a.delegation_target == "human_admin"
+    assert !a.can_solve_locally
+}
+
+test "extract_context reads the theme and model keys" {
+    let kvs: Vec<KV> = []
+    kvs.push(KV { key: "theme", value: "dark" })
+    let c = extract_context(kvs)
+    if c.theme_preference is .Some(t) {
+        assert t == "dark"
+    }
+    assert c.model_preference is .None
+    assert c.modified_fields.len() == 1
+}
