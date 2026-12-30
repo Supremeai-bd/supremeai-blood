@@ -198,7 +198,7 @@ priv fn apply_rule(kind: RuleKind, m: regex.PcreMatcher, hay: [u8]) -> std.bytes
 /// output of the one before it.
 pub fn Sanitizer.redact(s: Sanitizer, text: str) -> str {
     if std.text.len(text) == 0 {
-        return text
+        return text.clone()
     }
     try {
         let cur = bytes_of(text)
@@ -238,7 +238,7 @@ pub fn Sanitizer.looks_like_secret_value(s: Sanitizer, value: str) -> bool {
 /// Empty values pass through unchanged, as in Python.
 pub fn Sanitizer.mask_secret_value(s: Sanitizer, key: str, value: str) -> str {
     if std.text.len(value) == 0 {
-        return value
+        return value.clone()
     }
     let k = ascii_lower(key)
     for tok in key_tokens() {
@@ -249,7 +249,7 @@ pub fn Sanitizer.mask_secret_value(s: Sanitizer, key: str, value: str) -> str {
     if s.looks_like_secret_value(value) {
         return secret_mask()
     }
-    value
+    value.clone()
 }
 
 /// Python `redact_diagnostic` for a string input (`None` is handled on the Python side only).
