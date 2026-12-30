@@ -10,19 +10,25 @@ on identical inputs.
 | Unit | Python source (supremeai @ 9d5065c) | Blood port | Parity |
 |---|---|---|---|
 | Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | CI green: `blood check`, `lint`, `test`, and 7,505-op corpus diff identical |
+| Sanitization | `apps/gateway/sanitization.py` | `sanitization.blood` | pending CI: unit tests + 5,205-op corpus diff (`compare/run_sanitization_python.py`) |
 
-Next candidates: `sanitization.py` (regex redaction), `rate_limit.py` (sliding window, in-memory half only).
+Next, in order: `rate_limit.py` (in-memory sliding window), then `core/mcp_runtime/mcp_policy.py` (R0-R6).
+Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
 
 ## Layout
 
-- `circuit_breaker.blood`: the Blood port.
+- `circuit_breaker.blood`, `sanitization.blood`: the Blood ports.
+- `sanitization_harness.blood`, `sanitization_tests.blood`: harness and unit tests for sanitization.
+- `reference/python/sanitization.py`: vendored upstream module, unchanged.
+- `compare/gen_sanitization_corpus.py`, `compare/run_sanitization_python.py`: sanitization corpus and Python side.
 - `circuit_breaker_tests.blood`: Blood unit tests (`blood test`).
 - `harness.blood`: stdin/stdout driver for the Blood port.
 - `reference/python/circuit_breaker.py`: vendored copy of the upstream Python module, unchanged.
 - `compare/gen_corpus.py`: deterministic generator for the operation script.
 - `compare/corpus/circuit_breaker.txt`: the generated script (7,505 operations, 5 configs).
 - `compare/run_python.py`: runs the script through the Python reference.
-- `compare/run_parity.sh`: builds the harness, runs both sides, diffs the outputs.
+- `compare/run_parity.sh`: runs every suite (both sides), diffs the outputs.
+- `package.blood`: depends on `pkg/regex` (PCRE engine) for the sanitization regexes.
 - `.github/workflows/blood.yml`: installs Blood v0.0.28 and runs check, lint, test and parity.
 
 ## Run it
@@ -41,3 +47,5 @@ verified on GitHub Actions (`.github/workflows/blood.yml`, Blood v0.0.28). Logs 
   drives both sides from the same timestamps.
 - Parity covers integer clocks only. Python `float` seconds are not compared at fractional values.
 - No lock: a breaker value has a single owner.
+- Sanitization: regex runs fail-closed. If the regex engine exhausts its budget, `redact` returns the full mask and `looks_like_secret_value` returns `true`.
+- Sanitization: ASCII semantics. `\b`, `\s` and lowercasing differ from Python's Unicode behaviour for non-ASCII text. The corpus is ASCII only.

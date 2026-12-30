@@ -1,0 +1,281 @@
+/// Port of `apps/gateway/sanitization.py` (supremeai @ 9d5065c).
+///
+/// Same redaction rules, applied in the same order, with the same mask. Regexes run on
+/// `pkg/regex` (`compile_pcre_with`), which supports the lookahead and backreference features
+/// the Python patterns use.
+///
+/// Deliberate differences from the Python module:
+/// - A `Sanitizer` is built once (`Sanitizer.new()`), then reused. Python compiles at import.
+/// - Fail-closed: if the regex engine runs out of budget, `redact` returns the mask for the whole
+///   text, and `looks_like_secret_value` returns `true`. Python has no budget, so it cannot hit this.
+/// - Inputs are `str` only. Python's `None` / non-string coercion is covered by the Python side
+///   of the corpus only.
+/// - Text is ASCII-semantics: `\b`, `\s` and `lower()` follow ASCII here, Unicode in Python.
+/// - Structured `sanitize` runs over a small `Value` enum instead of Python's dynamic values.
+namespace sanitization
+
+/// The mask every redaction writes. Matches `SECRET_MASK` in Python.
+pub fn secret_mask() -> str {
+    "***MASKED***"
+}
+
+/// `Mask` replaces the whole match. `KeepKey` keeps capture group 1 (the key name) and masks the
+/// rest, which is what Python's `m.group(1) + SECRET_MASK` lambda does.
+@derive(Copy) pub enum RuleKind {
+    Mask,
+    KeepKey,
+}
+
+pub struct Rule {
+    pub kind: RuleKind,
+    pub m: regex.PcreMatcher,
+}
+
+pub struct Sanitizer {
+    priv rules: Vec<Rule>,
+    priv shapes: Vec<regex.PcreMatcher>,
+}
+
+/// Wrapper for a structured value, replacing Python's dynamic dict/list/str.
+pub enum Value {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Text(str),
+    List(Vec<Value>),
+    Dict(Vec<(str, Value)>),
+}
+
+/// Key fragments that force masking in `mask_secret_value`. Same list and order as Python.
+priv fn key_tokens() -> Vec<str> {
+    let t: Vec<str> = ["key", "secret", "token", "password", "passwd", "credential", "authorization"]
+    t
+}
+
+/// Compile every redaction rule and value shape, in Python's order.
+pub fn Sanitizer.new() -> Sanitizer fails { regex.Refused } {
+    let r1 = regex.compile_pcre_with(r#"[a-zA-Z][a-zA-Z0-9+.\-]*://[^\s/@]+@[^\s"']+"#, regex.PcreOptions {})?
+    let r2 = regex.compile_pcre_with(r#"\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"#, regex.PcreOptions { case_insensitive: true })?
+    let r3 = regex.compile_pcre_with(r#"\b(api[_-]?key|secret|token|password|passwd|pwd|credential)["'\s]*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})"#, regex.PcreOptions { case_insensitive: true })?
+    let r4 = regex.compile_pcre_with(r#"\b(?:sk|pk)[_-][A-Za-z0-9_-]{16,}\b"#, regex.PcreOptions {})?
+    let r5 = regex.compile_pcre_with(r#"\bgh[pousr]_[A-Za-z0-9]{30,}\b"#, regex.PcreOptions {})?
+    let r6 = regex.compile_pcre_with(r#"\bgithub_pat_[A-Za-z0-9_]{20,}\b"#, regex.PcreOptions {})?
+    let r7 = regex.compile_pcre_with(r#"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"#, regex.PcreOptions {})?
+    let r8 = regex.compile_pcre_with(r#"\bAKIA[0-9A-Z]{16}\b"#, regex.PcreOptions {})?
+    let r9 = regex.compile_pcre_with(r#"\bAIza[0-9A-Za-z_-]{30,}\b"#, regex.PcreOptions {})?
+    let r10 = regex.compile_pcre_with(r#"\bey[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*"#, regex.PcreOptions {})?
+    let r11 = regex.compile_pcre_with(r#"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"#, regex.PcreOptions {})?
+    let rules: Vec<Rule> = []
+    rules.push(Rule { kind: RuleKind.Mask, m: r1 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r2 })
+    rules.push(Rule { kind: RuleKind.KeepKey, m: r3 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r4 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r5 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r6 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r7 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r8 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r9 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r10 })
+    rules.push(Rule { kind: RuleKind.Mask, m: r11 })
+
+    let s1 = regex.compile_pcre_with(r#"^[a-zA-Z][a-zA-Z0-9+.\-]*://[^\s/@]+@[^\s]+$"#, regex.PcreOptions {})?
+    let s2 = regex.compile_pcre_with(r#"^\$(2[aby]|argon2(?:id|i|d)|scrypt|[PHS])\$[^\s]+$"#, regex.PcreOptions {})?
+    let s3 = regex.compile_pcre_with(r#"^ey[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*$"#, regex.PcreOptions {})?
+    let s4 = regex.compile_pcre_with(r#"^[a-f0-9]{32,}$"#, regex.PcreOptions { case_insensitive: true })?
+    let s5 = regex.compile_pcre_with(r#"^(?=[A-Za-z0-9+/=_-]{40,}$)(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9+/=_-]+$"#, regex.PcreOptions {})?
+    let s6 = regex.compile_pcre_with(r#"^(?:sk|pk)[_-][A-Za-z0-9_-]{16,}$"#, regex.PcreOptions {})?
+    let s7 = regex.compile_pcre_with(r#"^gh[pousr]_[A-Za-z0-9]{30,}$"#, regex.PcreOptions {})?
+    let s8 = regex.compile_pcre_with(r#"^github_pat_[A-Za-z0-9_]{20,}$"#, regex.PcreOptions {})?
+    let s9 = regex.compile_pcre_with(r#"^xox[abprs]-[A-Za-z0-9-]{10,}$"#, regex.PcreOptions {})?
+    let s10 = regex.compile_pcre_with(r#"^AKIA[0-9A-Z]{16}$"#, regex.PcreOptions {})?
+    let shapes: Vec<regex.PcreMatcher> = []
+    shapes.push(s1)
+    shapes.push(s2)
+    shapes.push(s3)
+    shapes.push(s4)
+    shapes.push(s5)
+    shapes.push(s6)
+    shapes.push(s7)
+    shapes.push(s8)
+    shapes.push(s9)
+    shapes.push(s10)
+    Sanitizer { rules, shapes }
+}
+
+/// Copy a `str` into a byte buffer, one byte at a time (ASCII and UTF-8 pass through unchanged).
+priv fn bytes_of(text: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    let n = std.text.len(text)
+    let i: u64 = 0
+    while i < n {
+        b.push_byte(std.text.byte(text, i))
+        i += 1
+    }
+    b
+}
+
+/// Append an ASCII `str` to a byte buffer.
+priv fn push_str(mut b: std.bytes.Bytes, text: str) {
+    let n = std.text.len(text)
+    let i: u64 = 0
+    while i < n {
+        b.push_byte(std.text.byte(text, i))
+        i += 1
+    }
+}
+
+/// Lowercase ASCII letters, leave every other byte alone (Python `.lower()` is Unicode-aware).
+priv fn ascii_lower(text: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let n = std.text.len(text)
+    let i: u64 = 0
+    while i < n {
+        let c = std.text.byte(text, i)
+        if c >= 65 && c <= 90 {
+            b.push_byte(c + 32)
+        } else {
+            b.push_byte(c)
+        }
+        i += 1
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// Where a `KeepKey` match keeps its text up to: the end of capture group 1. If the capture is
+/// missing, fall back to the whole match, so nothing is kept.
+priv fn keep_end(m: regex.PcreMatcher, hay: [u8], sp: regex.Span) -> u64 fails { regex.MatchLimitExceeded } {
+    match m.try_captures_at(hay, sp.lo)? {
+        .Some(caps) => match caps.get_cloned(1) {
+            .Some(inner) => match inner {
+                .Some(g) => g.hi,
+                .None => sp.hi,
+            },
+            .None => sp.hi,
+        },
+        .None => sp.hi,
+    }
+}
+
+/// Apply one rule across the whole buffer, left to right.
+priv fn apply_rule(kind: RuleKind, m: regex.PcreMatcher, hay: [u8]) -> std.bytes.Bytes fails { regex.MatchLimitExceeded } {
+    let out = std.bytes.Bytes.new()
+    let n = hay.len
+    let pos: u64 = 0
+    let at: u64 = 0
+    while at <= n {
+        match m.try_find_at(hay, at)? {
+            .None => break,
+            .Some(sp) => {
+                let keep_to: u64 = match kind {
+                    .Mask => sp.lo,
+                    .KeepKey => keep_end(m, hay, sp)?,
+                }
+                let i: u64 = pos
+                while i < sp.lo {
+                    out.push_byte(hay[i])
+                    i += 1
+                }
+                let j: u64 = sp.lo
+                while j < keep_to {
+                    out.push_byte(hay[j])
+                    j += 1
+                }
+                push_str(mut out, secret_mask())
+                pos = sp.hi
+                at = if sp.hi > sp.lo { sp.hi } else { sp.hi + 1 }
+            },
+        }
+    }
+    let k: u64 = pos
+    while k < n {
+        out.push_byte(hay[k])
+        k += 1
+    }
+    out
+}
+
+/// Redact every credential-shaped substring. Rules run in Python's order; each rule sees the
+/// output of the one before it.
+pub fn Sanitizer.redact(s: Sanitizer, text: str) -> str {
+    if std.text.len(text) == 0 {
+        return text
+    }
+    try {
+        let cur = bytes_of(text)
+        for r in s.rules {
+            cur = apply_rule(r.kind, r.m, cur.view_of())?
+        }
+        std.bytes.Bytes.into_str_lossy(move cur)
+    } catch {
+        regex.MatchLimitExceeded { .. } => secret_mask(),
+    }
+}
+
+/// True if `value` (trimmed, at least 12 bytes) has the shape of a secret.
+priv fn any_shape(s: Sanitizer, hay: [u8]) -> bool fails { regex.MatchLimitExceeded } {
+    for sh in s.shapes {
+        if sh.try_is_match(hay)? {
+            return true
+        }
+    }
+    false
+}
+
+pub fn Sanitizer.looks_like_secret_value(s: Sanitizer, value: str) -> bool {
+    let t = std.text.trim(value)
+    if std.text.len(t) < 12 {
+        return false
+    }
+    let b = bytes_of(t)
+    try {
+        any_shape(s, b.view_of())?
+    } catch {
+        regex.MatchLimitExceeded { .. } => true,
+    }
+}
+
+/// Mask a value when its key name looks like a credential, or when the value itself looks like one.
+/// Empty values pass through unchanged, as in Python.
+pub fn Sanitizer.mask_secret_value(s: Sanitizer, key: str, value: str) -> str {
+    if std.text.len(value) == 0 {
+        return value
+    }
+    let k = ascii_lower(key)
+    for tok in key_tokens() {
+        if std.text.contains(k, tok) {
+            return secret_mask()
+        }
+    }
+    if s.looks_like_secret_value(value) {
+        return secret_mask()
+    }
+    value
+}
+
+/// Python `redact_diagnostic` for a string input (`None` is handled on the Python side only).
+pub fn Sanitizer.redact_diagnostic(s: Sanitizer, value: str) -> str {
+    s.redact(value)
+}
+
+/// Structured sanitize: every string in the value is redacted, dict keys are not (as in Python).
+pub fn Sanitizer.sanitize(s: Sanitizer, move v: Value) -> Value {
+    match v {
+        .Text(t) => .Text(s.redact(t)),
+        .List(items) => {
+            let out: Vec<Value> = []
+            for it in move items {
+                out.push(s.sanitize(move it))
+            }
+            .List(out)
+        },
+        .Dict(entries) => {
+            let out: Vec<(str, Value)> = []
+            for e in move entries {
+                let (k, val) = e
+                out.push((k, s.sanitize(move val)))
+            }
+            .Dict(out)
+        },
+        other => other,
+    }
+}

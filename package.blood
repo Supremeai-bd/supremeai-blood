@@ -2,4 +2,7 @@ Package {
     name: "supremeai_blood"
     toolchain: "0.0.28"
     caps: [.Stdio]
+    deps: [
+        Dep { name: "regex", source: .Blood }
+    ]
 }

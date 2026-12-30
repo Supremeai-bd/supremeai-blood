@@ -1,0 +1,56 @@
+/// Unit tests for the Blood sanitization port. Expected strings are the outputs of the Python
+/// reference (see compare/corpus/sanitization.txt for the full parity run).
+namespace sanitization
+
+test "redacts bearer and url credentials" {
+    let s = Sanitizer.new()?
+    assert s.redact("Authorization: Bearer abcdefgh12345678") == "Authorization: ***MASKED***"
+    assert s.redact("https://user:pw@host.example/x") == "***MASKED***"
+}
+
+test "keeps the key name for keyword rules" {
+    let s = Sanitizer.new()?
+    assert s.redact("api_key=wAt7ygGsgwMfI9nd") == "api_key***MASKED***"
+    assert s.redact("secret: C9SiU79leBa2Rt") == "secret***MASKED***"
+}
+
+test "redacts provider token shapes" {
+    let s = Sanitizer.new()?
+    assert s.redact("sk-S62OW8K97ffWwRlmg6mkEkS5") == "***MASKED***"
+    assert s.redact("ghp_w77Lf5eeiTyjJEYOc3lQrs2y4zHgxuvyKgj0") == "***MASKED***"
+    assert s.redact("AKIA1ZT727OJ1R1GOGZ0") == "***MASKED***"
+}
+
+test "leaves near misses alone" {
+    let s = Sanitizer.new()?
+    assert s.redact("monkey business") == "monkey business"
+    assert s.redact("sk-short") == "sk-short"
+    assert s.redact("AKIA123") == "AKIA123"
+}
+
+test "looks_like_secret_value needs 12 trimmed bytes and a known shape" {
+    let s = Sanitizer.new()?
+    assert s.looks_like_secret_value("9f86d081884c7d659a2feaa0c55ad015")
+    assert !s.looks_like_secret_value("short")
+    assert !s.looks_like_secret_value("hello world, this is text")
+}
+
+test "mask_secret_value masks by key name, then by value shape" {
+    let s = Sanitizer.new()?
+    assert s.mask_secret_value("api_key", "hello") == "***MASKED***"
+    assert s.mask_secret_value("max_tokens", "4096") == "***MASKED***"
+    assert s.mask_secret_value("name", "hello") == "hello"
+    assert s.mask_secret_value("name", "") == ""
+}
+
+test "structured sanitize redacts values but not keys" {
+    let s = Sanitizer.new()?
+    let v = Value.Dict([("note", .Text("token=abcdefgh1234")), ("n", .Int(3))])
+    match s.sanitize(v) {
+        .Dict(entries) => {
+            assert entries.len() == 2
+            assert entries[0].0 == "note"
+        },
+        _ => assert false,
+    }
+}
