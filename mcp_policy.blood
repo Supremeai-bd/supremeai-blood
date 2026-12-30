@@ -224,8 +224,8 @@ pub fn evaluate_tool(tool_name: str) -> Verdict {
     let act = "unknown"
     for row in mcp_policy_tools.table() {
         if row.tool == tool_name {
-            prov = row.provider
-            act = row.action
+            prov = row.provider.clone()
+            act = row.action.clone()
             break
         }
     }
@@ -234,12 +234,12 @@ pub fn evaluate_tool(tool_name: str) -> Verdict {
 
 priv fn verdict_from_effect(effect: str, base: Verdict) -> Verdict {
     if effect == "deny" {
-        return Verdict { decision: "DENY", risk: base.risk }
+        return Verdict { decision: "DENY", risk: base.risk.clone() }
     }
     if base.risk == "R5" || base.risk == "R6" {
         return base
     }
-    Verdict { decision: "ALLOW", risk: base.risk }
+    Verdict { decision: "ALLOW", risk: base.risk.clone() }
 }
 
 /// Python `evaluate_tool_with_dynamic_policy` with `grants` passed in.
@@ -265,14 +265,14 @@ pub fn evaluate_tool_with_dynamic_policy(tool_name: str, role: str, client_id: s
                 if !found_c || g.priority > best_c {
                     found_c = true
                     best_c = g.priority
-                    eff_c = g.effect
+                    eff_c = g.effect.clone()
                 }
             }
             if g.scope_type == "role" && g.scope_value == role {
                 if !found_r || g.priority > best_r {
                     found_r = true
                     best_r = g.priority
-                    eff_r = g.effect
+                    eff_r = g.effect.clone()
                 }
             }
         }

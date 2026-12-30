@@ -21,7 +21,7 @@ priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std
 
 /// `-` stands for an empty value.
 priv fn opt(s: str) -> str {
-    if s == "-" { "" } else { s }
+    if s == "-" { "" } else { s.clone() }
 }
 
 priv fn grants_copy(src: Vec<mcp_policy.Grant>) -> Vec<mcp_policy.Grant> {
