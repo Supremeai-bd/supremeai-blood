@@ -9,7 +9,7 @@ on identical inputs.
 
 | Unit | Python source (supremeai @ 9d5065c) | Blood port | Parity |
 |---|---|---|---|
-| Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | corpus diff (`compare/`) |
+| Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | CI green: `blood check`, `lint`, `test`, and 7,505-op corpus diff identical |
 
 Next candidates: `sanitization.py` (regex redaction), `rate_limit.py` (sliding window, in-memory half only).
 
@@ -32,8 +32,8 @@ blood check && blood lint && blood test
 bash compare/run_parity.sh
 ```
 
-Blood is not in the sandbox, and its release assets are blocked there, so the Blood side is verified
-only on GitHub Actions. The Python side and the test expectations were checked locally against the reference.
+Blood is not installable in the sandbox (release-asset hosts are blocked), so the Blood side is built and
+verified on GitHub Actions (`.github/workflows/blood.yml`, Blood v0.0.28). Logs are kept as the `blood-logs` artifact.
 
 ## Semantic differences from the Python original
 
