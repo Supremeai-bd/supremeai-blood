@@ -1,0 +1,123 @@
+/// Parity harness for the model_registry port. Reads an operation script on stdin, prints one line per op.
+/// Format matches `compare/run_model_registry_python.py`.
+namespace model_registry_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// `-` stands for an empty value.
+priv fn val(s: str) -> str {
+    if s == "-" {
+        return ""
+    }
+    s.clone()
+}
+
+/// Upstream `value_of`: a fallback value is a list (`-` = empty list), any other value is a string.
+priv fn value_of(cat: str, raw: str) -> model_registry.Val {
+    if cat == "fallback" {
+        let items: Vec<str> = []
+        if raw != "-" {
+            for part in raw.split(",") {
+                items.push(part.clone())
+            }
+        }
+        return model_registry.Val { text: "", items: items }
+    }
+    model_registry.Val { text: val(raw), items: [] }
+}
+
+priv fn joined(xs: Vec<str>) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(",")
+        }
+        first = false
+        out.push(x.clone())
+    }
+    out
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let patches: Vec<model_registry.Row> = []
+    let envs: Vec<model_registry.EnvVar> = []
+    for line in text.lines() {
+        if !line.is_empty() {
+            let f: Vec<str> = []
+            for part in line.split(" ") {
+                f.push(part.clone())
+            }
+            if f[0] == "reset" {
+                patches.clear()
+                out.push("reset\n")
+            } else if f[0] == "override" {
+                patches.push(model_registry.Row { provider: f[1].clone(), cat: f[2].clone(), val: value_of(f[2], f[3]) })
+                out.push("override\n")
+            } else if f[0] == "build" {
+                try {
+                    let rows = model_registry.build(patches)?
+                    out.push("ok\n")
+                } catch {
+                    model_registry.RegError { .. } => out.push("err\n"),
+                }
+            } else if f[0] == "resolve" {
+                try {
+                    let rows = model_registry.build(patches)?
+                    let m = model_registry.resolve_model(rows, f[1], f[2])?
+                    out.push("${m}\n")
+                } catch {
+                    model_registry.RegError { .. } => out.push("err\n"),
+                }
+            } else if f[0] == "chain" {
+                try {
+                    let rows = model_registry.build(patches)?
+                    let ch = model_registry.fallback_chain(rows, f[1])?
+                    out.push("${joined(ch)}\n")
+                } catch {
+                    model_registry.RegError { .. } => out.push("err\n"),
+                }
+            } else if f[0] == "list" {
+                try {
+                    let rows = model_registry.build(patches)?
+                    let prov = if f[1] == "-" { "" } else { f[1].clone() }
+                    out.push("${joined(model_registry.list_models(rows, prov))}\n")
+                } catch {
+                    model_registry.RegError { .. } => out.push("err\n"),
+                }
+            } else if f[0] == "env" {
+                envs.push(model_registry.EnvVar { key: f[1].clone(), value: val(f[2]) })
+                out.push("env\n")
+            } else if f[0] == "envres" {
+                try {
+                    let m = model_registry.resolve_from_env(envs, f[1], patches, f[2], f[3])?
+                    out.push("${m}\n")
+                } catch {
+                    model_registry.RegError { .. } => out.push("err\n"),
+                }
+            } else {
+                out.push("err\n")
+            }
+        }
+    }
+    out
+}

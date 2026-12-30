@@ -37,6 +37,7 @@ suite rate_limit compare/corpus/rate_limit.txt compare/run_rate_python.py rate_h
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main
 suite mcp_allowlist compare/corpus/mcp_allowlist.txt compare/run_mcp_allowlist_python.py mcp_allowlist_harness.main
 suite model_horizon compare/corpus/model_horizon.txt compare/run_model_horizon_python.py model_horizon_harness.main
+suite model_registry compare/corpus/model_registry.txt compare/run_model_registry_python.py model_registry_harness.main
 
 # FIXED rate limiter (UB-008, UB-011): must match its own Python reference exactly.
 suite rate_limit_fixed compare/corpus/rate_limit.txt compare/run_rate_fixed_python.py fixed_rate_harness.main

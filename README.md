@@ -15,6 +15,7 @@ on identical inputs.
 | MCP policy (R0–R6, dynamic overlay, DB-free) | `apps/core/mcp_runtime/mcp_policy.py` | `mcp_policy.blood`, `mcp_policy_tools.blood` (generated) | CI green: check, lint, unit tests, 3,124-op corpus diff identical (`compare/run_mcp_policy_python.py`). Upstream drift UB-012/013 kept as-is |
 | MCP allowlist (server table, tool checks) | `apps/core/mcp_runtime/mcp_allowlist.py` | `mcp_allowlist.blood` | CI green: check, lint, unit tests, 1,520-op corpus diff identical (`compare/run_mcp_allowlist_python.py`). Env is an explicit argument |
 | Model horizon (date drift intercept) | `apps/gateway/model_horizon.py` | `model_horizon.blood`, `model_horizon_data.blood` (generated from JSON) | CI green: check, lint, unit tests, 2,888-op corpus diff identical (`compare/run_model_horizon_python.py`). Dates `YYYY-MM-DD`, `as_of` explicit |
+| Model registry (defaults, fail-closed validation, override) | `apps/gateway/model_registry.py` | `model_registry.blood`, `model_registry_data.blood` (generated, guarded against JSON drift) | pending CI: unit tests + 3,532-op corpus diff (`compare/run_model_registry_python.py`). JSON/env file read not ported; override passed explicitly |
 
 Next: fixed rate-limit variant for UB-008 and UB-011, then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
