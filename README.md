@@ -10,7 +10,7 @@ on identical inputs.
 | Unit | Python source (supremeai @ 9d5065c) | Blood port | Parity |
 |---|---|---|---|
 | Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | CI green: `blood check`, `lint`, `test`, and 7,505-op corpus diff identical |
-| Sanitization | `apps/gateway/sanitization.py` | `sanitization.blood` | pending CI: unit tests + 5,205-op corpus diff (`compare/run_sanitization_python.py`) |
+| Sanitization | `apps/gateway/sanitization.py` | `sanitization.blood` | CI green: check, lint, unit tests, 5,205-op corpus diff identical |
 
 Next, in order: `rate_limit.py` (in-memory sliding window), then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
