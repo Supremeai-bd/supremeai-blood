@@ -150,7 +150,7 @@ priv fn rstrip_slashes(s: str) -> str {
     while end > 0 && sb[end - 1] == 47u8 {
         end -= 1
     }
-    std.text.from_utf8_lossy(std.slice.sub(sb, 0, end))
+    std.text.from_utf8_lossy(sb[0..end])
 }
 
 /// Port of `_completions_url`.
@@ -375,7 +375,7 @@ priv fn strip_quotes(s: str) -> str {
     while hi > lo && (sb[hi - 1] == 34u8 || sb[hi - 1] == 39u8) {
         hi -= 1
     }
-    std.text.from_utf8_lossy(std.slice.sub(sb, lo, hi))
+    std.text.from_utf8_lossy(sb[lo..hi])
 }
 
 priv fn matches_wildcard_prefix(key_upper: str, pat_upper: str) -> bool {
@@ -497,7 +497,7 @@ priv fn take_chars(s: str, max_chars: u64) -> str {
         i += step
         count += 1
     }
-    std.text.from_utf8_lossy(std.slice.sub(sb, 0, i))
+    std.text.from_utf8_lossy(sb[0..i])
 }
 
 /// Port of `execute_chain` with explicit `CircuitBreaker` + `now` and injected `attempt` callback.

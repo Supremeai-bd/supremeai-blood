@@ -50,8 +50,8 @@ priv fn split_first_eq(raw: str) -> (str, str) {
     if i == sb.len() {
         return (raw.clone(), "")
     }
-    let k = std.text.from_utf8_lossy(std.slice.sub(sb, 0, i))
-    let v = std.text.from_utf8_lossy(std.slice.sub(sb, i + 1, sb.len()))
+    let k = std.text.from_utf8_lossy(sb[0..i])
+    let v = std.text.from_utf8_lossy(sb[(i + 1)..sb.len()])
     (k, v)
 }
 
@@ -169,7 +169,7 @@ priv fn parse_chain(spec: str) -> Vec<provider_chain.Endpoint> {
 priv fn parse_outcome_item(raw: str, ep: provider_chain.Endpoint) -> provider_chain.AttemptOutcome {
     if raw.starts_with("err:") {
         let sb: [u8] = raw
-        let detail = std.text.from_utf8_lossy(std.slice.sub(sb, 4, sb.len()))
+        let detail = std.text.from_utf8_lossy(sb[4..sb.len()])
         return provider_chain.AttemptOutcome.TransportError { detail }
     }
     let p = raw.split(":")
