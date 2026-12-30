@@ -5,6 +5,9 @@ Rules for both agents: port = upstream behaviour (no fixes in `*.blood`); bugs g
 every module ships with `<name>.blood`, `<name>_harness.blood`, `<name>_tests.blood`, a `compare/run_<name>_python.py`
 driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity`) must be green before merge.
 
+## Progress
+- Agent A: `run_parity.sh` split done (`parity_core.sh` / `parity_gateway.sh`); `mcp_audit` pure part done (UB-014 recorded).
+
 ## Done (on this branch)
 - circuit_breaker, sanitization, rate_limit (+ fixed variants), mcp_policy (+ generated tool table), mcp_allowlist,
   model_horizon (+ generated data), model_registry (+ generated data), text_helpers, json_helpers,
