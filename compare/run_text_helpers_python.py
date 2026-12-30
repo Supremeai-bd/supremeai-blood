@@ -41,6 +41,10 @@ def unesc(s: str) -> str:
                 out.append(chr(int(s[i + 2:i + 6], 16)))
                 i += 6
                 continue
+            elif e == "U":
+                out.append(chr(int(s[i + 2:i + 10], 16)))
+                i += 10
+                continue
             else:
                 out.append(e)
             i += 2
