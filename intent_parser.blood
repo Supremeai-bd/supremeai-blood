@@ -300,7 +300,7 @@ priv fn has_action_signal(task: str) -> bool {
     let toks = action_tokens()
     let k: u64 = 0
     while k + 1 < spans.len() {
-        if has_str(toks.clone(), sub(low.clone(), spans[k], spans[k + 1])) {
+        if has_str(toks, sub(low, spans[k], spans[k + 1])) {
             return true
         }
         k += 2

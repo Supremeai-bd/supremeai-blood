@@ -88,7 +88,7 @@ pub fn discover(domain: str, servers: Vec<ServerResult>) -> Vec<str> {
     for s in servers {
         if s.ok {
             for t in s.tools {
-                if has_str(t.tags.clone(), domain.clone()) {
+                if has_str(t.tags.clone(), domain) {
                     found.push(t.name.clone())
                 }
             }
