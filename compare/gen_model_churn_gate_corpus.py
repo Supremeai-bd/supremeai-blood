@@ -19,9 +19,7 @@ def make_ledger(entries: dict, schema: object = "model-churn-ledger/1") -> dict:
 
 def main() -> None:
     rng = random.Random(20260404)
-    lines: list[str] = [
-        "# model_churn_gate parity corpus (seeded deterministic)",
-    ]
+    lines: list[str] = []
 
     # 1. validate_ledger
     ledger_cases: list[object] = [

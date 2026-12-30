@@ -1,4 +1,3 @@
-# model_churn_gate parity corpus (seeded deterministic)
 validate_ledger	{"schema":"model-churn-ledger/1","entries":{}}
 validate_ledger	{"schema":"model-churn-ledger/1","entries":{"m1":{"output_tokens":100,"diff_files_changed":2,"task_set_id":"t1"}}}
 validate_ledger	[]
