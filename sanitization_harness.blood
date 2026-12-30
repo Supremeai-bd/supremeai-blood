@@ -121,8 +121,14 @@ priv fn run(text: str) -> str fails { regex.Refused } {
             let op = substr(line, 0, sp)
             let rest = if sp < n { substr(line, sp + 1, n) } else { "" }
             let rn = std.text.len(rest)
-            if op == "redact" || op == "diag" {
-                out.push(esc(s.redact(unesc(rest))))
+            if op == "redact" {
+                match s.sanitize(sanitization.Value.Text(unesc(rest))) {
+                    .Text(t) => out.push(esc(t)),
+                    _ => (),
+                }
+                out.push("\n")
+            } else if op == "diag" {
+                out.push(esc(s.redact_diagnostic(unesc(rest))))
                 out.push("\n")
             } else if op == "looks" {
                 if s.looks_like_secret_value(unesc(rest)) {
