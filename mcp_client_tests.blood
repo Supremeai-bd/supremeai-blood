@@ -1,0 +1,33 @@
+/// Unit tests for the mcp_client port. Expected values come from the upstream Python reference.
+namespace mcp_client
+
+test "a bare host gets /mcp for HTTP and /sse for SSE, with trailing slashes removed" {
+    let e = endpoints("http://h:3771/")
+    assert e.http == "http://h:3771/mcp"
+    assert e.sse == "http://h:3771/sse"
+}
+
+test "a URL that already ends with /mcp is not doubled for HTTP, but SSE gets /mcp/sse" {
+    let e = endpoints("https://a.b/mcp")
+    assert e.http == "https://a.b/mcp"
+    assert e.sse == "https://a.b/mcp/sse"
+}
+
+test "discover falls back to the default tool for a known domain with no match" {
+    let none: Vec<ServerResult> = []
+    let found = discover("research_analysis", none)
+    assert found.len() == 1
+    assert found[0] == "web_search"
+}
+
+test "discover keeps tools whose tags contain the domain, in server order" {
+    let tools: Vec<ToolTags> = []
+    let tags: Vec<str> = []
+    tags.push("code_generation")
+    tools.push(ToolTags { name: "gen", tags: tags })
+    let servers: Vec<ServerResult> = []
+    servers.push(ServerResult { ok: true, tools: tools })
+    let found = discover("code_generation", servers)
+    assert found.len() == 1
+    assert found[0] == "gen"
+}

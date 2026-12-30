@@ -1,0 +1,430 @@
+/// Port of the rule-based part of `apps/core/adaptive_engine/intent_parser.py` (supremeai @ 9d5065c):
+/// `parse_meta_cognition` (keyword routing, one-shot clarify memory, ambiguity) and `extract_context`.
+///
+/// Out of scope (not a result of this module): `parse_intent` (calls the model router and parses its JSON),
+/// and `extract_goal` (a constant). The logger is a side effect.
+///
+/// Differences, all deliberate:
+/// - Keyword and action-token matching works on the lowercased bytes. A token is a run of ASCII letters,
+///   digits or `_`, or of Bangla characters (U+0980..U+09FF), which is the regex `[\w\u0980-\u09FF]+`
+///   restricted to those classes. Other non-ASCII text is a separator. Parity is checked on that set.
+/// - Length checks count code points (Python `len`), not bytes.
+/// - `strip()` is ASCII trim.
+/// - `specialist_task_contract` is a dict in Python. It is stored as its canonical text (every value is a string),
+///   written in the same form on both sides.
+/// - `confidence_score` is always 1.0 in every branch of the Python code, so it is not stored.
+namespace intent_parser
+
+pub struct ChatMsg {
+    pub role: str,
+    pub content: str,
+}
+
+pub struct MetaCognitiveAssessment {
+    pub core_intent: str,
+    pub underlying_goal: str,
+    pub is_ambiguous: bool,
+    pub clarification_question: Option<str>,
+    pub can_solve_locally: bool,
+    pub boundary_limitations: Vec<str>,
+    pub is_destructive_or_sensitive: bool,
+    pub delegation_target: str,
+    pub why_delegated: str,
+    pub specialist_task_contract: str,
+    pub synthesis_guidance: str,
+}
+
+pub struct KV {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct PreferenceContext {
+    pub source: str,
+    pub modified_fields: Vec<str>,
+    pub theme_preference: Option<str>,
+    pub model_preference: Option<str>,
+}
+
+priv fn action_tokens() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("fix")
+    out.push("build")
+    out.push("create")
+    out.push("make")
+    out.push("write")
+    out.push("add")
+    out.push("update")
+    out.push("improve")
+    out.push("analyze")
+    out.push("analyse")
+    out.push("find")
+    out.push("check")
+    out.push("deploy")
+    out.push("refactor")
+    out.push("optimize")
+    out.push("debug")
+    out.push("implement")
+    out.push("explain")
+    out.push("show")
+    out.push("how")
+    out.push("why")
+    out.push("what")
+    out.push("do")
+    out.push("solve")
+    out.push("help")
+    out.push("run")
+    out.push("test")
+    out.push("plan")
+    out.push("design")
+    out.push("remove")
+    out.push("delete")
+    out.push("করো")
+    out.push("করুন")
+    out.push("কর")
+    out.push("বানাও")
+    out.push("বানান")
+    out.push("লিখো")
+    out.push("লিখুন")
+    out.push("ঠিক")
+    out.push("ফিক্স")
+    out.push("যোগ")
+    out.push("বদল")
+    out.push("খুঁজে")
+    out.push("বের")
+    out.push("বিশ্লেষণ")
+    out.push("উন্নত")
+    out.push("সমাধান")
+    out.push("দেখাও")
+    out.push("বলো")
+    out.push("কিভাবে")
+    out.push("কেন")
+    out.push("কী")
+    out.push("কি")
+    out.push("সাহায্য")
+    out.push("চাই")
+    out
+}
+
+priv fn action_prefixes() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("kivab")
+    out.push("kibhab")
+    out.push("kivob")
+    out.push("kiভা")
+    out.push("kore")
+    out.push("korbe")
+    out.push("korun")
+    out.push("koro")
+    out.push("somos")
+    out.push("সমস")
+    out.push("problem")
+    out.push("issue")
+    out.push("error")
+    out.push("bug")
+    out.push("fix")
+    out.push("improv")
+    out.push("analy")
+    out.push("optimi")
+    out.push("refactor")
+    out.push("deploy")
+    out.push("build")
+    out.push("creat")
+    out.push("make")
+    out
+}
+
+priv fn clarify_markers() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("could you provide more context")
+    out.push("could you specify")
+    out.push("নির্দিষ্ট করে বলুন")
+    out.push("সম্পূর্ণ বিবরণ দিন")
+    out.push("আরও তথ্য")
+    out.push("clarify")
+    out.push("more context")
+    out.push("more detail")
+    out
+}
+
+priv fn destructive_words() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("drop database")
+    out.push("delete production")
+    out.push("purge all secrets")
+    out.push("rm -rf /")
+    out.push("bypass auth")
+    out.push("disable security")
+    out
+}
+
+priv fn heavy_compute_words() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("train")
+    out.push("finetune")
+    out.push("fine-tune")
+    out.push("lora")
+    out.push("gpu")
+    out.push("heavy compute")
+    out
+}
+
+priv fn reasoning_words() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("prove")
+    out.push("mathematical proof")
+    out.push("deep reasoning")
+    out.push("formal logic")
+    out
+}
+
+priv fn browser_words() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("screenshot")
+    out.push("browser")
+    out.push("dom")
+    out.push("click")
+    out.push("ui test")
+    out
+}
+
+priv fn none_list() -> Vec<str> {
+    let out: Vec<str> = []
+    out
+}
+
+priv fn one(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push(s)
+    out
+}
+
+priv fn has_str(xs: Vec<str>, x: str) -> bool {
+    for y in xs {
+        if y == x {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_any(s: str, words: Vec<str>) -> bool {
+    for w in words {
+        if std.text.contains(s, w) {
+            return true
+        }
+    }
+    false
+}
+
+/// Number of code points (Python `len`): every byte that is not a UTF-8 continuation byte (128..191) starts one.
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    let len = std.text.len(s)
+    let i: u64 = 0
+    while i < len {
+        let b = std.text.byte(s, i).to_u64()
+        if b < 128 || b >= 192 {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+/// Bytes `[a, b)` of `s` as a string. The bounds are char boundaries (see `word_spans`).
+priv fn sub(s: str, a: u64, b: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = a
+    while i < b {
+        buf.push_byte(std.text.byte(s, i))
+        i += 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn is_ascii_word(c: u64) -> bool {
+    (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95
+}
+
+/// Start and end byte offsets (flat pairs) of each token: a run of ASCII word bytes or Bangla characters.
+/// Bangla U+0980..U+09FF is UTF-8 `E0 A6 xx` or `E0 A7 xx`, three bytes.
+priv fn word_spans(low: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n = std.text.len(low)
+    let i: u64 = 0
+    let start: u64 = 0
+    let inword = false
+    while i < n {
+        let c = std.text.byte(low, i).to_u64()
+        let w: u64 = 0
+        if c < 128 {
+            if is_ascii_word(c) {
+                w = 1
+            }
+        } else if c == 224 && i + 2 < n {
+            let c1 = std.text.byte(low, i + 1).to_u64()
+            if c1 == 166 || c1 == 167 {
+                w = 3
+            }
+        }
+        if w > 0 {
+            if !inword {
+                start = i
+                inword = true
+            }
+            i += w
+        } else {
+            if inword {
+                out.push(start)
+                out.push(i)
+                inword = false
+            }
+            i += 1
+        }
+    }
+    if inword {
+        out.push(start)
+        out.push(n)
+    }
+    out
+}
+
+/// Python `_has_action_signal`: an action token, or an action prefix anywhere in the text.
+priv fn has_action_signal(task: str) -> bool {
+    if task.len() == 0 {
+        return false
+    }
+    let low = task.lower()
+    let spans = word_spans(low.clone())
+    let toks = action_tokens()
+    let k: u64 = 0
+    while k + 1 < spans.len() {
+        if has_str(toks.clone(), sub(low.clone(), spans[k], spans[k + 1])) {
+            return true
+        }
+        k += 2
+    }
+    has_any(low, action_prefixes())
+}
+
+priv fn has_clarify_marker(content: str) -> bool {
+    has_any(content, clarify_markers())
+}
+
+/// Python `{"task": task}` as canonical text.
+priv fn task_contract(task: str) -> str {
+    "{\"task\": \"${task}\"}"
+}
+
+/// Python `parse_meta_cognition`. `history` is the conversation so far (oldest first).
+pub fn parse_meta_cognition(task: str, history: Vec<ChatMsg>) -> MetaCognitiveAssessment {
+    let task_lower = task.lower().trim()
+    let already = false
+    for m in history {
+        if m.role == "assistant" && has_clarify_marker(m.content.clone()) {
+            already = true
+        }
+    }
+    if has_any(task_lower.clone(), destructive_words()) {
+        return MetaCognitiveAssessment {
+            core_intent: "destructive_or_security_operation",
+            underlying_goal: "Execute a potentially irreversible operation",
+            is_ambiguous: false,
+            clarification_question: .Some("This operation is destructive/sensitive. Do you explicitly authorize this change?"),
+            can_solve_locally: false,
+            boundary_limitations: one("Destructive operations require explicit human admin approval"),
+            is_destructive_or_sensitive: true,
+            delegation_target: "human_admin",
+            why_delegated: "Destructive action prohibited without explicit human authorization",
+            specialist_task_contract: "{\"action\": \"confirm_destructive_operation\", \"risk_level\": \"CRITICAL\"}",
+            synthesis_guidance: "Do not execute until the human provides explicit confirmation.",
+        }
+    }
+    if has_any(task_lower.clone(), heavy_compute_words()) {
+        return MetaCognitiveAssessment {
+            core_intent: "heavy_compute_training",
+            underlying_goal: "Execute model training or heavy compute task",
+            is_ambiguous: false,
+            clarification_question: .None,
+            can_solve_locally: false,
+            boundary_limitations: one("Local container lacks GPU / PyTorch execution runtime"),
+            is_destructive_or_sensitive: false,
+            delegation_target: "kaggle_gpu",
+            why_delegated: "Task requires GPU resources available on Kaggle cluster",
+            specialist_task_contract: "{\"task_type\": \"model_fine_tuning\", \"task\": \"${task}\"}",
+            synthesis_guidance: "Poll job status until completed and load adapter checkpoint.",
+        }
+    }
+    if has_any(task_lower.clone(), reasoning_words()) {
+        return MetaCognitiveAssessment {
+            core_intent: "complex_reasoning",
+            underlying_goal: "Solve complex logic or mathematical problem",
+            is_ambiguous: false,
+            clarification_question: .None,
+            can_solve_locally: false,
+            boundary_limitations: one("Requires multi-step deep reasoning chain"),
+            is_destructive_or_sensitive: false,
+            delegation_target: "reasoning_model",
+            why_delegated: "Task benefits from specialized reasoning model",
+            specialist_task_contract: "{\"task\": \"${task}\", \"prompt\": \"${task}\"}",
+            synthesis_guidance: "Verify logical steps before accepting conclusion.",
+        }
+    }
+    if has_any(task_lower, browser_words()) {
+        return MetaCognitiveAssessment {
+            core_intent: "browser_interaction",
+            underlying_goal: "Interact with or inspect a live webpage in browser",
+            is_ambiguous: false,
+            clarification_question: .None,
+            can_solve_locally: false,
+            boundary_limitations: one("Requires browser viewport and DOM interaction tools"),
+            is_destructive_or_sensitive: false,
+            delegation_target: "browser_subagent",
+            why_delegated: "Requires browser execution capabilities",
+            specialist_task_contract: task_contract(task),
+            synthesis_guidance: "Capture final screenshot and verify DOM state.",
+        }
+    }
+    let short = char_len(task.trim()) < 10
+    let ambiguous = short && !has_action_signal(task) && !already
+    let clar: Option<str> = .None
+    if ambiguous {
+        clar = .Some("Could you provide more context on the expected outcome?")
+    }
+    MetaCognitiveAssessment {
+        core_intent: "direct_local_task",
+        underlying_goal: task,
+        is_ambiguous: ambiguous,
+        clarification_question: clar,
+        can_solve_locally: true,
+        boundary_limitations: none_list(),
+        is_destructive_or_sensitive: false,
+        delegation_target: "self",
+        why_delegated: "Standard local coding task within agent contract",
+        specialist_task_contract: task_contract(task),
+        synthesis_guidance: "Verify with unit tests and linter before reporting outcome.",
+    }
+}
+
+/// Python `IntentParser.extract_context` for a plain dict payload (no pydantic branch).
+pub fn extract_context(kvs: Vec<KV>) -> PreferenceContext {
+    let keys: Vec<str> = []
+    let theme: Option<str> = .None
+    let model: Option<str> = .None
+    for kv in kvs {
+        keys.push(kv.key.clone())
+        if kv.key == "theme" {
+            theme = .Some(kv.value.clone())
+        }
+        if kv.key == "default_model" {
+            model = .Some(kv.value.clone())
+        }
+    }
+    PreferenceContext {
+        source: "user_preferences",
+        modified_fields: keys,
+        theme_preference: theme,
+        model_preference: model,
+    }
+}

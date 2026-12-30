@@ -1,0 +1,105 @@
+/// Port of the pure parts of `apps/core/mcp_runtime/mcp_client.py` (supremeai @ 9d5065c):
+/// endpoint derivation (`connect_and_discover`, `ControlTowerClient.connect`) and tool discovery
+/// (`discover_tools`: tag filter, then per-domain defaults).
+///
+/// Out of scope (network and SDK I/O): the SDK sessions and transports, the SSRF guard, the policy gateway,
+/// `execute_tool`, `ControlTowerClient`, and the logger. Their results are represented by `ServerResult`.
+///
+/// Differences, all deliberate:
+/// - `ServerResult.ok == false` stands for a server whose discovery raised (Python skips it).
+/// - Tool tags are a `Vec<str>` (Python `tags` list). A missing tags key is an empty list.
+namespace mcp_client
+
+pub struct Endpoints {
+    pub http: str,
+    pub sse: str,
+}
+
+pub struct ToolTags {
+    pub name: str,
+    pub tags: Vec<str>,
+}
+
+pub struct ServerResult {
+    pub ok: bool,
+    pub tools: Vec<ToolTags>,
+}
+
+/// `s.rstrip("/")`
+priv fn rstrip_slash(s: str) -> str {
+    let n = s.len()
+    while n > 0 && s.byte(n - 1) == 47 {
+        n = n - 1
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        buf.push_byte(s.byte(i))
+        i += 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn ends_with(s: str, suf: str) -> bool {
+    let n = s.len()
+    let m = suf.len()
+    if m > n {
+        return false
+    }
+    let k: u64 = 0
+    while k < m {
+        if s.byte(n - m + k) != suf.byte(k) {
+            return false
+        }
+        k += 1
+    }
+    true
+}
+
+priv fn has_str(xs: Vec<str>, x: str) -> bool {
+    for y in xs {
+        if y == x {
+            return true
+        }
+    }
+    false
+}
+
+/// Python: `base = mcp_url.rstrip("/")`. Streamable HTTP uses `base` when it ends with `/mcp`, else `base + "/mcp"`.
+/// The SSE fallback uses `base` when it ends with `/sse`, else `base + "/sse"`. This is so even when `base`
+/// ends with `/mcp`, which gives `.../mcp/sse`.
+pub fn endpoints(mcp_url: str) -> Endpoints {
+    let base = rstrip_slash(mcp_url)
+    let http = base.clone()
+    if !ends_with(base.clone(), "/mcp") {
+        http = "${base}/mcp"
+    }
+    let sse = base.clone()
+    if !ends_with(base.clone(), "/sse") {
+        sse = "${base}/sse"
+    }
+    Endpoints { http: http, sse: sse }
+}
+
+/// Python `discover_tools` after the per-server loop: tools whose tags contain `domain`, in server order.
+/// A domain with no match falls back to its default tool, if it has one.
+pub fn discover(domain: str, servers: Vec<ServerResult>) -> Vec<str> {
+    let found: Vec<str> = []
+    for s in servers {
+        if s.ok {
+            for t in s.tools {
+                if has_str(t.tags.clone(), domain.clone()) {
+                    found.push(t.name.clone())
+                }
+            }
+        }
+    }
+    if found.len() == 0 {
+        if domain == "research_analysis" {
+            found.push("web_search")
+        } else if domain == "code_generation" {
+            found.push("code_generator")
+        }
+    }
+    found
+}

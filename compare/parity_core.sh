@@ -16,6 +16,12 @@ suite mcp_audit build/corpus_mcp_audit.txt compare/run_mcp_audit_python.py mcp_a
 # governance (pure part): risk classification, budgets, authorize. Persistence is out of scope.
 suite governance compare/corpus/governance.txt compare/run_governance_python.py governance_harness.main
 
+# intent_parser (rule-based part; the model router call is out of scope).
+suite intent_parser compare/corpus/intent_parser.txt compare/run_intent_parser_python.py intent_parser_harness.main
+
+# mcp_client (endpoint derivation and tag discovery; the SDK transports are out of scope).
+suite mcp_client compare/corpus/mcp_client.txt compare/run_mcp_client_python.py mcp_client_harness.main
+
 suite tower_authz compare/corpus/tower_authz.txt compare/run_tower_authz_python.py tower_authz_harness.main
 
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main

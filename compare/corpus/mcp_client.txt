@@ -1,0 +1,420 @@
+endpoints	http://h:3771
+endpoints	http://h:3771/
+endpoints	http://h:3771//
+endpoints	https://a.b/mcp
+endpoints	https://a.b/mcp/
+endpoints	https://a.b/sse
+endpoints	https://a.b/sse/
+endpoints	https://a.b/x/mcp
+endpoints	http://h/MCP
+endpoints	
+endpoints	/
+endpoints	http://h/mcp/sse
+endpoints	http://h/sse/mcp
+endpoints	ws://h/a/
+discover	other	ok;t2=research_analysis,other;t3=other;gen=code_generation
+discover	code_generation	ok;gen=code_generation,other;web_search=code_generation;t1=-	fail
+discover	code_generation	fail	ok;t1=research_analysis,other;t2=-	ok;web_search=other
+discover	research_analysis	ok;code_generator=code_generation,other
+discover	research_analysis	fail
+endpoints	ws://h/a//mcp
+discover	other	ok;web_search=other;web_search=other;code_generator=other	ok;code_generator=other,research_analysis;t2=-
+discover	code_generation	ok
+endpoints	
+endpoints	http://h/sse/mcp
+discover	other	ok;code_generator=-;t1=research_analysis,other	ok;t1=-	ok;gen=research_analysis
+discover	code_generation	ok	ok;gen=code_generation,other;web_search=code_generation;t1=other
+discover	research_analysis	ok;t2=code_generation,research_analysis
+discover	code_generation	ok	ok;t1=other;t2=-	ok;code_generator=research_analysis
+discover	code_generation	ok;web_search=-;gen=-;web_search=research_analysis	fail	ok
+discover	research_analysis	fail	fail	ok
+discover	code_generation	ok	ok;t1=-	fail
+discover	other	ok;web_search=other	ok;t3=other	fail
+discover	code_generation	ok	ok;t3=other;t3=code_generation	ok;t3=-
+discover	other	ok;gen=research_analysis,other;code_generator=-;gen=other,code_generation	fail	ok;t1=code_generation,research_analysis;t2=research_analysis
+discover	other
+discover	code_generation	ok;t3=research_analysis;t2=other,code_generation	fail
+discover	other	fail
+discover	research_analysis	ok;web_search=other	ok;t3=other,code_generation;web_search=other
+discover	code_generation	ok;code_generator=-;gen=code_generation,research_analysis	ok;t3=other;code_generator=-;t3=other,code_generation
+endpoints	https://a.b/mcp
+discover	research_analysis
+discover	code_generation	ok	fail	fail
+discover	research_analysis
+discover	research_analysis	ok;web_search=other
+discover	code_generation	ok;t3=research_analysis,code_generation;t1=code_generation,research_analysis;gen=research_analysis,code_generation	ok;gen=other;code_generator=research_analysis;gen=-
+endpoints	http://h/mcp/sse
+discover	code_generation
+endpoints	https://a.b/sse//sse
+endpoints	http://h:3771//mcp
+discover	code_generation	fail
+discover	code_generation
+endpoints	http://h:3771//
+discover	other	ok;web_search=-	fail
+discover	research_analysis	ok;web_search=-;t3=-;t2=-	ok;t3=code_generation
+discover	research_analysis	ok;web_search=-;code_generator=-
+endpoints	ws://h/a//mcp
+discover	code_generation
+discover	research_analysis	ok;gen=other;t3=code_generation,research_analysis	ok
+discover	research_analysis
+endpoints	ws://h/a//sse
+discover	other	ok;t1=-;gen=-	ok;gen=research_analysis	ok
+discover	other
+discover	research_analysis	ok	ok;web_search=other;t1=code_generation,research_analysis	ok;gen=research_analysis;web_search=other,code_generation;web_search=other,code_generation
+discover	research_analysis	ok
+discover	research_analysis	ok;t1=other,research_analysis;t1=-;web_search=code_generation,other	ok
+endpoints	https://a.b/mcp/
+endpoints	https://a.b/sse//mcp
+discover	research_analysis	ok;t1=code_generation,other;web_search=-;gen=code_generation	ok;web_search=-;t2=-	ok
+discover	other
+discover	code_generation
+endpoints	https://a.b/sse/mcp
+endpoints	https://a.b/sse/
+discover	code_generation
+endpoints	http://h:3771/sse
+discover	code_generation	ok	fail
+endpoints	https://a.b/mcp/sse
+endpoints	ws://h/a//
+endpoints	/sse
+discover	research_analysis	ok;web_search=other;t2=research_analysis,code_generation	ok;t1=other,research_analysis	ok
+discover	code_generation	ok;t3=-;t1=code_generation,other;t1=code_generation,research_analysis	ok;t3=other;web_search=-
+endpoints	https://a.b/mcp//mcp
+discover	code_generation	ok;t1=code_generation;t2=-	ok;t3=research_analysis,other;gen=code_generation;code_generator=other	ok;t1=-
+discover	other	ok;t3=-	fail
+discover	other	fail	ok	ok
+endpoints	http://h:3771/mcp
+discover	code_generation
+endpoints	http://h:3771/mcp
+discover	other	ok;gen=research_analysis,other
+endpoints	https://a.b/x/mcp/sse
+discover	other	ok;gen=other,code_generation	ok;web_search=code_generation	ok
+discover	research_analysis	ok;t2=-	ok;t3=research_analysis,other;t2=code_generation,research_analysis;code_generator=other	ok;t3=other,code_generation
+discover	other	fail
+endpoints	https://a.b/x/mcp
+discover	code_generation	ok;web_search=-	ok;t3=-
+endpoints	https://a.b/mcp//
+discover	research_analysis	ok
+endpoints	http://h/mcp/sse/mcp
+endpoints	
+discover	code_generation	ok;web_search=code_generation;gen=-
+endpoints	http://h:3771/
+discover	research_analysis	ok;code_generator=research_analysis	ok
+endpoints	https://a.b/x/mcp/mcp
+discover	code_generation	fail	fail	ok;code_generator=-
+discover	research_analysis
+discover	code_generation	fail	ok;gen=-;web_search=code_generation;code_generator=research_analysis,code_generation
+discover	code_generation	fail
+discover	code_generation	fail	ok;t1=other,code_generation	fail
+endpoints	http://h:3771//mcp
+endpoints	http://h:3771//mcp
+discover	other	ok
+endpoints	/sse
+discover	research_analysis
+discover	code_generation
+endpoints	http://h:3771//sse
+endpoints	http://h:3771
+endpoints	http://h:3771//sse
+endpoints	https://a.b/mcp/
+discover	other	ok	ok
+discover	other
+endpoints	http://h:3771//sse
+discover	other
+discover	code_generation	ok;t1=-
+discover	other
+discover	other
+discover	other	ok;t1=other,code_generation	ok;t2=research_analysis;web_search=code_generation,other;gen=research_analysis
+endpoints	http://h:3771/
+endpoints	http://h/MCP/sse
+discover	research_analysis	ok	fail
+endpoints	ws://h/a/
+discover	other
+endpoints	http://h:3771///sse
+endpoints	https://a.b/x/mcp
+endpoints	http://h/MCP/mcp
+discover	other	ok;web_search=-	ok;web_search=code_generation;t1=research_analysis,other;code_generator=code_generation,research_analysis
+endpoints	ws://h/a//
+discover	code_generation	ok;t1=-;t1=-
+discover	other	ok;t3=-;code_generator=research_analysis,code_generation	ok
+discover	code_generation	ok	ok;web_search=other	ok
+discover	research_analysis
+discover	research_analysis	ok;web_search=code_generation;gen=other,research_analysis;gen=other,research_analysis
+discover	code_generation
+discover	other	ok;code_generator=code_generation	ok;t1=research_analysis;gen=other
+discover	other	ok;code_generator=research_analysis	ok;web_search=code_generation,research_analysis;t1=code_generation
+discover	code_generation	ok;t1=research_analysis,code_generation;t1=-;gen=-
+endpoints	https://a.b/mcp
+endpoints	http://h/mcp/sse
+discover	code_generation
+discover	code_generation
+discover	research_analysis	fail
+discover	other	ok;code_generator=research_analysis
+endpoints	http://h:3771/
+discover	research_analysis	ok;t3=code_generation;t3=-	ok;gen=other	ok;t1=code_generation,other
+discover	other	ok;t1=code_generation;t1=research_analysis,code_generation
+discover	code_generation	ok;t3=other,code_generation	ok;t3=-;web_search=other,research_analysis;code_generator=code_generation
+discover	code_generation	ok;t1=-;t1=code_generation;web_search=code_generation	ok;t3=code_generation,other;code_generator=-
+discover	other	ok;web_search=code_generation;gen=other	ok;t2=other,research_analysis;t3=other;t1=-
+discover	other
+discover	research_analysis	ok;t3=other,research_analysis	ok;gen=-
+endpoints	http://h:3771///
+discover	code_generation	ok;t3=other;t3=code_generation,research_analysis;t1=-	ok;t3=-;code_generator=other,research_analysis;gen=other,research_analysis
+discover	code_generation	fail	ok;web_search=code_generation	fail
+discover	research_analysis	ok	ok
+discover	code_generation	ok;t3=other;t1=-	ok
+discover	research_analysis	fail	fail	ok;gen=other
+discover	other
+endpoints	http://h:3771//
+endpoints	http://h/MCP/sse
+discover	code_generation	ok;t2=other;code_generator=-	ok;web_search=research_analysis,code_generation;web_search=-;gen=code_generation,other
+discover	other	fail	ok
+discover	research_analysis	ok;web_search=code_generation;t2=research_analysis
+discover	research_analysis
+discover	other	ok;t3=-;t1=-;web_search=-	ok;code_generator=other,research_analysis
+discover	other	ok	ok
+endpoints	https://a.b/x/mcp
+discover	code_generation	ok;t3=-	ok;gen=-;t3=code_generation	ok;t1=code_generation
+endpoints	http://h/MCP/sse
+discover	code_generation	ok	ok;t3=-;web_search=-;web_search=code_generation,other	ok
+discover	research_analysis	ok;t3=other	ok;t2=research_analysis,other
+endpoints	/mcp
+discover	research_analysis	fail	ok
+discover	research_analysis	ok	ok
+discover	other	ok;web_search=-	ok;t3=code_generation,other
+discover	other	fail	fail
+endpoints	https://a.b/mcp/sse
+discover	research_analysis	ok
+discover	research_analysis	ok;gen=other
+discover	other	ok;t3=-;t2=other,code_generation;gen=other
+discover	research_analysis
+endpoints	//
+discover	research_analysis
+discover	other	ok	ok	fail
+discover	research_analysis	ok;web_search=research_analysis,code_generation;code_generator=other;gen=code_generation,other	ok;gen=research_analysis,other;t1=other	ok;t2=research_analysis,code_generation;t2=-
+discover	code_generation
+endpoints	http://h:3771///sse
+discover	other	ok
+discover	research_analysis	ok;web_search=research_analysis;web_search=-
+discover	other	ok;gen=-;code_generator=code_generation;t2=-	ok;gen=research_analysis;code_generator=code_generation,research_analysis;gen=-
+discover	research_analysis	ok	ok	ok
+endpoints	https://a.b/sse//
+discover	other
+endpoints	https://a.b/sse/
+endpoints	http://h:3771///mcp
+discover	other	ok;t3=-;t1=-;t3=research_analysis,other	fail
+endpoints	http://h:3771/sse
+discover	research_analysis	ok;code_generator=research_analysis,code_generation;web_search=-;gen=research_analysis
+discover	other	ok;web_search=-;t1=-;gen=-	ok;web_search=-;t2=-	fail
+discover	code_generation	ok;code_generator=other;gen=-	ok;t1=other,research_analysis	fail
+endpoints	https://a.b/mcp//mcp
+discover	research_analysis
+endpoints	http://h/sse/mcp/mcp
+discover	research_analysis
+endpoints	https://a.b/sse//
+discover	other	ok	ok;web_search=-;gen=research_analysis,code_generation;web_search=code_generation
+discover	other	ok
+discover	research_analysis
+discover	other	ok;gen=research_analysis
+endpoints	ws://h/a//
+discover	code_generation	ok;t3=-	ok	ok;t1=-;t3=code_generation,research_analysis
+discover	other	fail
+discover	code_generation	ok;gen=other,code_generation;t3=other;t1=code_generation,research_analysis
+discover	other	ok	ok	ok;web_search=research_analysis,code_generation;gen=research_analysis
+endpoints	http://h/mcp/sse/mcp
+endpoints	http://h/MCP
+endpoints	https://a.b/mcp/
+endpoints	ws://h/a//sse
+discover	research_analysis	ok;code_generator=-	ok;t2=-;web_search=other;t2=code_generation
+discover	other	ok;t2=other;t1=research_analysis,other;t3=code_generation	ok;t1=code_generation	fail
+discover	other	ok;t1=research_analysis,code_generation;code_generator=-;code_generator=other,research_analysis
+discover	code_generation	ok;gen=code_generation,other;t3=research_analysis;t3=research_analysis	fail
+endpoints	https://a.b/sse/
+discover	research_analysis	ok;gen=-	ok;web_search=-;code_generator=-	fail
+endpoints	
+discover	code_generation	ok;code_generator=other,code_generation
+discover	research_analysis	ok;t3=other,code_generation;gen=-
+endpoints	https://a.b/x/mcp/
+discover	code_generation	fail	ok;web_search=-;gen=-;t3=-
+endpoints	https://a.b/mcp
+discover	code_generation
+discover	code_generation	ok;code_generator=-;code_generator=other
+endpoints	http://h/MCP/mcp
+discover	code_generation	ok;code_generator=code_generation,research_analysis	ok;gen=code_generation	fail
+discover	code_generation
+discover	other	ok;t1=other;web_search=research_analysis
+discover	research_analysis	fail	fail	ok
+discover	other	ok;t2=-
+discover	code_generation
+discover	code_generation	ok	ok	fail
+discover	other	fail
+discover	other	ok;t3=code_generation,research_analysis	ok;t2=-;code_generator=code_generation,research_analysis;t3=research_analysis	ok;t2=other;code_generator=other;web_search=code_generation,research_analysis
+discover	research_analysis	ok;web_search=-
+endpoints	//sse
+endpoints	ws://h/a//
+endpoints	https://a.b/mcp//
+endpoints	https://a.b/x/mcp/mcp
+discover	code_generation	fail	ok;gen=-;t1=code_generation,research_analysis;t3=-	ok;code_generator=code_generation,other
+discover	research_analysis
+endpoints	ws://h/a/
+discover	other	ok;t3=-;t3=code_generation,research_analysis
+discover	code_generation
+discover	other
+discover	research_analysis
+endpoints	http://h/mcp/sse
+discover	other	ok	fail
+endpoints	https://a.b/x/mcp
+endpoints	http://h/MCP/sse
+discover	code_generation	fail	fail	ok;code_generator=-;t2=-
+discover	code_generation	ok;t1=-;t2=-	ok	ok;web_search=code_generation,research_analysis;t2=other;code_generator=-
+discover	code_generation	ok;gen=-;t2=other	fail
+discover	other	ok;web_search=research_analysis;web_search=-;t2=research_analysis,other	ok;web_search=code_generation,other;code_generator=other,research_analysis	ok;web_search=code_generation,research_analysis;code_generator=other,code_generation;code_generator=-
+discover	code_generation	fail	ok;t2=other;web_search=-;t3=code_generation
+discover	code_generation	ok	fail	ok;t1=research_analysis;web_search=-
+endpoints	http://h/MCP
+endpoints	https://a.b/mcp//sse
+discover	other	fail	ok;gen=other,research_analysis	ok;web_search=research_analysis,code_generation
+discover	code_generation	ok
+endpoints	https://a.b/sse//sse
+discover	research_analysis	ok;web_search=research_analysis,other;web_search=research_analysis;code_generator=code_generation	ok;t1=other,code_generation;t1=-
+discover	code_generation	ok;web_search=research_analysis,other	fail
+discover	other
+discover	other	ok;web_search=code_generation;web_search=other,code_generation
+endpoints	https://a.b/sse/mcp
+discover	other	fail	ok;gen=research_analysis;web_search=research_analysis;t3=code_generation
+discover	code_generation	ok;code_generator=code_generation;gen=other,research_analysis;gen=-	fail
+discover	research_analysis
+endpoints	https://a.b/mcp/
+endpoints	https://a.b/sse/
+endpoints	https://a.b/sse/
+discover	other	ok;t1=code_generation,research_analysis	ok
+discover	research_analysis	ok	ok;t2=-;code_generator=research_analysis;t1=-
+endpoints	https://a.b/mcp/mcp
+discover	research_analysis
+discover	other	ok;t3=code_generation;t3=code_generation
+discover	code_generation	ok;gen=code_generation,other;gen=-	ok;t3=code_generation,other;code_generator=code_generation
+endpoints	http://h/MCP/sse
+discover	code_generation
+discover	other	fail
+discover	research_analysis	fail
+endpoints	http://h:3771//mcp
+discover	code_generation	ok	ok;t2=-;gen=research_analysis,other;t3=code_generation,other	fail
+discover	code_generation	ok;code_generator=other;gen=code_generation,research_analysis	ok	fail
+endpoints	https://a.b/x/mcp/mcp
+discover	research_analysis	ok	ok;code_generator=-;code_generator=other,research_analysis;gen=code_generation	ok;gen=other
+endpoints	ws://h/a//sse
+discover	research_analysis	ok;web_search=research_analysis,other
+endpoints	https://a.b/mcp/
+discover	other	ok;gen=other;t2=-
+discover	code_generation	ok;t3=-;t1=research_analysis;code_generator=other
+discover	other	ok;t3=code_generation;code_generator=code_generation;t1=-
+discover	other
+discover	research_analysis	ok;t3=code_generation,other;t3=other;code_generator=code_generation,research_analysis
+endpoints	http://h:3771//
+discover	research_analysis	ok
+discover	research_analysis	ok;t2=research_analysis	ok;web_search=-	ok
+discover	research_analysis	ok;t1=other
+endpoints	http://h/sse/mcp/mcp
+discover	research_analysis	fail
+discover	other	fail	fail	ok;t1=-;gen=code_generation,research_analysis;gen=-
+endpoints	/mcp
+endpoints	/
+discover	research_analysis
+discover	other	ok;t2=-
+endpoints	https://a.b/x/mcp/sse
+endpoints	https://a.b/mcp/mcp
+discover	code_generation	ok;web_search=other,research_analysis;gen=other	ok	ok
+endpoints	https://a.b/sse/
+discover	code_generation
+discover	other	ok;t2=research_analysis;t1=other,research_analysis;code_generator=-	ok;gen=research_analysis,code_generation;gen=-;code_generator=-
+discover	research_analysis
+discover	research_analysis	ok;t1=-;web_search=code_generation,other	ok;t3=code_generation;t3=-
+endpoints	http://h:3771//sse
+discover	code_generation	ok;gen=code_generation;web_search=-	ok;code_generator=research_analysis,other;gen=other,code_generation	fail
+discover	code_generation	ok;web_search=other,code_generation;t2=research_analysis;t1=other	ok;t3=research_analysis,code_generation
+discover	research_analysis	ok	ok;t1=research_analysis	ok;gen=research_analysis
+endpoints	http://h/MCP/
+endpoints	http://h:3771
+endpoints	ws://h/a//
+discover	research_analysis	fail	ok;web_search=code_generation
+endpoints	http://h/sse/mcp
+discover	code_generation	fail	ok
+discover	other	ok;t3=code_generation,research_analysis	ok;gen=-
+discover	code_generation	ok;gen=other,research_analysis	fail
+discover	other	ok;gen=code_generation;gen=-;gen=code_generation,other	ok;t3=other,code_generation	ok;gen=-;t3=research_analysis,other;t2=research_analysis
+discover	other	ok;t2=-	fail
+discover	research_analysis	ok;gen=code_generation,research_analysis	fail
+discover	research_analysis	ok	ok
+endpoints	https://a.b/mcp//mcp
+discover	code_generation	ok	ok;t1=-;web_search=-
+discover	code_generation
+discover	research_analysis	ok;t2=other,research_analysis	ok;code_generator=other;t2=-;t2=-	fail
+discover	code_generation	fail	ok;gen=other;t1=research_analysis,code_generation
+discover	code_generation
+discover	research_analysis	ok
+endpoints	http://h:3771///mcp
+discover	research_analysis
+discover	research_analysis	ok;t2=research_analysis	fail	fail
+discover	other	ok;t1=other
+discover	other	ok	ok	ok
+endpoints	http://h:3771/
+discover	research_analysis	ok	fail
+discover	code_generation	ok;web_search=other,code_generation	ok;code_generator=research_analysis;t2=-;t1=research_analysis	ok;t2=code_generation,research_analysis;t2=-;t1=other
+endpoints	http://h:3771//sse
+endpoints	//
+endpoints	https://a.b/mcp
+endpoints	http://h/mcp/sse/sse
+discover	research_analysis	ok;t3=code_generation
+endpoints	https://a.b/x/mcp
+endpoints	https://a.b/mcp//
+discover	research_analysis
+discover	other	ok;t1=other	fail	ok
+discover	research_analysis	ok
+endpoints	https://a.b/sse//sse
+discover	other	ok;code_generator=code_generation,other;t1=-
+endpoints	http://h:3771///sse
+discover	other	ok;web_search=code_generation,other	ok;code_generator=-;t1=research_analysis;t1=-
+endpoints	http://h:3771/mcp
+discover	research_analysis	ok	ok	fail
+discover	code_generation
+discover	code_generation
+endpoints	http://h/sse/mcp/mcp
+discover	code_generation	fail
+discover	other	ok;t3=-
+discover	research_analysis	fail	ok;t3=-
+discover	other
+discover	code_generation
+discover	other
+endpoints	http://h:3771//
+discover	code_generation	ok;gen=other,code_generation	ok;t1=-;t2=-;t2=-
+discover	research_analysis	fail	ok;gen=research_analysis;t2=-;gen=-	ok;t3=code_generation;t2=other,research_analysis
+discover	other	ok;gen=research_analysis;t3=other;web_search=-
+discover	code_generation	ok;t2=research_analysis
+discover	research_analysis	ok	ok;t1=other,research_analysis
+discover	code_generation	ok;t1=other,research_analysis;web_search=other;t2=other,code_generation	ok;web_search=code_generation,other;t3=other	ok;gen=-
+discover	other
+discover	code_generation
+discover	code_generation	ok;gen=other;web_search=research_analysis	ok;t3=code_generation;t3=code_generation,other	ok
+discover	code_generation	ok;web_search=research_analysis;t3=other,code_generation;gen=code_generation
+discover	other
+discover	other	ok;gen=research_analysis;web_search=other,code_generation	fail	ok;t2=code_generation;t2=research_analysis,other;gen=-
+discover	research_analysis
+endpoints	ws://h/a/
+discover	research_analysis	ok;t2=code_generation;t1=-	ok;t3=code_generation;web_search=-;code_generator=code_generation	ok;gen=-;t2=research_analysis,code_generation
+discover	other
+discover	other	ok;t1=-	ok;t2=-	ok;t3=-;t1=research_analysis,code_generation
+discover	code_generation	ok;t1=code_generation;gen=-	ok;t2=-;gen=code_generation,other;gen=other,research_analysis	ok
+discover	other
+discover	code_generation	ok;t3=other	ok;t3=-	ok;t3=code_generation;t2=-
+discover	code_generation	ok;t3=-;t2=code_generation,other	ok	ok;t2=other,code_generation;t3=-
+endpoints	http://h/sse/mcp/mcp
+discover	research_analysis	ok	ok;t2=code_generation,research_analysis;code_generator=-;gen=other
+discover	code_generation	ok;t3=code_generation,research_analysis;t1=code_generation;code_generator=-	fail
+discover	other	fail	ok;code_generator=research_analysis;t3=other,research_analysis;t1=research_analysis,code_generation	ok;t1=research_analysis,code_generation;code_generator=-
+discover	research_analysis	ok	fail
+discover	other	ok;t2=-;t1=-	ok;code_generator=-;t1=code_generation;gen=research_analysis,code_generation
+endpoints	https://a.b/x/mcp/mcp
+discover	research_analysis
+discover	code_generation
+discover	code_generation	fail
+discover	code_generation	ok;gen=code_generation
+discover	research_analysis	ok;web_search=other	ok;x=research_analysis,other
+bogus

@@ -1,0 +1,120 @@
+/// Parity harness for the intent_parser port. Script lines (TAB-separated):
+///   msg<TAB>ROLE<TAB>CONTENT   -> adds a history message for the next `parse`
+///   parse<TAB>TASK             -> one `render` line (history consumed: later parses see only newer messages)
+///   ctx<TAB>K=V...             -> extract_context over the pairs; one line
+/// Format matches `compare/run_intent_parser_python.py`.
+namespace intent_parser_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn bs(b: bool) -> str {
+    if b {
+        return "true"
+    }
+    "false"
+}
+
+priv fn join_bar(xs: Vec<str>) -> str {
+    let out = ""
+    let first = true
+    for x in xs {
+        if first {
+            out.push(x)
+            first = false
+        } else {
+            out.push("|")
+            out.push(x)
+        }
+    }
+    out
+}
+
+priv fn render(a: intent_parser.MetaCognitiveAssessment) -> str {
+    let lim = "-"
+    if a.boundary_limitations.len() > 0 {
+        lim = join_bar(a.boundary_limitations.clone())
+    }
+    let clar = match a.clarification_question {
+        .Some(q) => q,
+        .None => "-",
+    }
+    "intent=${a.core_intent} ambiguous=${bs(a.is_ambiguous)} clarify=${clar} local=${bs(a.can_solve_locally)} delegate=${a.delegation_target} destructive=${bs(a.is_destructive_or_sensitive)} goal=${a.underlying_goal} limits=${lim} why=${a.why_delegated} guidance=${a.synthesis_guidance} contract=${a.specialist_task_contract}"
+}
+
+priv fn run(text: str) -> str {
+    let hist: Vec<intent_parser.ChatMsg> = []
+    let window_start: u64 = 0
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "msg" {
+                hist.push(intent_parser.ChatMsg { role: f[1].clone(), content: f[2].clone() })
+            } else if op == "parse" {
+                let window: Vec<intent_parser.ChatMsg> = []
+                let idx: u64 = 0
+                for m in hist.clone() {
+                    if idx >= window_start {
+                        window.push(m)
+                    }
+                    idx += 1
+                }
+                window_start = hist.len()
+                out.push(render(intent_parser.parse_meta_cognition(f[1].clone(), window)))
+            } else if op == "ctx" {
+                let kvs: Vec<intent_parser.KV> = []
+                let k: u64 = 1
+                while k < f.len() {
+                    let kv = f[k].split("=")
+                    kvs.push(intent_parser.KV { key: kv[0].clone(), value: kv[1].clone() })
+                    k += 1
+                }
+                let c = intent_parser.extract_context(kvs)
+                let theme = match c.theme_preference {
+                    .Some(v) => v,
+                    .None => "-",
+                }
+                let model = match c.model_preference {
+                    .Some(v) => v,
+                    .None => "-",
+                }
+                out.push("source=${c.source} modified=${join_comma(c.modified_fields)} theme=${theme} model=${model}")
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn join_comma(xs: Vec<str>) -> str {
+    let out = ""
+    let first = true
+    for x in xs {
+        if first {
+            out.push(x)
+            first = false
+        } else {
+            out.push(",")
+            out.push(x)
+        }
+    }
+    out
+}
