@@ -77,7 +77,7 @@ test "execute_chain failover, 400 passthrough, and UB-038 fail-open circuit brea
         },
     )
     // UB-038: fail-open succeeds on groq, yet breaker stays OPEN!
-    assert res is .Ok { .. }
+    assert res is ChainOutcome.Ok { .. }
     assert cb.state_of("groq") == circuit_breaker.CircuitState.Open
 }
 
@@ -106,5 +106,8 @@ test "attempt_with_key_rotation rotates on 429/401/403 and stops on 500" {
         },
     )
     assert idx == 2
-    assert out is .Ok { result } && result.status == 500
+    assert match out {
+        .Ok { result } => result.status == 500,
+        .TransportError { .. } => false,
+    }
 }

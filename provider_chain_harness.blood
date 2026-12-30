@@ -75,12 +75,10 @@ priv fn fmt_f64_opt(opt: Option<f64>) -> str {
     match opt {
         .None => "none",
         .Some(v) => {
-            if v != v {
+            if v.is_nan() {
                 "nan"
-            } else if v > 1.0e308 {
-                "inf"
-            } else if v < -1.0e308 {
-                "-inf"
+            } else if v.is_infinite() {
+                if v > 0.0 { "inf" } else { "-inf" }
             } else {
                 std.text.fmt_f64_fixed_ties_even(v, 6u64)
             }

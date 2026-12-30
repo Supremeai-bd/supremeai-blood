@@ -95,11 +95,12 @@ pub fn AttemptResult.retry_after_s(r: AttemptResult) -> Option<f64> {
             if trimmed.is_empty() {
                 return .None
             }
-            try {
-                .Some(std.num.parse_f64(trimmed)?)
+            let parsed: Option<f64> = try {
+                Option.Some(std.num.parse_f64(trimmed)?)
             } catch {
-                std.Malformed { .. } => .None,
+                std.Malformed { .. } => Option.None,
             }
+            parsed
         },
     }
 }
@@ -125,8 +126,8 @@ pub fn is_valid_secret(value: str) -> bool {
     }
     let lb: [u8] = low
     let all_x = true
-    for b in lb {
-        if b != 120u8 {
+    for i in 0..lb.len() {
+        if lb[i] != 120u8 {
             all_x = false
             break
         }
@@ -330,7 +331,7 @@ pub fn resolve_provider_base_key(provider: str, env: [EnvEntry]) -> BaseKeyResol
         .Some(fb_base) => {
             if is_missing(api_base) || is_missing(api_key) {
                 if is_missing(api_base) {
-                    api_base = .Some(fb_base)
+                    api_base = .Some(fb_base.clone())
                 }
                 if is_missing(api_key) {
                     for k in provider_fallback_keys(provider) {
@@ -437,7 +438,8 @@ pub fn attempt_with_key_rotation(
     let url = completions_url(api_base)
     let last_result: Option<AttemptResult> = .None
     for key in keys {
-        match try_key(url, key) {
+        let attempt_res = try_key(url, key)
+        match move attempt_res {
             .TransportError { .. } => continue,
             .Ok { result } => {
                 if result.status < 400 {
@@ -446,11 +448,11 @@ pub fn attempt_with_key_rotation(
                 if result.status != 401 && result.status != 403 && result.status != 429 {
                     return AttemptOutcome.Ok { result }
                 }
-                last_result = .Some(result)
+                last_result = .Some(move result)
             },
         }
     }
-    match last_result {
+    match move last_result {
         .Some(r) => AttemptOutcome.Ok { result: r },
         .None => AttemptOutcome.TransportError {
             detail: "provider ${endpoint.provider} transport failed on all keys",
@@ -513,7 +515,8 @@ pub fn execute_chain(
                 })
                 continue
             }
-            match attempt(ep) {
+            let attempt_res = attempt(ep)
+            match move attempt_res {
                 .TransportError { detail } => {
                     if active_breaker {
                         cb.record_failure(provider, now)
