@@ -12,7 +12,7 @@ on identical inputs.
 | Circuit breaker | `apps/gateway/circuit_breaker.py` | `circuit_breaker.blood` | CI green: `blood check`, `lint`, `test`, and 7,505-op corpus diff identical |
 | Sanitization | `apps/gateway/sanitization.py` | `sanitization.blood` | CI green: check, lint, unit tests, 5,205-op corpus diff identical |
 | Rate limit (in-memory) | `apps/gateway/rate_limit.py` | `rate_limit.blood` | pending CI: unit tests + 7,209-op corpus diff (`compare/run_rate_python.py`) |
-| MCP policy (R0–R6, dynamic overlay, DB-free) | `apps/core/mcp_runtime/mcp_policy.py` | `mcp_policy.blood`, `mcp_policy_tools.blood` (generated) | pending CI: unit tests + 3,124-op corpus diff (`compare/run_mcp_policy_python.py`). Upstream drift UB-012/013 kept as-is |
+| MCP policy (R0–R6, dynamic overlay, DB-free) | `apps/core/mcp_runtime/mcp_policy.py` | `mcp_policy.blood`, `mcp_policy_tools.blood` (generated) | CI green: check, lint, unit tests, 3,124-op corpus diff identical (`compare/run_mcp_policy_python.py`). Upstream drift UB-012/013 kept as-is |
 
 Next: fixed rate-limit variant for UB-008 and UB-011, then `core/mcp_runtime/mcp_policy.py` (R0-R6).
 Upstream bugs found while porting are logged in [`UPSTREAM_BUGS.md`](UPSTREAM_BUGS.md).
