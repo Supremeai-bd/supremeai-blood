@@ -1,0 +1,57 @@
+# Plan: supremeai → Blood port (two-agent split)
+
+Branch: `arena/0d9bbf4e-supremeai-blood` (PR #1 → `main`). Upstream pinned at `9d5065c`.
+Rules for both agents: port = upstream behaviour (no fixes in `*.blood`); bugs go to `UPSTREAM_BUGS.md`;
+every module ships with `<name>.blood`, `<name>_harness.blood`, `<name>_tests.blood`, a `compare/run_<name>_python.py`
+driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity`) must be green before merge.
+
+## Done (on this branch)
+- circuit_breaker, sanitization, rate_limit (+ fixed variants), mcp_policy (+ generated tool table), mcp_allowlist,
+  model_horizon (+ generated data), model_registry (+ generated data), text_helpers, json_helpers,
+  adaptive_engine/correlation, mcp_runtime/tower_authz, gateway/dynamic_llm_router (tombstone).
+
+## Ownership (to avoid merge conflicts)
+
+### Agent A — core side (`apps/core/...`, `apps/gateway/service/...` not included)
+Files it may touch: `mcp_*.blood`, `correlation*`, `json_helpers*`, `text_helpers*`, `tower_authz*`, new `core_*` modules.
+1. `mcp_runtime/mcp_audit` — injected clock (u64 ms), id generator, sinks (file/supabase/chain) as explicit values.
+   Float `latency_ms` → fixed-point `u64` microseconds (decided with the corpus; document rounding vs Python `round(x, 2)`).
+2. `mcp_runtime/mcp_client` (277 lines) — process/transport stubbed; port only the pure request/response shaping.
+3. `adaptive_engine/*` pure modules: `intent_parser` (281), `governance` (288), `health_model` (303),
+   `resource_registry` (390), `capability_registry` (562), `approval_workflow` (472), `mcp_skeleton` (378), `learning_loop` (386).
+   Order: smallest first; each one is a separate PR-sized commit.
+4. `utils/*` remaining files, then `fixed/` stays as-is.
+
+### Agent B — gateway side (`apps/gateway/...`)
+Files it may touch: `gateway_*`, `memory*`, `provider*`, `model_churn*`, `dual_pool*`, `config*`, new `gateway_*` modules.
+1. `memory_gate` (102) — cosine/tf-idf with fixed-point; needs `ln`/`sqrt` implemented in Blood (std has none).
+   Decision rule: compare decisions on the corpus; any score-threshold disagreement is listed in UPSTREAM_BUGS or a fixed-point note.
+2. `dual_pool_priority_router` (359), `provider_chain` (469), `model_churn_gate` (417).
+3. `config` (534): env parsing as explicit map input; no `os.environ` reads.
+4. `memory` (275) → `memory_store` (769) → `user_memory_engine` (623), I/O stays outside.
+5. `main.py` (1650) and `service/app.py` (1657) are LAST: split into pure route-decision functions; HTTP stays out of scope.
+
+### Not owned by either yet (decide later, both agents see this)
+`service/storage` (1186), `service/admin_auth` (1351), `service/sync_hub`, `service/pool`, passkeys/auth: mostly I/O and crypto.
+Plan: port pure decision logic only; crypto primitives stay as a documented gap until a Blood crypto package is chosen.
+
+## Shared files — coordination
+- `compare/run_parity.sh`: **Agent A** first splits it: `run_parity.sh` sources `compare/parity_core.sh` (A) and
+  `compare/parity_gateway.sh` (B). After that each agent edits only its own file.
+- `README.md` table: each agent appends only its own rows; rebase before push.
+- `UPSTREAM_BUGS.md`: append-only rows; UB numbers reserved: A → UB-014..UB-029, B → UB-030..UB-049.
+- `.github/workflows/blood.yml`: nobody edits it without telling the other agent.
+- `main` branch rules: both agents work on the PR branch only; `git pull --rebase` before each push.
+
+## Milestones
+- M1 (A): split `run_parity.sh`; `mcp_audit` pure part green.
+- M2 (B): `memory_gate` green with fixed-point ln/sqrt.
+- M3 (A): `mcp_client`, `intent_parser`, `governance` green.
+- M4 (B): `dual_pool_priority_router`, `provider_chain`, `model_churn_gate` green.
+- M5 (both): `config`, `memory*`; then `main.py` route-decision split.
+- Each milestone: CI green on the branch, README rows updated, PR comment with the corpus counts.
+
+## Risks
+- Blood v0.0.28 has no `log`, `sqrt`, bit ops, `as`, or `Char` arithmetic: use integer/fixed-point and document it.
+- CI is the only Blood compiler: each push costs ~2–4 minutes; batch small fixes.
+- Float rounding differences show up only in corpora; every such module must state its precision in its header.
