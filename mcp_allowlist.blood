@@ -65,7 +65,7 @@ priv fn strs(xs: Vec<str>) -> Vec<str> {
 }
 
 priv fn env_var(key: str, value: str) -> EnvVar {
-    EnvVar { key: key, value: value }
+    EnvVar { key: key.clone(), value: value.clone() }
 }
 
 /// Python `get_mcp_servers()`. Same entries, same order: github-reader, github, filesystem.
