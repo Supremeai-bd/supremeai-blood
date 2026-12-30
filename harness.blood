@@ -1,0 +1,84 @@
+/// Parity harness for the circuit breaker. Reads one operation script on stdin and prints one
+/// line per operation. `reference/python` and `compare/run_python.py` print the same format, so
+/// `diff` of the two outputs is the parity check.
+///
+/// Script lines (fields separated by single spaces):
+///   cfg THRESHOLD COOLDOWN_S HALF_OPEN_MAX   new breaker (prints `cfg`)
+///   allow NOW PROVIDER                        prints `true` / `false`
+///   ok NOW PROVIDER                           record_success (prints `ok`)
+///   fail NOW PROVIDER                         record_failure (prints `fail`)
+///   state NOW PROVIDER                        prints `state <value>`
+///   reset NOW PROVIDER|*                      reset one or all (prints `reset`)
+///   snap NOW                                  prints `snap` plus ` name:state:failures`
+namespace harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run_script(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+/// Read all of stdin as UTF-8 text (same shape as the `io` example in the Blood skill).
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Integer field parser. Script fields are generated, so a bad field becomes 0 and the diff
+/// against Python exposes it, rather than aborting the run.
+priv fn num(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn run_script(text: str) -> str {
+    let out = ""
+    let cb = circuit_breaker.CircuitBreaker.new(5, 30, 1)
+    for raw in text.lines() {
+        let line = raw.trim()
+        if !line.is_empty() {
+            let f: Vec<str> = []
+            for part in line.split(" ") {
+                f.push(part.clone())
+            }
+            let op = f[0].clone()
+            if op == "cfg" {
+                cb = circuit_breaker.CircuitBreaker.new(num(f[1]), num(f[2]), num(f[3]))
+                out.push("cfg\n")
+            } else {
+                let now = num(f[1])
+                if op == "allow" {
+                    if cb.allow(f[2], now) {
+                        out.push("true\n")
+                    } else {
+                        out.push("false\n")
+                    }
+                } else if op == "ok" {
+                    cb.record_success(f[2])
+                    out.push("ok\n")
+                } else if op == "fail" {
+                    cb.record_failure(f[2], now)
+                    out.push("fail\n")
+                } else if op == "state" {
+                    let s = cb.state_of(f[2])
+                    out.push("state ${s.as_str()}\n")
+                } else if op == "reset" {
+                    if f[2] == "*" {
+                        cb.reset_all()
+                    } else {
+                        cb.reset_one(f[2])
+                    }
+                    out.push("reset\n")
+                } else if op == "snap" {
+                    out.push(cb.snapshot_line())
+                }
+            }
+        }
+    }
+    out
+}

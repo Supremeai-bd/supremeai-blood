@@ -1,0 +1,56 @@
+name: blood-parity
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    env:
+      BLOOD_VERSION: v0.0.28
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        run: |
+          git clone --depth 1 --branch "$BLOOD_VERSION" https://github.com/anomalyco/blood "$RUNNER_TEMP/blood-src"
+          bash "$RUNNER_TEMP/blood-src/tools/install/install.sh"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Toolchain version
+        run: blood --version
+
+      - name: Check
+        run: |
+          mkdir -p build
+          set -o pipefail
+          blood check 2>&1 | tee build/blood-check.log
+
+      - name: Lint
+        run: |
+          set -o pipefail
+          blood lint 2>&1 | tee build/blood-lint.log
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          blood test 2>&1 | tee build/blood-test.log
+
+      - name: Python vs Blood parity
+        run: |
+          set -o pipefail
+          bash compare/run_parity.sh 2>&1 | tee build/blood-parity.log
+
+      - name: Upload logs and outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-logs
+          path: build/
+          if-no-files-found: warn
