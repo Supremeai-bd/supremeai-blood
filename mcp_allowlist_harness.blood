@@ -1,0 +1,121 @@
+/// Parity harness for the mcp_allowlist port. Reads an operation script on stdin, prints one line per op.
+/// Format matches `compare/run_mcp_allowlist_python.py`.
+namespace mcp_allowlist_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+/// Comma-joined, `-` when empty.
+priv fn joined(xs: Vec<str>) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if first {
+            out.push(x.clone())
+            first = false
+        } else {
+            out.push(",")
+            out.push(x.clone())
+        }
+    }
+    out
+}
+
+/// `-` stands for an empty value.
+priv fn val(s: str) -> str {
+    if s == "-" {
+        return ""
+    }
+    s.clone()
+}
+
+priv fn split_list(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in s.split(",") {
+        out.push(part.clone())
+    }
+    out
+}
+
+priv fn env_line(envs: Vec<mcp_allowlist.EnvVar>) -> str {
+    if envs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for e in envs {
+        if !first {
+            out.push(";")
+        }
+        first = false
+        out.push("${e.key}=${e.value}")
+    }
+    out
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let envs: Vec<mcp_allowlist.EnvVar> = []
+    for line in text.lines() {
+        if !line.is_empty() {
+            let f: Vec<str> = []
+            for part in line.split(" ") {
+                f.push(part.clone())
+            }
+            if f[0] == "env" {
+                envs.push(mcp_allowlist.EnvVar { key: f[1].clone(), value: val(f[2]) })
+                out.push("env\n")
+            } else if f[0] == "show" {
+                let servers = mcp_allowlist.get_mcp_servers(envs)
+                let hit = false
+                for s in servers {
+                    if s.name == f[1] {
+                        hit = true
+                        out.push("${s.command}|${joined(s.args)}|${env_line(s.env)}|${joined(s.allowed_paths)}|${joined(s.allowed_tools)}\n")
+                    }
+                }
+                if !hit {
+                    out.push("unknown\n")
+                }
+            } else if f[0] == "validate" {
+                let v = mcp_allowlist.validate_server(envs, f[1])
+                if v.allowed {
+                    out.push("allowed ${joined(v.tools)}\n")
+                } else {
+                    out.push("denied\n")
+                }
+            } else if f[0] == "check" {
+                let req: Vec<str> = []
+                if f[2] != "-" {
+                    req = split_list(f[2])
+                }
+                let c = mcp_allowlist.allowed_tools(envs, f[1], req)
+                if c.allowed {
+                    out.push("allowed\n")
+                } else {
+                    out.push("denied ${joined(c.denied)}\n")
+                }
+            } else {
+                out.push("err\n")
+            }
+        }
+    }
+    out
+}

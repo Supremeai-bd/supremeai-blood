@@ -35,6 +35,7 @@ suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py h
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
 suite rate_limit compare/corpus/rate_limit.txt compare/run_rate_python.py rate_harness.main
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main
+suite mcp_allowlist compare/corpus/mcp_allowlist.txt compare/run_mcp_allowlist_python.py mcp_allowlist_harness.main
 
 # FIXED rate limiter (UB-008, UB-011): must match its own Python reference exactly.
 suite rate_limit_fixed compare/corpus/rate_limit.txt compare/run_rate_fixed_python.py fixed_rate_harness.main

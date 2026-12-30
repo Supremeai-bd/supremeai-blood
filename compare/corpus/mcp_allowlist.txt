@@ -1,0 +1,1520 @@
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown list_directory
+check github-reader create_issue
+check unknown read_file
+check slack read_file,read_text_file
+check slack list_directory
+check github-reader read_file,issue_write
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown read_text_file,write_file,get_file_contents
+check unknown get_file_contents,read_file
+check unknown -
+check github-reader issue_read
+check slack delete_repo
+check unknown list_directory
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown write_file
+check slack -
+check github list_directory,search_repositories
+check slack -
+check filesystem -
+check filesystem -
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown create_issue,read_file,delete_repo
+check unknown write_file
+check github delete_repo
+check github issue_write,list_directory
+check github -
+check github -
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader list_directory,issue_write,read_file
+check github-reader create_issue,get_file_contents,delete_repo
+check github search_repositories
+check github -
+check github list_directory
+check filesystem -
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown get_file_contents,write_file,list_directory
+check filesystem read_file
+check github-reader delete_repo,get_file_contents
+check github -
+check github-reader search_repositories,create_issue,list_directory
+check filesystem -
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem -
+check unknown read_file,write_file
+check github -
+check filesystem read_file
+check github write_file
+check slack create_issue,read_text_file,delete_repo
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github get_file_contents,write_file
+check unknown issue_read,read_file
+check github-reader -
+check filesystem get_file_contents,search_repositories
+check slack -
+check github write_file,read_text_file,issue_read
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown -
+check filesystem create_issue,list_directory,issue_write
+check filesystem delete_repo,search_repositories
+check slack -
+check filesystem list_directory
+check slack issue_read
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem delete_repo,write_file
+check unknown create_issue,issue_write,search_repositories
+check github read_text_file,write_file,get_file_contents
+check slack -
+check slack search_repositories,create_issue
+check filesystem create_issue,read_text_file
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem search_repositories
+check slack -
+check filesystem read_text_file,issue_write
+check unknown issue_read,create_issue
+check github-reader search_repositories,issue_write
+check github search_repositories
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown read_text_file
+check unknown read_text_file
+check slack delete_repo,read_file
+check filesystem read_text_file
+check slack -
+check unknown get_file_contents,list_directory,read_text_file
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check github get_file_contents
+check slack -
+check slack read_file
+check slack issue_read,search_repositories
+check slack issue_read
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown search_repositories
+check filesystem write_file
+check filesystem -
+check github list_directory,write_file
+check github create_issue,write_file
+check github -
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack read_text_file,read_file,get_file_contents
+check github-reader -
+check unknown issue_read,issue_write,read_text_file
+check github -
+check github-reader list_directory,search_repositories
+check github write_file,issue_write
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check github-reader create_issue
+check filesystem -
+check filesystem search_repositories
+check slack -
+check unknown read_text_file
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader search_repositories,create_issue
+check filesystem create_issue
+check filesystem list_directory
+check slack search_repositories
+check github-reader search_repositories,read_file
+check unknown issue_read,create_issue,read_file
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem -
+check unknown read_text_file,delete_repo
+check github-reader issue_read,delete_repo
+check github-reader -
+check slack -
+check github read_file,create_issue,write_file
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check slack issue_write,read_text_file,get_file_contents
+check unknown -
+check unknown -
+check github-reader get_file_contents,write_file,issue_read
+check unknown read_file,list_directory
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check filesystem list_directory,get_file_contents,create_issue
+check filesystem delete_repo
+check github-reader create_issue,search_repositories
+check github read_text_file
+check unknown -
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader write_file,get_file_contents
+check unknown get_file_contents
+check slack read_text_file
+check filesystem -
+check github-reader issue_write,delete_repo
+check github write_file,delete_repo,read_text_file
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader delete_repo,read_text_file,read_file
+check slack read_text_file
+check github-reader delete_repo,read_text_file
+check github search_repositories
+check slack -
+check slack -
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem issue_read
+check filesystem issue_read,issue_write
+check filesystem delete_repo
+check github-reader get_file_contents
+check slack read_file,read_text_file,delete_repo
+check github-reader get_file_contents
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github get_file_contents,search_repositories,read_text_file
+check unknown list_directory,issue_read,write_file
+check filesystem read_file,create_issue
+check filesystem -
+check github list_directory
+check github-reader -
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github read_text_file,write_file
+check github-reader create_issue,read_text_file
+check filesystem issue_read,get_file_contents,create_issue
+check github delete_repo,create_issue
+check unknown search_repositories,read_text_file
+check slack create_issue,delete_repo
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem create_issue,delete_repo
+check github write_file,get_file_contents,delete_repo
+check github-reader issue_write,write_file,get_file_contents
+check unknown write_file,list_directory
+check github-reader issue_read
+check github delete_repo,read_text_file,write_file
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader list_directory,create_issue
+check github-reader search_repositories,issue_read,list_directory
+check filesystem issue_read
+check github-reader read_file
+check filesystem issue_read
+check unknown issue_write
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem read_text_file
+check slack write_file,list_directory,read_file
+check github create_issue,issue_write,list_directory
+check filesystem issue_write,write_file
+check filesystem create_issue,issue_read
+check slack -
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github -
+check github-reader delete_repo,list_directory
+check unknown -
+check slack get_file_contents,search_repositories
+check unknown read_text_file,issue_write,delete_repo
+check github delete_repo,write_file,create_issue
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack -
+check github read_text_file,list_directory,issue_write
+check github read_text_file,search_repositories
+check github read_text_file,issue_write
+check github -
+check github-reader -
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown -
+check unknown -
+check filesystem search_repositories
+check filesystem read_file
+check github read_file,get_file_contents,issue_write
+check github-reader -
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github create_issue,read_text_file
+check github-reader issue_read,list_directory
+check filesystem -
+check github read_text_file,list_directory,delete_repo
+check slack issue_read
+check slack get_file_contents
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack read_text_file,search_repositories,create_issue
+check slack list_directory
+check slack get_file_contents
+check github-reader read_file,search_repositories
+check filesystem write_file,search_repositories
+check slack issue_write,delete_repo
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check unknown issue_write,get_file_contents
+check github delete_repo,read_text_file
+check github-reader issue_write,issue_read
+check filesystem delete_repo,issue_write,issue_read
+check github-reader get_file_contents,search_repositories
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check github-reader -
+check github get_file_contents,list_directory
+check github create_issue
+check github-reader read_text_file,list_directory
+check slack get_file_contents
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check github-reader read_file,issue_write,create_issue
+check github-reader search_repositories,delete_repo,issue_write
+check unknown -
+check slack -
+check github -
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader issue_write,list_directory
+check filesystem write_file,get_file_contents,search_repositories
+check filesystem read_file,read_text_file,get_file_contents
+check github issue_read,search_repositories
+check filesystem read_file,issue_read,issue_write
+check unknown issue_read,get_file_contents,delete_repo
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown -
+check github list_directory
+check unknown issue_read,get_file_contents,read_file
+check filesystem write_file,delete_repo
+check github create_issue
+check filesystem -
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github read_text_file,create_issue
+check slack issue_read
+check github list_directory
+check slack read_text_file
+check unknown read_file
+check github-reader issue_read
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown delete_repo
+check github-reader get_file_contents,delete_repo
+check github-reader list_directory,read_file,delete_repo
+check unknown list_directory,write_file
+check slack -
+check filesystem search_repositories
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack -
+check github-reader -
+check slack get_file_contents,issue_write
+check unknown list_directory,read_file,delete_repo
+check github-reader -
+check unknown write_file,issue_read
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack write_file
+check github write_file,read_file,list_directory
+check slack -
+check slack create_issue,issue_write
+check slack -
+check filesystem list_directory,get_file_contents
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github write_file,search_repositories
+check github-reader create_issue,issue_write,read_text_file
+check github-reader issue_read
+check github delete_repo
+check github -
+check slack -
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github issue_read,list_directory
+check github-reader issue_read
+check unknown issue_write
+check github read_text_file
+check unknown get_file_contents,delete_repo
+check unknown issue_write,write_file
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown read_text_file,delete_repo,issue_write
+check slack issue_write
+check slack create_issue,issue_write
+check unknown issue_read,create_issue
+check github-reader -
+check github-reader read_file,list_directory
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem -
+check slack read_file,issue_write,create_issue
+check unknown get_file_contents,write_file
+check slack read_file
+check filesystem write_file,list_directory,search_repositories
+check slack delete_repo,create_issue
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem issue_read,read_file,delete_repo
+check filesystem -
+check slack read_file,delete_repo,search_repositories
+check filesystem -
+check slack delete_repo,read_file
+check slack read_text_file,read_file
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown read_file
+check github issue_read
+check unknown -
+check github read_file
+check github create_issue,delete_repo
+check unknown create_issue
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem search_repositories
+check filesystem -
+check unknown list_directory,write_file
+check github-reader search_repositories,delete_repo
+check unknown -
+check unknown -
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack delete_repo,create_issue,issue_read
+check filesystem issue_read,read_file,issue_write
+check filesystem read_file,issue_write
+check github-reader issue_write,read_text_file,issue_read
+check filesystem create_issue,get_file_contents,read_text_file
+check unknown read_text_file,write_file
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader -
+check github delete_repo,get_file_contents,list_directory
+check slack issue_write
+check github -
+check github get_file_contents,issue_write
+check github-reader -
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem issue_write,write_file,read_file
+check github write_file,delete_repo
+check slack -
+check slack delete_repo
+check filesystem write_file
+check filesystem -
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader read_file
+check filesystem delete_repo
+check slack -
+check github -
+check filesystem read_file,read_text_file
+check unknown issue_read,search_repositories
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack create_issue,read_file,read_text_file
+check github-reader get_file_contents,create_issue,issue_write
+check filesystem read_file
+check unknown create_issue
+check slack -
+check filesystem delete_repo
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github get_file_contents
+check github-reader list_directory
+check github read_text_file,list_directory,search_repositories
+check filesystem search_repositories,list_directory
+check slack search_repositories
+check filesystem issue_read,search_repositories
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack create_issue,delete_repo
+check slack issue_read,search_repositories
+check github-reader delete_repo
+check slack create_issue,write_file
+check github-reader read_text_file,read_file
+check filesystem search_repositories
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem create_issue
+check unknown search_repositories
+check unknown delete_repo
+check filesystem issue_write
+check github-reader delete_repo,read_file,issue_write
+check unknown get_file_contents,issue_write
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown get_file_contents,list_directory
+check slack -
+check github create_issue,read_text_file,issue_read
+check github read_text_file
+check slack create_issue
+check unknown create_issue,list_directory
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github get_file_contents
+check github get_file_contents,search_repositories,issue_write
+check github-reader -
+check github read_text_file
+check unknown read_file
+check unknown create_issue
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader search_repositories,write_file,list_directory
+check github-reader -
+check github-reader issue_write,search_repositories
+check github-reader list_directory
+check github-reader -
+check slack -
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader create_issue,write_file
+check unknown read_text_file,read_file,list_directory
+check slack delete_repo,write_file
+check github-reader get_file_contents
+check slack create_issue,get_file_contents
+check github get_file_contents,read_text_file
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown get_file_contents,issue_write,search_repositories
+check github-reader write_file,create_issue,search_repositories
+check github -
+check slack read_text_file
+check filesystem -
+check filesystem -
+env GITHUB_READONLY_TOKEN /ws/one
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack search_repositories,read_text_file,delete_repo
+check slack issue_write
+check github-reader read_file,search_repositories,read_text_file
+check unknown search_repositories,get_file_contents,write_file
+check unknown -
+check unknown issue_read,get_file_contents
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem -
+check filesystem issue_read,issue_write,search_repositories
+check github read_file
+check github-reader get_file_contents,delete_repo,search_repositories
+check github-reader -
+check filesystem list_directory
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github -
+check slack -
+check filesystem -
+check github issue_write,read_text_file,list_directory
+check slack read_file,write_file,read_text_file
+check github read_file
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github-reader read_text_file
+check unknown issue_read
+check slack delete_repo,create_issue
+check slack read_file,list_directory
+check unknown -
+check github-reader -
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem read_text_file
+check github issue_read
+check github-reader issue_read,get_file_contents
+check filesystem search_repositories,read_file,read_text_file
+check unknown get_file_contents,create_issue
+check filesystem get_file_contents,read_file,issue_read
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown create_issue,issue_write
+check unknown -
+check unknown get_file_contents,issue_read
+check github -
+check github-reader read_file
+check slack -
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github read_file,delete_repo,issue_write
+check github-reader get_file_contents,list_directory,read_text_file
+check unknown -
+check slack delete_repo,get_file_contents,create_issue
+check unknown create_issue
+check github get_file_contents
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN /ws/one
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack delete_repo
+check github-reader write_file,read_file
+check filesystem -
+check slack -
+check unknown -
+check slack -
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN /ws/two
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem read_file,search_repositories
+check unknown issue_write,read_file
+check github-reader -
+check github search_repositories
+check filesystem create_issue,write_file,issue_write
+check github -
+env GITHUB_READONLY_TOKEN tok_b
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack list_directory,search_repositories,issue_write
+check github write_file
+check slack issue_read,write_file
+check unknown write_file,delete_repo,search_repositories
+check github-reader issue_write
+check unknown write_file,delete_repo
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown issue_read
+check filesystem write_file,delete_repo,issue_write
+check slack -
+check github-reader list_directory
+check slack -
+check slack list_directory
+env GITHUB_READONLY_TOKEN ro
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack create_issue
+check slack create_issue,read_file
+check unknown -
+check github-reader issue_read,create_issue
+check github search_repositories,create_issue,read_file
+check slack -
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN tok_a
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown -
+check filesystem read_file,issue_write
+check github-reader list_directory
+check filesystem get_file_contents,delete_repo,issue_read
+check filesystem search_repositories,write_file,issue_write
+check unknown read_file,issue_write,search_repositories
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN -
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github search_repositories
+check filesystem create_issue,search_repositories,write_file
+check github get_file_contents,read_text_file
+check github get_file_contents,read_file,issue_write
+check filesystem -
+check github-reader create_issue
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/two
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check slack -
+check filesystem get_file_contents
+check slack -
+check slack list_directory,search_repositories
+check slack get_file_contents,read_file
+check slack delete_repo
+env GITHUB_READONLY_TOKEN tok_a
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check github read_text_file,get_file_contents
+check filesystem issue_read,list_directory
+check github delete_repo
+check slack read_text_file,issue_read
+check filesystem -
+check github-reader get_file_contents,list_directory,search_repositories
+env GITHUB_READONLY_TOKEN -
+env GITHUB_TOKEN ro
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check filesystem -
+check github delete_repo
+check github -
+check filesystem read_text_file,get_file_contents
+check github-reader issue_write,issue_read
+check slack -
+env GITHUB_READONLY_TOKEN /ws/two
+env GITHUB_TOKEN tok_b
+env MCP_ALLOWED_DIR /ws/one
+show github-reader
+validate github-reader
+show github
+validate github
+show filesystem
+validate filesystem
+show slack
+validate slack
+show unknown
+validate unknown
+check unknown get_file_contents
+check unknown create_issue,issue_write
+check unknown search_repositories
+check filesystem issue_write,create_issue
+check filesystem write_file
+check unknown -
