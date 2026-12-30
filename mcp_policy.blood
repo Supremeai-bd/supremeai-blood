@@ -237,7 +237,7 @@ priv fn verdict_from_effect(effect: str, base: Verdict) -> Verdict {
         return Verdict { decision: "DENY", risk: base.risk.clone() }
     }
     if base.risk == "R5" || base.risk == "R6" {
-        return base
+        return base.clone()
     }
     Verdict { decision: "ALLOW", risk: base.risk.clone() }
 }
