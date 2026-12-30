@@ -74,7 +74,7 @@ priv fn build_entry(f: [str]) -> mcp_audit.AuditEntry fails { mcp_audit.AuditErr
         val(f, "ref"),
         hitl,
         val(f, "approver"),
-    )
+    )?
 }
 
 priv fn run(text: str) -> str {
