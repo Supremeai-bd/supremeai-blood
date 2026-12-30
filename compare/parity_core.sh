@@ -13,6 +13,9 @@ suite correlation compare/corpus/correlation.txt compare/run_correlation_python.
 python3 compare/gen_mcp_audit_corpus.py > build/corpus_mcp_audit.txt
 suite mcp_audit build/corpus_mcp_audit.txt compare/run_mcp_audit_python.py mcp_audit_harness.main
 
+# governance (pure part): risk classification, budgets, authorize. Persistence is out of scope.
+suite governance compare/corpus/governance.txt compare/run_governance_python.py governance_harness.main
+
 suite tower_authz compare/corpus/tower_authz.txt compare/run_tower_authz_python.py tower_authz_harness.main
 
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main

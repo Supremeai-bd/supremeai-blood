@@ -1,0 +1,1129 @@
+use	DEPENDENCY	8
+limit	DEPLOYMENT	17
+use	MEMORY	12
+authorize	archive	High	1	1	CRAWL=56,CAPABILITY_CREATION=51
+authorize	External_Action	-	0	0	RETRY=62,TIME=33
+classify	  DEPLOY 	bogus	0	0
+classify	archive	SAFE	1	1
+use	COMPUTE	13
+authorize		 high	1	1	COMPUTE=6,CAPABILITY_CREATION=51,MEMORY=-3
+summary
+use	TIME	18
+authorize	get	medium	1	1	RETRY=49,DEPLOYMENT=62
+authorize		medium	0	0	DEPENDENCY=5,CAPABILITY_CREATION=26
+authorize	read	SAFE	0	0	DEPLOYMENT=38,DEPENDENCY=-2,MEMORY=60
+authorize	delete	 high	0	0	COMPUTE=21,MEMORY=17,TIME=57
+classify	List	High	1	0
+authorize	Restart	medium	1	1	MEMORY=5,TIME=13
+use	COMPUTE	28
+use	TIME	9
+use	CRAWL	22
+limit	MEMORY	11
+authorize	x	Critical	0	0	CRAWL=51,MEMORY=24
+authorize	promotion	low	1	1	-
+authorize	x	-	1	0	MEMORY=56,CAPABILITY_CREATION=8,TIME=13
+classify	read	critical	1	1
+use	TIME	7
+summary
+classify	read	bogus	0	1
+authorize	logs	low	1	0	MEMORY=47,RETRY=35
+authorize	trace 	-	0	1	-
+authorize	trace 	critical	1	1	DEPENDENCY=69,RETRY=51,MEMORY=32
+summary
+limit	RETRY	3
+classify	delete	critical	1	0
+authorize	unknown_op	bogus	1	1	-
+use	DEPLOYMENT	6
+classify	unknown_op	 high	0	1
+use	CRAWL	16
+classify	trace 	High	0	1
+limit	COMPUTE	7
+use	DEPENDENCY	9
+limit	COMPUTE	4
+use	TIME	8
+use	CRAWL	20
+limit	CRAWL	18
+use	DEPLOYMENT	18
+authorize	archive	Critical	1	1	DEPLOYMENT=58
+use	DEPLOYMENT	14
+use	MEMORY	28
+authorize	archive	Critical	0	0	-
+use	DEPENDENCY	-2
+authorize	unknown_op	critical	1	0	-
+classify	x	High	0	0
+limit	DEPENDENCY	4
+use	DEPENDENCY	23
+use	CRAWL	-1
+authorize	secret_rotation	medium	1	0	RETRY=20,MEMORY=49,TIME=31
+authorize	trace 	High	0	1	-
+classify	List	SAFE	1	0
+classify	Restart	medium	0	1
+classify	x	SAFE	0	1
+classify	custom_write	bogus	0	0
+use	CAPABILITY_CREATION	12
+classify	delete	medium	0	1
+authorize	get	-	1	0	DEPENDENCY=68
+classify	archive	low	0	0
+authorize	trace 	-	1	0	CAPABILITY_CREATION=16
+classify	List	-	1	1
+authorize	trace 	-	0	0	-
+authorize	get	High	1	0	-
+authorize	List	-	1	0	-
+use	MEMORY	1
+authorize	delete	critical	0	0	DEPLOYMENT=33,CRAWL=65
+authorize	read	bogus	1	1	-
+limit	CRAWL	10
+use	CRAWL	17
+authorize	List	-	1	0	-
+summary
+classify	External_Action	low	1	0
+limit	TIME	7
+limit	MEMORY	16
+classify	trace 	critical	0	1
+authorize	External_Action	-	1	1	DEPLOYMENT=45
+classify	trace 	High	0	0
+classify	Restart	 high	1	0
+use	COMPUTE	9
+use	MEMORY	26
+limit	MEMORY	12
+authorize	read	SAFE	0	1	-
+classify	logs	Critical	1	1
+limit	MEMORY	0
+authorize	trace 	 high	1	1	-
+classify	delete	SAFE	0	1
+classify		low	0	1
+use	TIME	24
+use	CAPABILITY_CREATION	20
+authorize	delete	High	0	1	MEMORY=49,TIME=5,CAPABILITY_CREATION=39
+summary
+classify	Restart	SAFE	1	1
+classify	x	-	0	1
+authorize	External_Action	High	0	1	DEPLOYMENT=37,CAPABILITY_CREATION=39,DEPENDENCY=68
+authorize	promotion	critical	1	0	-
+authorize	x	-	0	1	DEPLOYMENT=63,CAPABILITY_CREATION=24,DEPENDENCY=-1
+classify	get	Critical	1	1
+use	TIME	6
+authorize	archive	bogus	1	0	TIME=57
+limit	COMPUTE	1
+authorize	unknown_op	-	0	0	COMPUTE=62,MEMORY=18,CAPABILITY_CREATION=11
+use	DEPENDENCY	16
+classify	x	medium	1	1
+authorize	External_Action	 high	1	0	CRAWL=67,COMPUTE=-1
+use	COMPUTE	26
+authorize	External_Action	-	0	1	MEMORY=63,TIME=43
+classify	Restart	medium	1	0
+classify	x	Critical	1	0
+classify	List	medium	0	1
+summary
+classify	External_Action	-	1	1
+limit	COMPUTE	7
+summary
+classify	trace 	SAFE	0	0
+classify	  DEPLOY 	-	1	1
+classify	  DEPLOY 	Critical	1	0
+authorize	unknown_op	low	1	1	DEPENDENCY=1,MEMORY=7,TIME=41
+authorize	custom_write	High	0	1	TIME=31
+authorize	promotion	medium	1	0	-
+authorize	custom_write	-	1	0	RETRY=61,COMPUTE=48,MEMORY=24
+summary
+use	DEPLOYMENT	23
+authorize	delete	medium	1	1	COMPUTE=67,TIME=40,CAPABILITY_CREATION=52
+classify	promotion	SAFE	1	0
+classify	List	-	1	0
+use	CRAWL	14
+use	DEPENDENCY	20
+classify	  DEPLOY 	bogus	1	0
+classify	trace 	High	0	0
+classify	  DEPLOY 	critical	0	0
+classify	trace 	-	1	0
+use	DEPENDENCY	16
+classify	read	High	0	0
+limit	MEMORY	0
+use	DEPLOYMENT	21
+classify	List	 high	1	0
+authorize	External_Action	-	0	0	TIME=42,CAPABILITY_CREATION=56,MEMORY=22
+use	DEPLOYMENT	2
+summary
+authorize	Restart	-	0	1	MEMORY=32,CAPABILITY_CREATION=44
+classify		 high	1	1
+classify	secret_rotation	medium	0	0
+classify	  DEPLOY 	-	0	0
+authorize	get	SAFE	1	0	-
+authorize	Restart	Critical	1	1	COMPUTE=44,TIME=59,DEPLOYMENT=34
+classify	promotion	bogus	0	0
+classify	archive	SAFE	1	0
+use	COMPUTE	16
+authorize	unknown_op	Critical	1	0	-
+classify	unknown_op	SAFE	1	0
+summary
+summary
+use	TIME	28
+authorize	secret_rotation	-	1	1	TIME=18,DEPENDENCY=29,MEMORY=36
+use	TIME	27
+use	MEMORY	5
+use	MEMORY	10
+authorize	archive	medium	1	1	TIME=40
+authorize	trace 	bogus	1	0	RETRY=42,DEPLOYMENT=55
+classify	x	bogus	1	0
+authorize	x	Critical	1	1	-
+classify	  DEPLOY 	low	1	0
+use	RETRY	12
+classify	External_Action	-	0	0
+authorize	  DEPLOY 	SAFE	0	1	MEMORY=29
+classify	logs	-	0	0
+use	DEPENDENCY	11
+classify	x	-	0	0
+authorize	External_Action	critical	0	1	DEPENDENCY=42,RETRY=26,CRAWL=46
+authorize	archive	bogus	0	1	-
+use	DEPENDENCY	4
+authorize	secret_rotation	High	1	0	DEPLOYMENT=2
+use	DEPLOYMENT	20
+use	DEPENDENCY	24
+use	MEMORY	22
+classify	logs	High	1	1
+limit	DEPLOYMENT	4
+authorize	promotion	Critical	1	0	-
+authorize	secret_rotation	High	1	0	-
+authorize	custom_write	medium	0	1	CAPABILITY_CREATION=31,DEPENDENCY=33,RETRY=42
+limit	DEPENDENCY	5
+authorize	logs	-	0	0	CAPABILITY_CREATION=24
+authorize	logs	SAFE	0	0	COMPUTE=5,MEMORY=31,DEPLOYMENT=34
+use	DEPLOYMENT	24
+authorize	unknown_op	-	0	0	RETRY=-1,TIME=55,CRAWL=61
+summary
+classify	archive	critical	0	1
+classify	archive	High	0	1
+authorize	External_Action	low	0	0	MEMORY=34,RETRY=32,COMPUTE=32
+authorize	logs	-	0	0	DEPLOYMENT=16
+limit	DEPENDENCY	13
+classify	archive	 high	0	0
+use	MEMORY	-1
+authorize	archive	medium	0	1	RETRY=15,CRAWL=-3
+authorize	trace 	 high	1	0	CRAWL=49
+classify	secret_rotation	 high	1	0
+classify	trace 	-	1	0
+use	COMPUTE	20
+authorize	unknown_op	High	0	0	TIME=48
+authorize	trace 	medium	1	0	TIME=22
+authorize	logs	bogus	0	1	CRAWL=12,DEPLOYMENT=67,RETRY=16
+use	MEMORY	13
+classify	List	medium	1	1
+use	COMPUTE	8
+use	CAPABILITY_CREATION	8
+use	CRAWL	6
+classify	secret_rotation	-	0	1
+authorize	trace 	High	1	1	-
+classify	logs	Critical	0	1
+authorize	x	low	1	1	DEPENDENCY=15
+authorize		low	1	0	-
+classify		SAFE	1	1
+authorize	External_Action	-	1	0	-
+use	MEMORY	-1
+authorize	delete	medium	0	1	TIME=15,CAPABILITY_CREATION=21
+authorize	custom_write	bogus	1	1	CRAWL=28,MEMORY=7,TIME=21
+authorize	delete	-	0	0	MEMORY=17,RETRY=29,TIME=20
+use	COMPUTE	19
+use	DEPENDENCY	23
+classify	x	-	1	1
+limit	MEMORY	1
+classify	logs	-	0	0
+limit	DEPLOYMENT	2
+use	TIME	2
+classify	delete	SAFE	1	1
+authorize	x	-	1	1	CAPABILITY_CREATION=51,DEPLOYMENT=48
+use	CAPABILITY_CREATION	2
+use	RETRY	30
+classify	get	low	0	1
+classify	External_Action	High	1	0
+classify		Critical	1	1
+authorize		 high	0	0	-
+classify	trace 	critical	0	1
+use	CAPABILITY_CREATION	16
+limit	RETRY	5
+use	CRAWL	16
+authorize	logs	critical	1	1	CRAWL=-2
+use	COMPUTE	5
+authorize	List	bogus	1	0	TIME=47
+authorize	custom_write	 high	0	1	DEPENDENCY=16
+authorize	secret_rotation	SAFE	1	0	MEMORY=64
+classify	External_Action	medium	1	0
+use	DEPENDENCY	5
+use	MEMORY	23
+use	MEMORY	18
+authorize	trace 	medium	0	1	CRAWL=47,CAPABILITY_CREATION=13
+summary
+summary
+classify	List	-	1	0
+classify	External_Action	-	1	1
+authorize	unknown_op	medium	1	0	DEPENDENCY=7,CAPABILITY_CREATION=8,RETRY=-3
+use	DEPENDENCY	16
+authorize		-	0	1	MEMORY=7
+limit	COMPUTE	11
+classify	unknown_op	medium	0	1
+classify	read	High	1	1
+authorize	External_Action	bogus	0	1	-
+classify		 high	0	0
+limit	MEMORY	0
+authorize		 high	1	1	DEPENDENCY=70
+use	MEMORY	27
+authorize	trace 	-	0	1	DEPLOYMENT=19
+authorize		-	0	1	DEPENDENCY=51,CRAWL=56
+limit	RETRY	19
+use	MEMORY	-1
+authorize	x	-	0	1	DEPLOYMENT=44
+authorize	trace 	low	0	1	TIME=23
+classify	archive	bogus	1	0
+authorize	read	SAFE	0	1	-
+limit	COMPUTE	7
+use	CRAWL	22
+authorize	custom_write	High	0	1	RETRY=19,CRAWL=66
+classify	delete	low	1	1
+classify	secret_rotation	High	0	0
+authorize	Restart	Critical	0	1	-
+authorize	archive	-	0	1	DEPENDENCY=47,DEPLOYMENT=35,RETRY=45
+classify	Restart	bogus	1	1
+summary
+use	MEMORY	14
+classify	delete	medium	0	1
+summary
+limit	MEMORY	12
+use	DEPENDENCY	7
+use	CAPABILITY_CREATION	21
+classify	custom_write	medium	0	1
+classify	read	High	1	0
+authorize	logs	 high	1	1	COMPUTE=65
+use	CRAWL	10
+use	COMPUTE	27
+authorize	Restart	High	1	0	-
+use	RETRY	2
+authorize	External_Action	bogus	0	1	-
+authorize	secret_rotation	medium	1	0	COMPUTE=38,TIME=11
+summary
+authorize	archive	-	1	1	DEPLOYMENT=54,MEMORY=12
+authorize	custom_write	High	1	0	CAPABILITY_CREATION=4
+authorize	External_Action	Critical	0	1	TIME=38,DEPENDENCY=55,DEPLOYMENT=11
+authorize	delete	low	1	0	DEPENDENCY=22,RETRY=8
+classify	trace 	low	0	1
+authorize	logs	-	0	0	-
+authorize		-	0	0	DEPLOYMENT=23,CAPABILITY_CREATION=40,CRAWL=15
+summary
+use	DEPLOYMENT	13
+classify	trace 	SAFE	1	1
+classify	promotion	critical	1	0
+classify	Restart	bogus	1	0
+classify	unknown_op	-	0	0
+classify	List	High	1	0
+authorize		-	0	1	DEPLOYMENT=29,RETRY=55
+authorize	unknown_op	critical	0	1	-
+classify	promotion	-	1	1
+authorize	unknown_op	-	0	0	-
+use	MEMORY	7
+authorize	promotion	-	1	0	DEPLOYMENT=67,TIME=70,DEPENDENCY=9
+authorize		-	0	1	DEPLOYMENT=44
+use	TIME	6
+use	DEPLOYMENT	2
+classify	archive	SAFE	1	1
+classify		low	0	1
+use	DEPLOYMENT	5
+classify	x	High	1	1
+classify	List	-	0	1
+classify	secret_rotation	-	1	1
+authorize	External_Action	SAFE	1	1	CRAWL=39,MEMORY=16
+classify	secret_rotation	SAFE	1	1
+use	RETRY	3
+classify	promotion	-	0	0
+classify	trace 	High	1	1
+use	DEPENDENCY	28
+classify	get	Critical	1	0
+authorize	archive	critical	0	1	CAPABILITY_CREATION=53,TIME=47
+authorize		SAFE	1	1	DEPLOYMENT=56,CRAWL=32
+limit	MEMORY	5
+authorize	  DEPLOY 	low	1	0	-
+limit	CAPABILITY_CREATION	8
+authorize	  DEPLOY 	-	0	1	DEPLOYMENT=33,MEMORY=70,CAPABILITY_CREATION=17
+use	COMPUTE	10
+limit	TIME	11
+authorize		low	0	1	-
+classify	Restart	 high	1	1
+use	DEPENDENCY	16
+classify	Restart	-	0	1
+classify		High	1	1
+authorize	delete	low	1	0	RETRY=5
+authorize	secret_rotation	SAFE	0	0	-
+classify	  DEPLOY 	-	0	1
+authorize	secret_rotation	 high	1	1	-
+authorize	unknown_op	-	1	1	CAPABILITY_CREATION=34,MEMORY=10
+authorize	secret_rotation	Critical	1	0	CAPABILITY_CREATION=56,DEPENDENCY=47
+use	CAPABILITY_CREATION	25
+use	DEPENDENCY	8
+use	TIME	28
+use	COMPUTE	-1
+classify	logs	SAFE	0	1
+classify	x	-	1	0
+use	DEPENDENCY	20
+classify	read	critical	0	1
+authorize	read	-	1	0	-
+classify	  DEPLOY 	-	0	1
+classify	secret_rotation	critical	0	0
+classify	delete	bogus	0	1
+limit	CRAWL	13
+authorize	get	Critical	1	1	CAPABILITY_CREATION=40,DEPLOYMENT=15
+use	CAPABILITY_CREATION	20
+summary
+use	DEPLOYMENT	28
+limit	DEPLOYMENT	0
+authorize	archive	bogus	1	0	DEPENDENCY=46,TIME=0,DEPLOYMENT=23
+classify	archive	-	0	0
+use	DEPLOYMENT	26
+limit	RETRY	12
+use	MEMORY	16
+authorize	External_Action	 high	0	0	CAPABILITY_CREATION=12,COMPUTE=50,CRAWL=60
+summary
+summary
+use	RETRY	26
+authorize	logs	SAFE	0	0	-
+classify	trace 	bogus	1	0
+authorize	External_Action	-	1	0	DEPENDENCY=42,DEPLOYMENT=36,COMPUTE=47
+classify	trace 	Critical	1	1
+use	COMPUTE	10
+use	COMPUTE	4
+limit	TIME	9
+classify	promotion	-	1	0
+classify	promotion	High	0	0
+authorize	unknown_op	SAFE	1	1	-
+use	DEPENDENCY	4
+authorize	get	High	0	1	RETRY=55,DEPLOYMENT=13,COMPUTE=5
+use	TIME	20
+use	COMPUTE	23
+use	CAPABILITY_CREATION	23
+authorize	trace 	 high	0	1	-
+classify		-	0	0
+authorize	read	critical	0	1	-
+authorize		SAFE	1	1	-
+authorize	List	-	0	1	COMPUTE=39
+authorize	logs	Critical	0	0	DEPLOYMENT=15,TIME=28,MEMORY=48
+classify	unknown_op	bogus	0	0
+use	CAPABILITY_CREATION	9
+use	MEMORY	5
+use	MEMORY	17
+authorize	custom_write	 high	0	0	TIME=43
+authorize	archive	-	0	1	DEPLOYMENT=17,CRAWL=31
+use	TIME	20
+summary
+use	TIME	22
+use	TIME	7
+authorize	custom_write	-	1	0	CAPABILITY_CREATION=49,CRAWL=57,DEPLOYMENT=7
+classify		-	0	1
+authorize	archive	Critical	0	1	COMPUTE=60
+use	TIME	3
+use	MEMORY	15
+authorize	promotion	-	0	1	CRAWL=35
+summary
+use	MEMORY	6
+summary
+authorize	x	 high	1	1	CRAWL=20,DEPENDENCY=30,COMPUTE=54
+limit	MEMORY	6
+authorize	promotion	-	1	1	RETRY=38,CRAWL=36,DEPLOYMENT=34
+limit	COMPUTE	5
+classify	delete	critical	0	0
+authorize	secret_rotation	critical	0	1	MEMORY=23,CAPABILITY_CREATION=46,TIME=26
+classify	custom_write	-	1	0
+use	DEPLOYMENT	30
+classify	List	 high	0	0
+authorize	custom_write	-	0	1	-
+authorize	logs	medium	1	1	-
+use	MEMORY	18
+summary
+classify	Restart	-	0	1
+limit	COMPUTE	18
+classify	custom_write	bogus	1	0
+classify	Restart	medium	1	1
+authorize	logs	bogus	0	0	-
+classify	x	Critical	0	1
+authorize	x	-	1	1	CAPABILITY_CREATION=52
+summary
+summary
+classify	  DEPLOY 	SAFE	1	0
+classify		 high	1	1
+authorize	custom_write	-	0	0	DEPENDENCY=33
+classify	External_Action	bogus	1	0
+use	CRAWL	24
+use	COMPUTE	20
+classify	read	SAFE	0	0
+use	CRAWL	12
+limit	RETRY	10
+authorize	delete	low	0	0	-
+authorize	Restart	-	1	1	-
+authorize		 high	0	0	-
+use	RETRY	29
+classify	List	-	0	1
+authorize	trace 	-	0	1	MEMORY=33,COMPUTE=40,TIME=6
+authorize	List	-	1	0	CRAWL=19
+limit	RETRY	0
+classify	unknown_op	-	1	0
+classify	promotion	-	0	0
+classify	  DEPLOY 	bogus	0	0
+use	MEMORY	29
+authorize	read	bogus	0	1	TIME=22
+authorize	custom_write	low	0	0	CRAWL=26,DEPENDENCY=33,CAPABILITY_CREATION=34
+use	DEPLOYMENT	19
+classify	read	-	1	0
+limit	CAPABILITY_CREATION	13
+summary
+limit	MEMORY	6
+classify	Restart	-	0	0
+authorize	custom_write	 high	0	0	-
+authorize	List	-	1	1	COMPUTE=30
+classify	x	Critical	0	1
+use	MEMORY	17
+use	DEPENDENCY	2
+authorize	archive	Critical	0	1	DEPENDENCY=31
+use	TIME	6
+use	TIME	7
+summary
+classify	archive	critical	1	0
+use	CAPABILITY_CREATION	28
+authorize	unknown_op	critical	0	0	-
+classify	secret_rotation	SAFE	1	1
+use	CRAWL	19
+authorize	Restart	-	1	1	TIME=12
+classify	read	 high	1	0
+classify	  DEPLOY 	-	1	0
+classify	get	-	1	0
+authorize	trace 	-	0	1	COMPUTE=2,TIME=67
+classify		Critical	0	0
+classify	get	-	1	0
+use	DEPENDENCY	2
+use	TIME	17
+use	MEMORY	-2
+classify	custom_write	Critical	0	0
+authorize	Restart	critical	0	1	RETRY=26,MEMORY=13,TIME=16
+classify	get	-	1	0
+limit	RETRY	9
+classify	External_Action	SAFE	0	0
+authorize	promotion	High	0	0	COMPUTE=45,CRAWL=53,MEMORY=12
+use	RETRY	10
+classify	unknown_op	low	0	0
+use	COMPUTE	14
+classify	logs	High	1	0
+classify	logs	-	0	0
+authorize	unknown_op	critical	0	1	MEMORY=58
+authorize	promotion	SAFE	1	1	CRAWL=70,DEPENDENCY=68
+use	MEMORY	9
+use	CAPABILITY_CREATION	16
+classify	trace 	critical	1	1
+limit	CAPABILITY_CREATION	2
+authorize	delete	low	1	1	CRAWL=27,DEPLOYMENT=70
+use	CRAWL	26
+limit	DEPENDENCY	11
+classify	unknown_op	-	1	1
+authorize	secret_rotation	High	1	0	DEPLOYMENT=63,COMPUTE=42,RETRY=37
+classify	Restart	High	0	1
+use	DEPLOYMENT	22
+authorize	read	-	0	0	MEMORY=8
+classify	  DEPLOY 	Critical	0	1
+authorize	trace 	critical	1	0	COMPUTE=55
+authorize	promotion	bogus	0	1	DEPLOYMENT=20,COMPUTE=26
+authorize	unknown_op	SAFE	1	0	RETRY=5,DEPLOYMENT=0,MEMORY=44
+classify	logs	SAFE	0	1
+classify	External_Action	bogus	1	0
+use	RETRY	28
+authorize	secret_rotation	High	1	0	-
+use	RETRY	2
+classify	trace 	critical	0	0
+authorize	List	High	1	1	CAPABILITY_CREATION=61
+authorize	trace 	SAFE	0	1	MEMORY=1,DEPLOYMENT=57
+authorize	trace 	-	1	1	-
+use	CRAWL	15
+use	CRAWL	11
+classify	custom_write	medium	1	0
+use	TIME	18
+use	TIME	20
+classify	x	bogus	1	0
+classify	x	medium	0	1
+authorize	secret_rotation	 high	1	1	-
+authorize	archive	-	0	1	-
+authorize	Restart	-	1	1	MEMORY=7,DEPENDENCY=69
+use	TIME	14
+summary
+summary
+authorize	  DEPLOY 	High	0	0	CRAWL=46
+use	COMPUTE	18
+use	CAPABILITY_CREATION	17
+classify	  DEPLOY 	-	0	0
+use	DEPLOYMENT	11
+authorize	Restart	-	0	1	MEMORY=60
+limit	CRAWL	18
+classify	get	low	1	1
+use	CAPABILITY_CREATION	8
+summary
+authorize	archive	-	1	1	CRAWL=55,RETRY=24
+classify	get	low	1	1
+classify	logs	-	0	1
+classify	List	bogus	1	0
+use	CAPABILITY_CREATION	5
+classify	promotion	-	1	0
+classify	get	low	1	1
+use	DEPLOYMENT	21
+authorize	logs	SAFE	0	1	-
+summary
+authorize	List	low	1	1	TIME=62,MEMORY=10,RETRY=11
+authorize	delete	SAFE	1	1	CRAWL=12,DEPLOYMENT=27
+use	COMPUTE	8
+classify	  DEPLOY 	medium	0	0
+authorize	custom_write	-	1	1	DEPLOYMENT=39
+use	CAPABILITY_CREATION	15
+use	TIME	16
+use	CRAWL	14
+use	CAPABILITY_CREATION	3
+classify	Restart	medium	1	0
+classify	Restart	low	0	1
+summary
+summary
+authorize	custom_write	 high	1	0	DEPLOYMENT=70,COMPUTE=46,DEPENDENCY=65
+authorize	read	bogus	1	1	MEMORY=4,CAPABILITY_CREATION=9,CRAWL=62
+authorize	  DEPLOY 	bogus	1	1	DEPLOYMENT=31,RETRY=63,MEMORY=58
+authorize	  DEPLOY 	SAFE	0	0	CAPABILITY_CREATION=17
+classify	List	bogus	0	0
+use	RETRY	21
+classify	delete	SAFE	1	1
+limit	DEPENDENCY	14
+authorize	read	-	0	1	TIME=0
+use	CAPABILITY_CREATION	16
+authorize	promotion	medium	1	0	-
+limit	CAPABILITY_CREATION	2
+use	TIME	26
+authorize	unknown_op	 high	1	1	CAPABILITY_CREATION=4,CRAWL=53,DEPENDENCY=46
+classify	archive	 high	1	1
+classify	trace 	medium	0	1
+authorize	x	High	1	1	-
+use	CRAWL	22
+classify	custom_write	medium	1	0
+authorize	custom_write	High	0	1	TIME=40,RETRY=13
+use	MEMORY	14
+authorize	x	low	1	1	-
+use	DEPLOYMENT	1
+classify	promotion	medium	1	0
+limit	CAPABILITY_CREATION	9
+use	TIME	4
+authorize	unknown_op	 high	1	1	-
+classify		-	0	1
+classify	secret_rotation	-	0	0
+use	COMPUTE	11
+classify	archive	 high	1	1
+limit	CAPABILITY_CREATION	9
+use	TIME	4
+classify	List	High	0	1
+classify	custom_write	 high	0	1
+summary
+use	DEPENDENCY	-2
+classify	External_Action	SAFE	0	1
+classify	read	critical	1	0
+classify	unknown_op	critical	1	1
+limit	CAPABILITY_CREATION	3
+limit	DEPENDENCY	19
+classify	read	bogus	0	1
+limit	RETRY	16
+summary
+use	DEPLOYMENT	-2
+authorize	trace 	medium	0	1	DEPENDENCY=56,MEMORY=52
+classify	custom_write	bogus	0	0
+authorize	custom_write	critical	1	1	RETRY=2
+classify	promotion	critical	1	0
+limit	CRAWL	6
+use	DEPLOYMENT	6
+authorize		Critical	0	0	-
+use	DEPLOYMENT	5
+use	DEPENDENCY	14
+use	CRAWL	1
+authorize	delete	-	1	0	MEMORY=16,DEPLOYMENT=70
+use	CAPABILITY_CREATION	3
+authorize	get	critical	1	0	-
+limit	COMPUTE	8
+authorize	  DEPLOY 	 high	0	1	COMPUTE=-1,MEMORY=5
+classify	External_Action	High	0	0
+authorize	  DEPLOY 	low	1	0	DEPLOYMENT=55,DEPENDENCY=38
+authorize	x	critical	1	1	-
+limit	CRAWL	11
+authorize	Restart	-	0	1	DEPLOYMENT=11,MEMORY=4,TIME=22
+authorize	promotion	Critical	0	0	MEMORY=2
+use	RETRY	-2
+authorize	  DEPLOY 	Critical	1	1	DEPENDENCY=24,DEPLOYMENT=43,COMPUTE=12
+authorize	  DEPLOY 	Critical	1	0	-
+limit	DEPENDENCY	14
+classify	Restart	High	1	0
+use	COMPUTE	17
+summary
+use	CAPABILITY_CREATION	20
+authorize	read	High	1	0	COMPUTE=33
+classify	x	High	1	0
+limit	CRAWL	19
+use	CRAWL	20
+use	COMPUTE	8
+authorize	trace 	-	0	1	DEPENDENCY=25,CRAWL=22,COMPUTE=10
+authorize	custom_write	bogus	0	1	CAPABILITY_CREATION=50,MEMORY=1,COMPUTE=14
+use	MEMORY	-2
+authorize	custom_write	bogus	1	1	-
+use	MEMORY	1
+classify	custom_write	Critical	1	0
+use	RETRY	21
+use	COMPUTE	23
+classify	delete	 high	1	1
+authorize	List	low	0	0	DEPLOYMENT=20,MEMORY=6
+use	CRAWL	22
+use	CRAWL	5
+limit	DEPLOYMENT	14
+authorize	custom_write	critical	0	1	RETRY=59,MEMORY=19
+authorize	logs	SAFE	1	0	CRAWL=39,MEMORY=34
+use	DEPLOYMENT	-2
+classify	x	-	0	0
+classify	trace 	-	1	0
+classify	List	bogus	0	1
+use	CAPABILITY_CREATION	15
+authorize	trace 	medium	1	0	DEPENDENCY=68,CAPABILITY_CREATION=54
+classify	x	bogus	0	1
+classify	read	-	0	0
+authorize	logs	High	1	1	-
+classify	  DEPLOY 	low	0	1
+authorize	trace 	bogus	1	1	-
+authorize	trace 	-	0	0	CRAWL=52,DEPENDENCY=44,MEMORY=5
+classify	unknown_op	medium	1	0
+use	RETRY	27
+classify	trace 	Critical	1	1
+classify	promotion	-	0	0
+use	DEPLOYMENT	25
+use	CAPABILITY_CREATION	5
+classify	custom_write	-	1	1
+classify	archive	low	1	1
+classify	trace 	-	0	0
+classify	archive	critical	0	1
+use	TIME	16
+classify	unknown_op	Critical	0	1
+classify	trace 	-	1	1
+authorize		 high	0	1	CRAWL=17,DEPLOYMENT=23,TIME=56
+use	DEPENDENCY	-2
+limit	DEPENDENCY	5
+use	DEPENDENCY	16
+authorize	secret_rotation	critical	0	1	-
+authorize	External_Action	 high	1	0	-
+authorize	logs	SAFE	1	0	DEPLOYMENT=25
+classify		SAFE	0	0
+authorize	Restart	SAFE	1	1	-
+classify	promotion	-	0	1
+classify	List	High	0	1
+summary
+use	TIME	26
+use	COMPUTE	25
+authorize	get	critical	1	1	CAPABILITY_CREATION=68,COMPUTE=36,DEPENDENCY=64
+classify	logs	medium	0	0
+classify	x	Critical	0	1
+authorize		medium	1	0	COMPUTE=67,RETRY=43,CRAWL=0
+summary
+use	TIME	18
+authorize	custom_write	 high	0	0	CRAWL=30,CAPABILITY_CREATION=16,DEPLOYMENT=54
+classify	get	Critical	1	1
+use	COMPUTE	24
+classify	archive	medium	1	1
+classify		medium	1	1
+authorize	trace 	bogus	0	0	DEPENDENCY=31,MEMORY=3
+use	CAPABILITY_CREATION	27
+use	TIME	18
+classify	custom_write	High	1	0
+authorize	  DEPLOY 	-	0	1	DEPENDENCY=34
+authorize	archive	low	1	0	MEMORY=61,RETRY=1,CAPABILITY_CREATION=63
+use	CRAWL	1
+authorize	logs	Critical	1	1	CRAWL=2
+authorize	custom_write	-	1	0	RETRY=45,DEPLOYMENT=55,CRAWL=3
+use	COMPUTE	9
+classify	secret_rotation	bogus	0	1
+authorize	get	low	1	0	-
+limit	COMPUTE	15
+classify	List	-	1	1
+classify	trace 	-	1	0
+use	CAPABILITY_CREATION	20
+authorize	get	-	0	0	DEPENDENCY=53,MEMORY=-2,TIME=-1
+classify	logs	Critical	1	0
+authorize	x	SAFE	1	1	DEPENDENCY=52,CRAWL=14,COMPUTE=5
+classify	  DEPLOY 	-	0	0
+use	CAPABILITY_CREATION	-2
+use	CRAWL	2
+limit	RETRY	6
+authorize	List	Critical	1	0	DEPLOYMENT=8,MEMORY=58,COMPUTE=19
+use	TIME	29
+use	RETRY	18
+classify		Critical	0	0
+summary
+use	DEPLOYMENT	13
+authorize	promotion	Critical	0	0	-
+classify	unknown_op	critical	1	1
+use	COMPUTE	19
+classify	get	-	0	0
+use	CAPABILITY_CREATION	7
+authorize	custom_write	-	0	1	CAPABILITY_CREATION=42,COMPUTE=50,DEPLOYMENT=32
+classify	External_Action	 high	0	0
+authorize	unknown_op	-	1	1	CAPABILITY_CREATION=50,COMPUTE=13
+use	RETRY	13
+classify	delete	High	1	1
+authorize	logs	low	1	1	-
+use	COMPUTE	1
+use	CAPABILITY_CREATION	14
+limit	CRAWL	13
+authorize	promotion	 high	0	1	CRAWL=18,CAPABILITY_CREATION=54,DEPLOYMENT=45
+use	DEPENDENCY	-1
+classify	Restart	SAFE	1	0
+use	CRAWL	26
+authorize	x	-	1	1	-
+authorize	secret_rotation	-	0	0	COMPUTE=67
+classify	x	-	1	1
+classify	secret_rotation	-	1	0
+summary
+authorize	secret_rotation	Critical	1	1	CRAWL=20
+authorize	trace 	High	1	0	DEPENDENCY=-2
+authorize	x	Critical	0	0	RETRY=8,CRAWL=43,DEPLOYMENT=58
+classify	secret_rotation	critical	1	1
+limit	COMPUTE	7
+authorize	promotion	High	1	1	-
+use	CRAWL	29
+limit	RETRY	1
+classify	archive	-	0	1
+authorize	x	-	0	0	RETRY=-2,DEPLOYMENT=4
+classify	logs	medium	1	1
+summary
+use	DEPLOYMENT	-2
+authorize	get	low	1	0	RETRY=16
+summary
+summary
+authorize	unknown_op	critical	0	1	-
+classify	custom_write	 high	1	0
+use	TIME	5
+authorize	unknown_op	-	1	0	DEPLOYMENT=63,CAPABILITY_CREATION=25,DEPENDENCY=64
+authorize	unknown_op	-	1	1	-
+use	DEPLOYMENT	1
+classify	custom_write	SAFE	0	1
+authorize	unknown_op	High	1	1	-
+use	COMPUTE	4
+use	RETRY	4
+limit	TIME	0
+authorize	trace 	bogus	0	0	DEPLOYMENT=16
+limit	CRAWL	5
+classify	List	-	1	1
+use	DEPLOYMENT	25
+authorize	List	-	0	0	DEPENDENCY=-2,RETRY=3
+classify	get	low	1	1
+use	DEPLOYMENT	13
+limit	CAPABILITY_CREATION	20
+classify	List	SAFE	1	1
+use	TIME	7
+authorize	delete	-	1	0	-
+summary
+limit	CAPABILITY_CREATION	8
+classify	trace 	bogus	0	1
+use	TIME	3
+use	CRAWL	4
+authorize	secret_rotation	-	1	1	TIME=56
+limit	RETRY	18
+limit	TIME	2
+use	CRAWL	27
+use	CAPABILITY_CREATION	25
+use	CRAWL	13
+authorize	archive	 high	0	0	MEMORY=42,COMPUTE=2,DEPLOYMENT=31
+use	COMPUTE	19
+classify	custom_write	bogus	1	0
+authorize	read	High	0	0	-
+authorize	promotion	 high	0	0	COMPUTE=39
+classify	archive	medium	0	1
+use	DEPLOYMENT	26
+use	COMPUTE	18
+limit	DEPENDENCY	3
+classify	External_Action	 high	0	0
+classify	get	bogus	0	0
+use	DEPLOYMENT	15
+limit	COMPUTE	19
+authorize	custom_write	low	0	0	MEMORY=35,DEPLOYMENT=51
+use	CRAWL	-1
+use	MEMORY	10
+use	RETRY	30
+use	CAPABILITY_CREATION	-1
+classify	x	 high	0	0
+classify	unknown_op	bogus	1	0
+authorize	secret_rotation	medium	1	1	MEMORY=10
+use	MEMORY	14
+classify	read	SAFE	1	0
+classify	unknown_op	-	1	1
+use	MEMORY	17
+use	MEMORY	17
+use	MEMORY	1
+use	MEMORY	15
+classify	x	bogus	0	1
+authorize	archive	-	1	1	MEMORY=9,COMPUTE=37
+authorize	trace 	medium	0	1	-
+classify	get	-	0	1
+classify	unknown_op	-	0	0
+authorize	secret_rotation	 high	1	0	CAPABILITY_CREATION=54
+authorize	read	SAFE	1	0	-
+limit	CAPABILITY_CREATION	11
+authorize	read	Critical	0	1	COMPUTE=61,CRAWL=57
+use	COMPUTE	8
+use	TIME	22
+classify	Restart	 high	1	1
+authorize	read	-	1	0	-
+authorize	custom_write	-	0	1	DEPENDENCY=12
+classify	secret_rotation	-	1	1
+limit	DEPLOYMENT	4
+authorize	promotion	-	0	1	COMPUTE=2
+classify	List	-	0	0
+limit	MEMORY	15
+authorize	Restart	low	1	0	CAPABILITY_CREATION=65,DEPENDENCY=63
+authorize	delete	High	0	0	DEPENDENCY=28,TIME=17
+authorize	delete	-	0	0	-
+classify	List	Critical	1	1
+authorize	trace 	low	0	0	MEMORY=46,CRAWL=48
+use	DEPENDENCY	0
+classify	logs	medium	0	1
+authorize	  DEPLOY 	High	0	1	MEMORY=12,DEPENDENCY=3,CAPABILITY_CREATION=22
+authorize	  DEPLOY 	 high	1	1	CRAWL=59,MEMORY=7,RETRY=66
+use	CAPABILITY_CREATION	22
+classify	secret_rotation	-	0	1
+summary
+summary
+summary
+classify	custom_write	-	0	0
+summary
+summary
+authorize	unknown_op	High	0	1	DEPLOYMENT=22,CAPABILITY_CREATION=23
+authorize	logs	Critical	0	1	RETRY=33,COMPUTE=25,CRAWL=45
+limit	CAPABILITY_CREATION	8
+classify	archive	bogus	0	0
+use	CRAWL	17
+authorize	logs	low	1	0	CAPABILITY_CREATION=59,DEPENDENCY=-2
+classify	logs	-	1	1
+authorize	Restart	low	0	1	RETRY=8
+use	RETRY	28
+use	CAPABILITY_CREATION	14
+authorize	get	-	0	0	COMPUTE=57,MEMORY=18,TIME=0
+authorize	x	SAFE	0	1	-
+use	COMPUTE	6
+authorize	custom_write	low	1	0	-
+authorize	get	-	0	0	-
+authorize	archive	High	0	1	-
+classify	unknown_op	low	1	0
+authorize	custom_write	Critical	1	0	MEMORY=44,CRAWL=68,RETRY=14
+classify	secret_rotation	-	1	1
+authorize	x	critical	1	1	RETRY=59,COMPUTE=33
+use	MEMORY	9
+classify	List	bogus	1	0
+classify	External_Action	-	1	1
+limit	DEPENDENCY	14
+authorize	List	-	0	0	DEPENDENCY=33
+classify	List	-	0	1
+limit	CAPABILITY_CREATION	0
+classify	List	-	1	1
+authorize	secret_rotation	-	1	0	CRAWL=25,TIME=68
+classify		critical	1	1
+authorize	archive	 high	1	0	-
+use	COMPUTE	23
+classify	read	-	0	1
+use	RETRY	-1
+limit	CRAWL	19
+authorize	trace 	Critical	0	1	CRAWL=10,DEPENDENCY=51,RETRY=30
+authorize	  DEPLOY 	-	1	0	-
+limit	CRAWL	0
+authorize	delete	critical	0	1	CAPABILITY_CREATION=-1,CRAWL=70,RETRY=41
+classify	External_Action	bogus	1	0
+authorize		-	0	0	TIME=51,RETRY=68,CAPABILITY_CREATION=27
+classify	External_Action	Critical	1	1
+use	CRAWL	30
+use	DEPENDENCY	17
+authorize	unknown_op	bogus	0	1	RETRY=62
+classify	List	-	0	1
+classify	get	-	1	0
+summary
+use	DEPLOYMENT	4
+classify	Restart	-	0	0
+classify	Restart	bogus	1	0
+summary
+use	DEPENDENCY	14
+authorize	unknown_op	critical	0	1	MEMORY=19,RETRY=2,COMPUTE=32
+use	RETRY	10
+limit	MEMORY	16
+classify	secret_rotation	low	0	0
+authorize	  DEPLOY 	 high	0	0	-
+authorize	unknown_op	critical	1	1	RETRY=64,CRAWL=42,CAPABILITY_CREATION=16
+use	DEPLOYMENT	6
+classify	archive	critical	0	0
+classify		High	0	1
+limit	COMPUTE	3
+authorize	archive	medium	0	0	CRAWL=2,DEPENDENCY=69,MEMORY=18
+use	DEPENDENCY	-2
+use	CRAWL	24
+classify	archive	Critical	0	0
+authorize	read	medium	0	1	-
+authorize	List	-	1	0	TIME=39
+classify	custom_write	Critical	1	1
+classify	trace 	critical	0	0
+use	RETRY	19
+classify	secret_rotation	High	0	1
+summary
+use	TIME	10
+use	TIME	8
+summary
+summary
+use	COMPUTE	2
+use	DEPLOYMENT	21
+use	RETRY	11
+use	RETRY	-1
+use	MEMORY	5
+summary
+authorize	unknown_op	High	1	1	CAPABILITY_CREATION=50,RETRY=42,COMPUTE=69
+authorize		medium	1	1	TIME=10,CAPABILITY_CREATION=56,CRAWL=59
+limit	CRAWL	13
+use	COMPUTE	4
+use	TIME	6
+authorize	promotion	-	0	1	CAPABILITY_CREATION=13,COMPUTE=24,DEPENDENCY=9
+classify	secret_rotation	Critical	0	1
+use	TIME	24
+use	RETRY	13
+use	COMPUTE	8
+limit	MEMORY	18
+classify	External_Action	Critical	0	0
+classify	  DEPLOY 	low	0	0
+classify	secret_rotation	High	0	0
+classify	logs	Critical	0	0
+classify	custom_write	-	1	0
+limit	DEPLOYMENT	5
+authorize	logs	medium	1	1	CRAWL=32,DEPENDENCY=27
+classify	custom_write	-	1	1
+classify	  DEPLOY 	-	1	0
+classify	delete	Critical	0	1
+authorize	archive	critical	0	1	RETRY=29,CRAWL=68,DEPENDENCY=26
+authorize	promotion	Critical	0	1	-
+limit	MEMORY	16
+use	RETRY	5
+classify	External_Action	critical	0	1
+authorize		-	1	0	-
+classify		SAFE	0	1
+use	TIME	16
+classify	x	Critical	0	0
+authorize	trace 	-	0	0	TIME=4
+classify	delete	medium	0	1
+classify	External_Action	High	0	0
+authorize	trace 	High	1	0	MEMORY=9,COMPUTE=0,DEPLOYMENT=21
+classify		bogus	0	0
+authorize	delete	Critical	0	0	-
+classify	get	bogus	0	0
+classify	get	High	0	0
+authorize	List	medium	0	1	CRAWL=6,RETRY=18
+classify	promotion	medium	1	1
+classify	  DEPLOY 	-	1	1
+classify	External_Action	High	0	0
+use	CRAWL	23
+use	CRAWL	19
+limit	MEMORY	8
+classify	Restart	-	0	1
+authorize	promotion	critical	1	1	-
+use	TIME	7
+authorize	custom_write	SAFE	1	1	-
+authorize	logs	-	1	1	DEPENDENCY=30,DEPLOYMENT=56,CRAWL=70
+authorize	delete	-	1	0	-
+authorize	trace 	Critical	1	1	DEPENDENCY=23
+classify	secret_rotation	 high	0	0
+authorize	secret_rotation	bogus	1	0	RETRY=5,DEPENDENCY=10,MEMORY=25
+classify	custom_write	-	1	1
+authorize	promotion	-	1	1	CAPABILITY_CREATION=51,MEMORY=67,RETRY=17
+authorize	custom_write	-	0	0	TIME=-2,COMPUTE=14
+classify		medium	0	1
+authorize	delete	SAFE	1	1	COMPUTE=46,DEPLOYMENT=45,MEMORY=44
+authorize	Restart	-	1	1	-
+authorize	custom_write	-	0	1	RETRY=59,TIME=38
+authorize		-	1	0	DEPENDENCY=34
+authorize	secret_rotation	-	1	1	-
+authorize	delete	-	1	1	-
+authorize		Critical	0	0	DEPENDENCY=8,DEPLOYMENT=59
+classify	archive	bogus	1	1
+limit	RETRY	8
+authorize	unknown_op	bogus	0	0	-
+classify	promotion	-	1	1
+classify	secret_rotation	-	1	1
+use	MEMORY	9
+authorize	get	bogus	1	0	TIME=21,DEPENDENCY=51
+use	COMPUTE	14
+classify	read	High	0	1
+authorize	x	-	0	0	TIME=62,CRAWL=25
+authorize	External_Action	High	1	1	RETRY=66
+authorize	promotion	Critical	1	0	-
+classify		low	0	1
+limit	COMPUTE	19
+classify	promotion	-	1	0
+use	DEPLOYMENT	25
+summary
+use	RETRY	29
+classify		-	1	0
+use	CRAWL	17
+classify	Restart	High	1	1
+authorize	x	High	1	1	DEPLOYMENT=0,RETRY=22,DEPENDENCY=35
+authorize	delete	 high	1	1	CRAWL=54,DEPENDENCY=20
+use	DEPLOYMENT	6
+authorize	x	Critical	0	1	-
+classify	  DEPLOY 	High	1	0
+use	CAPABILITY_CREATION	24
+authorize	read	bogus	0	1	COMPUTE=54,MEMORY=9,RETRY=15
+classify	unknown_op	High	1	1
+classify	secret_rotation	High	1	0
+authorize		 high	1	0	DEPENDENCY=34,CRAWL=16
+summary
+authorize		low	0	0	-
+authorize	get	bogus	1	0	-
+use	COMPUTE	4
+authorize	  DEPLOY 	 high	0	0	-
+authorize	x	medium	1	0	DEPLOYMENT=20,TIME=65,DEPENDENCY=6
+authorize	delete	medium	1	0	COMPUTE=67
+limit	CAPABILITY_CREATION	16
+authorize	archive	 high	0	0	COMPUTE=6
+use	MEMORY	24
+summary
+classify	delete	-	1	0
+authorize	custom_write	-	1	1	CAPABILITY_CREATION=11,CRAWL=34,DEPLOYMENT=2
+use	DEPLOYMENT	20
+authorize	custom_write	medium	0	1	RETRY=38,CAPABILITY_CREATION=55
+classify	x	low	1	1
+authorize	  DEPLOY 	bogus	0	0	RETRY=7,DEPENDENCY=65,CRAWL=1
+use	MEMORY	30
+authorize	custom_write	low	0	1	-
+use	MEMORY	4
+limit	CRAWL	15
+authorize	x	Critical	0	1	DEPENDENCY=55
+limit	CRAWL	2
+authorize	List	-	0	1	TIME=3,DEPENDENCY=39,DEPLOYMENT=52
+classify	logs	low	0	1
+classify	get	High	0	0
+classify	delete	 high	1	1
+limit	CRAWL	6
+summary
+use	COMPUTE	1
+use	COMPUTE	1
+authorize	read	-	0	0	COMPUTE=1
+authorize	read	-	0	0	COMPUTE=2
+authorize	custom_write	SAFE	0	0	-
+authorize	custom_write	CRITICAL	0	0	-
+authorize	deploy	SAFE	0	0	-
+authorize	logs	-	1	1	-
+authorize	custom	-	1	0	-
+authorize	custom	-	0	1	-
+authorize	custom	-	0	0	-
+authorize	custom	-	0	0	TIME=60
+authorize	custom	-	0	0	TIME=61
+authorize	custom	-	0	0	TIME=-5
+use	TIME	-5
+use	RETRY	2
+use	RETRY	1
+limit	RETRY	0
+use	RETRY	0
+summary
+classify	read	SAFE	0	0
+classify	read	-	1	1
+classify	custom	-	1	1
+classify	custom	-	0	1
+classify	custom	high	0	0
+classify	custom	 HIGH	0	0
+classify	custom	bogus	1	0
+bogus
