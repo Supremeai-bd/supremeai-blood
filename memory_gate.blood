@@ -7,6 +7,9 @@
 ///   rather than a fixed-point approximation.
 /// - `std.Map` preserves insertion order when nothing is removed, so term-vector dot products and
 ///   squared-norm sums evaluate in the same first-seen token order as Python's `Counter` / `dict`.
+/// - `cosine` uses Neumaier compensated summation (`CompSum`), matching CPython 3.12's built-in
+///   `sum()` for `float` iterables (naive left-to-right `+=` disagrees with CPython 3.12 on
+///   1-ULP `threshold=1.0` exact-match boundary cases; see UB-030).
 /// - `MemoryGate.new` clamps via `std.f64.max(0.0, std.f64.min(1.0, threshold))`, matching
 ///   Python's `max(0.0, min(1.0, float(threshold)))` on finite values, `-0.0`, `±inf`, and `NaN`.
 ///
@@ -133,36 +136,61 @@ priv fn compute_tfidf(tokens: [str], idf: Map<str, f64>) -> Map<str, f64> {
     vec
 }
 
+priv fn fabs(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+/// Neumaier compensated float accumulator, matching CPython 3.12's built-in `sum()`.
+@derive(Copy)
+priv struct CompSum {
+    s: f64,
+    c: f64,
+}
+
+priv fn CompSum.add(mut acc: CompSum, x: f64) {
+    let t = acc.s + x
+    if fabs(acc.s) >= fabs(x) {
+        acc.c += (acc.s - t) + x
+    } else {
+        acc.c += (x - t) + acc.s
+    }
+    acc.s = t
+}
+
+priv fn CompSum.total(acc: CompSum) -> f64 {
+    acc.s + acc.c
+}
+
 /// Port of `_cosine`: dot product over shared keys divided by `sqrt(sum(a^2)) * sqrt(sum(b^2))`.
 priv fn cosine(a: Map<str, f64>, b: Map<str, f64>) -> f64 {
     if a.is_empty() || b.is_empty() {
         return 0.0
     }
-    let dot: f64 = 0.0
+    let dot = CompSum { s: 0.0, c: 0.0 }
     let a_keys = a.keys_view()
     let a_vals = a.values_view()
     for i in 0..a_keys.len() {
         match b.lookup_str(a_keys[i]) {
             .Some(bv) => {
-                dot += a_vals[i] * bv
+                dot.add(a_vals[i] * bv)
             },
             .None => {},
         }
     }
-    let sum_a: f64 = 0.0
+    let sum_a = CompSum { s: 0.0, c: 0.0 }
     for v in a_vals {
-        sum_a += v * v
+        sum_a.add(v * v)
     }
-    let sum_b: f64 = 0.0
+    let sum_b = CompSum { s: 0.0, c: 0.0 }
     for v in b.values_view() {
-        sum_b += v * v
+        sum_b.add(v * v)
     }
-    let na = std.f64.sqrt(sum_a)
-    let nb = std.f64.sqrt(sum_b)
+    let na = std.f64.sqrt(sum_a.total())
+    let nb = std.f64.sqrt(sum_b.total())
     if na == 0.0 || nb == 0.0 {
         return 0.0
     }
-    dot / (na * nb)
+    dot.total() / (na * nb)
 }
 
 /// Cosine TF-IDF similarity for a single `(query, content)` pair (`docs = [q_tokens, c_tokens]`).
