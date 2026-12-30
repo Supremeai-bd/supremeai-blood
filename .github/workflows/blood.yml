@@ -40,16 +40,6 @@ jobs:
           set -o pipefail
           blood lint 2>&1 | tee build/blood-lint.log
 
-      # TEMPORARY DEBUG (remove after reading): post the failing log as a commit comment
-      - name: TEMP post check log
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          { echo '```'; tail -c 30000 build/blood-check.log; echo '```'; } > build/check-comment.md
-          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments -F body=@build/check-comment.md
-          for f in build/blood-lint.log; do [ -f "$f" ] && { echo '```'; tail -c 30000 "$f"; echo '```'; } > build/parity-comment.md && gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments -F body=@build/parity-comment.md; done || true
-
       - name: Unit tests
         run: |
           set -o pipefail

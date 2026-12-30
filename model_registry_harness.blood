@@ -75,7 +75,7 @@ priv fn run(text: str) -> str {
                 out.push("override\n")
             } else if f[0] == "build" {
                 try {
-                    let rows = model_registry.build(patches)?
+                    let _rows = model_registry.build(patches)?
                     out.push("ok\n")
                 } catch {
                     model_registry.RegError { .. } => out.push("err\n"),
