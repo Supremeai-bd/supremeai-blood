@@ -1,0 +1,209 @@
+/// Port of the pure part of `apps/core/mcp_runtime/mcp_audit.py` (supremeai @ 9d5065c).
+///
+/// In scope: the entry (validation, defaults, `to_dict` as JSON) and the in-memory buffer with its flush threshold.
+/// Out of scope (side effects, not results): the file logger, the Supabase upsert, and the hash-chain sink.
+///
+/// Differences, all deliberate:
+/// - `id` and `timestamp` are passed in (uuid4 and datetime.now are not reproducible).
+/// - `server` is `Option<str>`. `None` means MCP_SERVER_NAME is unset, which gives the default.
+/// - `latency_ms` (float, `round(x, 2)`) becomes `i64` centi-milliseconds. JSON output reproduces
+///   Python's float repr for those values (`12.3`, `12.0`, `-0.05`). Magnitudes must stay below 1e15 ms,
+///   above which Python switches to exponent notation.
+/// - The buffer stores rendered JSON rows. Flushing returns the row count and clears the buffer.
+///   The Python flush clears the buffer even when the Supabase upsert fails (see UPSTREAM_BUGS.md, UB-014).
+namespace mcp_audit
+
+pub struct AuditEntry {
+    pub id: str,
+    pub timestamp: str,
+    pub tool_name: str,
+    pub decision: str,
+    pub risk_level: str,
+    pub latency_centi: i64,
+    pub error: Option<str>,
+    pub tenant_id: str,
+    pub server: str,
+    pub agent_id: str,
+    pub client_role: str,
+    pub provider: str,
+    pub args_hash: str,
+    pub result_status: str,
+    pub result_ref: Option<str>,
+    pub hitl_required: bool,
+    pub hitl_approver: Option<str>,
+}
+
+pub struct AuditError {
+    pub why: str,
+}
+
+pub struct AuditBuffer {
+    pub rows: Vec<str>,
+    pub threshold: u64,
+}
+
+pub fn AuditBuffer.new(threshold: u64) -> AuditBuffer {
+    let rows: Vec<str> = []
+    AuditBuffer { rows: rows, threshold: threshold }
+}
+
+priv fn truthy(v: Option<str>) -> bool {
+    if v is .Some(x) {
+        return x.len() > 0
+    }
+    false
+}
+
+/// Python `a or b` for strings.
+priv fn or_else(v: str, d: str) -> str {
+    if v.len() > 0 {
+        return v.clone()
+    }
+    d.clone()
+}
+
+/// Python `MCPAuditEntry(...)` constructor. Fails on an empty or "default" tenant, as Python raises ValueError.
+pub fn AuditEntry.new(
+    id: str,
+    timestamp: str,
+    tool_name: str,
+    decision: str,
+    risk_level: str,
+    latency_centi: i64,
+    error: Option<str>,
+    tenant_id: Option<str>,
+    server_env: Option<str>,
+    agent_id: str,
+    client_role: str,
+    provider: str,
+    args_hash: str,
+    result_status: str,
+    result_ref: Option<str>,
+    hitl_required: bool,
+    hitl_approver: Option<str>,
+) -> AuditEntry fails { AuditError } {
+    let tenant = ""
+    if tenant_id is .Some(t) {
+        tenant = t.trim()
+    }
+    if tenant.len() == 0 || tenant == "default" {
+        fail AuditError { why: "MCP audit requires an explicit tenant_id" }
+    }
+    let rs = result_status.clone()
+    if rs.len() == 0 {
+        if truthy(error.clone()) {
+            rs = "error"
+        } else {
+            rs = "ok"
+        }
+    }
+    let server = "supremeai-mcp"
+    if server_env is .Some(s) {
+        server = s.clone()
+    }
+    AuditEntry {
+        id: id.clone(),
+        timestamp: timestamp.clone(),
+        tool_name: tool_name.clone(),
+        decision: decision.clone(),
+        risk_level: risk_level.clone(),
+        latency_centi: latency_centi,
+        error: error.clone(),
+        tenant_id: tenant,
+        server: server,
+        agent_id: or_else(agent_id, "unknown"),
+        client_role: or_else(client_role, "agent"),
+        provider: or_else(provider, "unknown"),
+        args_hash: args_hash.clone(),
+        result_status: rs,
+        result_ref: result_ref.clone(),
+        hitl_required: hitl_required,
+        hitl_approver: hitl_approver.clone(),
+    }
+}
+
+/// Centi-milliseconds as Python's repr of the rounded float: `1230` -> `12.3`, `1200` -> `12.0`, `-5` -> `-0.05`.
+priv fn fmt_centi(c: i64) -> str {
+    let neg = c < 0
+    let a: i64 = c
+    if neg {
+        a = 0 - c
+    }
+    let ip = a / 100
+    let fr = a % 100
+    let t = fr / 10
+    let u = fr % 10
+    let body = "${ip}.${t}"
+    if u != 0 {
+        body = "${ip}.${t}${u}"
+    }
+    if neg {
+        return "-${body}"
+    }
+    body
+}
+
+priv fn bool_json(b: bool) -> str {
+    if b {
+        return "true"
+    }
+    "false"
+}
+
+priv fn opt_json(v: Option<str>) -> str {
+    if v is .Some(x) {
+        return json_helpers.json_str(x)
+    }
+    "null"
+}
+
+priv fn sfield(key: str, v: str) -> json_helpers.JsonField {
+    json_helpers.JsonField { key: key.clone(), raw: json_helpers.json_str(v) }
+}
+
+priv fn rfield(key: str, raw: str) -> json_helpers.JsonField {
+    json_helpers.JsonField { key: key.clone(), raw: raw.clone() }
+}
+
+/// Python `to_dict()` rendered with `json.dumps(..., ensure_ascii=False)`.
+pub fn AuditEntry.to_json(e: AuditEntry) -> str {
+    let hitl_fields: Vec<json_helpers.JsonField> = []
+    hitl_fields.push(rfield("required", bool_json(e.hitl_required)))
+    hitl_fields.push(rfield("approver", opt_json(e.hitl_approver.clone())))
+    let hitl = json_helpers.json_object(hitl_fields)
+    let fields: Vec<json_helpers.JsonField> = []
+    fields.push(sfield("id", e.id))
+    fields.push(sfield("timestamp", e.timestamp))
+    fields.push(sfield("tool_name", e.tool_name))
+    fields.push(sfield("decision", e.decision))
+    fields.push(sfield("risk_level", e.risk_level))
+    fields.push(rfield("latency_ms", fmt_centi(e.latency_centi)))
+    fields.push(rfield("error", opt_json(e.error.clone())))
+    fields.push(sfield("tenant_id", e.tenant_id))
+    fields.push(sfield("server", e.server))
+    fields.push(sfield("agent_id", e.agent_id))
+    fields.push(sfield("client_role", e.client_role))
+    fields.push(sfield("provider", e.provider))
+    fields.push(sfield("args_hash", e.args_hash))
+    fields.push(sfield("result_status", e.result_status))
+    fields.push(rfield("result_ref", opt_json(e.result_ref.clone())))
+    fields.push(rfield("hitl", hitl))
+    json_helpers.json_object(fields)
+}
+
+/// Python `MCPAuditLogger.log`: append, then flush when the buffer reaches the threshold.
+/// Returns the flushed row count when a flush happened.
+pub fn AuditBuffer.log(mut b: AuditBuffer, e: AuditEntry) -> Option<u64> {
+    b.rows.push(AuditEntry.to_json(e))
+    if b.rows.len() >= b.threshold {
+        return .Some(AuditBuffer.flush(mut b))
+    }
+    .None
+}
+
+/// Python `flush()` without a Supabase sink: returns the number of rows and clears the buffer.
+pub fn AuditBuffer.flush(mut b: AuditBuffer) -> u64 {
+    let n = b.rows.len()
+    b.rows.clear()
+    n
+}
