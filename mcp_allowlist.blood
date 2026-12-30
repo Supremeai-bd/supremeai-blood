@@ -81,7 +81,7 @@ pub fn get_mcp_servers(envs: Vec<EnvVar>) -> Vec<McpServer> {
     ro_args.push("GITHUB_PERSONAL_ACCESS_TOKEN")
     ro_args.push("-e")
     ro_args.push("GITHUB_READ_ONLY")
-    ro_args.push(github_image)
+    ro_args.push(github_image.clone())
     let ro_env: Vec<EnvVar> = []
     ro_env.push(env_var("GITHUB_PERSONAL_ACCESS_TOKEN", getenv(envs, "GITHUB_READONLY_TOKEN")))
     ro_env.push(env_var("GITHUB_READ_ONLY", "1"))
@@ -99,7 +99,7 @@ pub fn get_mcp_servers(envs: Vec<EnvVar>) -> Vec<McpServer> {
     gh_args.push("--rm")
     gh_args.push("-e")
     gh_args.push("GITHUB_PERSONAL_ACCESS_TOKEN")
-    gh_args.push(github_image)
+    gh_args.push(github_image.clone())
     let gh_env: Vec<EnvVar> = []
     gh_env.push(env_var("GITHUB_PERSONAL_ACCESS_TOKEN", getenv(envs, "GITHUB_TOKEN")))
     let gh_paths: Vec<str> = []
