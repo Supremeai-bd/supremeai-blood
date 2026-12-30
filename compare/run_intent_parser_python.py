@@ -57,6 +57,7 @@ def main() -> int:
         try:
             if op == "msg":
                 hist.append({"role": f[1], "content": f[2]})
+                out.append("")  # one output line per op (the parity check counts lines)
             elif op == "parse":
                 a = parser.parse_meta_cognition(f[1], list(hist))
                 hist = []

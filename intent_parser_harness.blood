@@ -1,5 +1,5 @@
 /// Parity harness for the intent_parser port. Script lines (TAB-separated):
-///   msg<TAB>ROLE<TAB>CONTENT   -> adds a history message for the next `parse`
+///   msg<TAB>ROLE<TAB>CONTENT   -> adds a history message for the next `parse` (one empty line)
 ///   parse<TAB>TASK             -> one `render` line (history consumed: later parses see only newer messages)
 ///   ctx<TAB>K=V...             -> extract_context over the pairs; one line
 /// Format matches `compare/run_intent_parser_python.py`.
@@ -66,6 +66,7 @@ priv fn run(text: str) -> str {
             let op = f[0]
             if op == "msg" {
                 hist.push(intent_parser.ChatMsg { role: f[1].clone(), content: f[2].clone() })
+                out.push("")
             } else if op == "parse" {
                 let window: Vec<intent_parser.ChatMsg> = []
                 let idx: u64 = 0
