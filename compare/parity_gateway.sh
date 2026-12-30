@@ -1,10 +1,12 @@
 # Agent B (gateway side): circuit breaker (+ fixed), sanitization, rate limit (+ fixed),
-# model_horizon, model_registry, dynamic_llm_router tombstone, memory_gate, dual_pool_priority_router.
+# model_horizon, model_registry, dynamic_llm_router tombstone, memory_gate,
+# dual_pool_priority_router, provider_chain.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
 suite memory_gate compare/corpus/memory_gate.txt compare/run_memory_gate_python.py memory_gate_harness.main
 suite dual_pool_priority_router compare/corpus/dual_pool_priority_router.txt compare/run_dual_pool_priority_router_python.py dual_pool_priority_router_harness.main
+suite provider_chain compare/corpus/provider_chain.txt compare/run_provider_chain_python.py provider_chain_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

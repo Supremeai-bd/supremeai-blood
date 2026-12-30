@@ -1,0 +1,574 @@
+/// Port of `apps/gateway/provider_chain.py` (supremeai @ 9d5065c): provider failover chain with
+/// honest transition ledger, OpenAI-compatible URL/body normalization, credential resolution +
+/// key-pool collection, per-key rotation, and fail-open CircuitBreaker integration.
+///
+/// Differences, all deliberate:
+/// - Async HTTP transport (`httpx`) is replaced by explicit callbacks (`attempt` / `try_key`);
+///   `execute_chain` and `attempt_with_key_rotation` are synchronous.
+/// - `os.environ` is replaced by an explicit `[EnvEntry]` table (insertion-order `Map`, last-wins).
+/// - `CircuitBreaker` is passed explicitly alongside `use_breaker: bool` and `now: u64` (integer
+///   seconds, reusing `circuit_breaker.blood`).
+/// - `_forwarded_body` operates on pre-encoded `BodyField` entries (key + raw JSON + `is_null`)
+///   instead of parsing arbitrary JSON bytes.
+/// - Upstream quirks (UB-038..UB-041: fail-open dropping first-pass `circuit_open` ledger rows and
+///   never closing the breaker on recovery, 408/520 non-failover passthrough + 3xx as success,
+///   quoted env vars duplicating quoted + unquoted keys and whitespace-only primary key short-
+///   circuiting fallback, and `is_valid_secret` literal `"x*"` prefix check) are preserved verbatim.
+namespace provider_chain
+
+pub struct Endpoint {
+    pub provider: str,
+    pub model: str,
+}
+
+pub struct EnvEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct HeaderEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct BodyField {
+    pub key: str,
+    pub raw_json: str,
+    pub is_null: bool,
+}
+
+pub struct AttemptResult {
+    pub endpoint: Endpoint,
+    pub status: i64,
+    pub headers: Vec<HeaderEntry>,
+    pub body: str,
+    pub latency_ms: i64,
+}
+
+pub struct BaseKeyResolution {
+    pub api_base: Option<str>,
+    pub api_key: Option<str>,
+}
+
+pub enum AttemptOutcome {
+    Ok { result: AttemptResult },
+    TransportError { detail: str },
+}
+
+pub struct LedgerEntry {
+    pub index: u64,
+    pub provider: str,
+    pub model: str,
+    pub outcome: str,
+    pub status: Option<i64>,
+    pub latency_ms: Option<i64>,
+    pub detail: Option<str>,
+}
+
+pub enum ChainOutcome {
+    Ok { result: AttemptResult, ledger: Vec<LedgerEntry> },
+    Exhausted { message: str, ledger: Vec<LedgerEntry> },
+}
+
+/// Port of `FAILOVER_STATUS = frozenset({404, 429, 500, 502, 503, 504})`.
+pub fn is_failover_status(status: i64) -> bool {
+    status == 404
+        || status == 429
+        || status == 500
+        || status == 502
+        || status == 503
+        || status == 504
+}
+
+/// Port of `AttemptResult.retry_after_s`.
+pub fn AttemptResult.retry_after_s(r: AttemptResult) -> Option<f64> {
+    let found: Option<str> = .None
+    for h in r.headers {
+        if h.key == "retry-after" {
+            found = .Some(h.value.clone())
+        }
+    }
+    match found {
+        .None => .None,
+        .Some(ra) => {
+            let trimmed = ra.trim()
+            if trimmed.is_empty() {
+                return .None
+            }
+            try {
+                .Some(std.num.parse_f64(trimmed)?)
+            } catch {
+                std.Malformed { .. } => .None,
+            }
+        },
+    }
+}
+
+/// Port of `service.adaptive_routing.is_valid_secret`.
+pub fn is_valid_secret(value: str) -> bool {
+    if value.len() < 8 {
+        return false
+    }
+    let low = value.lower()
+    if low == "dummy"
+        || low == "unset"
+        || low == "none"
+        || low == "placeholder"
+        || low == "changeme"
+        || low == "undefined"
+        || low == "null"
+    {
+        return false
+    }
+    if low.starts_with("x*") {
+        return false
+    }
+    let lb: [u8] = low
+    let all_x = true
+    for b in lb {
+        if b != 120u8 {
+            all_x = false
+            break
+        }
+    }
+    !all_x
+}
+
+/// Port of `service.adaptive_routing.is_shared_pool_key_env`.
+pub fn is_shared_pool_key_env(env_name: str) -> bool {
+    let u = env_name.upper()
+    !(u.ends_with("_MODEL")
+        || u.ends_with("_BASE_URL")
+        || u.ends_with("_URL")
+        || u.ends_with("_MONITOR"))
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let end = sb.len()
+    while end > 0 && sb[end - 1] == 47u8 {
+        end -= 1
+    }
+    std.text.from_utf8_lossy(std.slice.sub(sb, 0, end))
+}
+
+/// Port of `_completions_url`.
+pub fn completions_url(api_base: str) -> str {
+    let base = rstrip_slashes(api_base)
+    if base.ends_with("/chat/completions") {
+        return base
+    }
+    if base.ends_with("/v1") || base.ends_with("/openai") {
+        return "${base}/chat/completions"
+    }
+    "${base}/v1/chat/completions"
+}
+
+/// Port of `_forwarded_body` on pre-encoded JSON fields.
+pub fn forwarded_body(fields: [BodyField]) -> Vec<BodyField> {
+    let by_key: Map<str, BodyField> = Map.new()
+    for f in fields {
+        by_key.insert_str_view(f.key, f.clone())
+    }
+    let out: Vec<BodyField> = []
+    match by_key.lookup_str("messages") {
+        .Some(mf) => out.push(BodyField {
+            key: "messages",
+            raw_json: mf.raw_json.clone(),
+            is_null: mf.is_null,
+        }),
+        .None => out.push(BodyField { key: "messages", raw_json: "[]", is_null: false }),
+    }
+    out.push(BodyField { key: "stream", raw_json: "false", is_null: false })
+    let keys: Vec<str> = [
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "max_completion_tokens",
+        "stop",
+        "presence_penalty",
+        "frequency_penalty",
+        "seed",
+        "user",
+        "n",
+        "tools",
+        "tool_choice",
+        "response_format",
+    ]
+    for k in keys {
+        match by_key.lookup_str(k) {
+            .Some(bf) => {
+                if !bf.is_null {
+                    out.push(BodyField {
+                        key: k.clone(),
+                        raw_json: bf.raw_json.clone(),
+                        is_null: false,
+                    })
+                }
+            },
+            .None => {},
+        }
+    }
+    out
+}
+
+priv fn env_to_map(env: [EnvEntry]) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    for e in env {
+        m.insert_str_view(e.key, e.value.clone())
+    }
+    m
+}
+
+priv fn is_missing(opt: Option<str>) -> bool {
+    match opt {
+        .None => true,
+        .Some(s) => s.is_empty(),
+    }
+}
+
+priv fn has_str(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn provider_fallback_base(provider: str) -> Option<str> {
+    if provider == "groq" {
+        .Some("https://api.groq.com/openai/v1")
+    } else if provider == "openai" {
+        .Some("https://api.openai.com/v1")
+    } else if provider == "openrouter" {
+        .Some("https://openrouter.ai/api/v1")
+    } else if provider == "gemini" {
+        .Some("https://generativelanguage.googleapis.com/v1beta/openai")
+    } else if provider == "mistral" {
+        .Some("https://api.mistral.ai/v1")
+    } else if provider == "anthropic" {
+        .Some("https://api.anthropic.com/v1")
+    } else if provider == "deepseek" {
+        .Some("https://api.deepseek.com/v1")
+    } else if provider == "cerebras" {
+        .Some("https://api.cerebras.ai/v1")
+    } else if provider == "sambanova" {
+        .Some("https://api.sambanova.ai/v1")
+    } else if provider == "kilo" {
+        .Some("https://ai-gateway.kilo.ai/api/v1")
+    } else if provider == "cohere" {
+        .Some("https://api.cohere.ai/compatibility/v1")
+    } else {
+        .None
+    }
+}
+
+priv fn provider_fallback_keys(provider: str) -> Vec<str> {
+    if provider == "groq" {
+        ["GROQ_API_KEY", "GROQ_API_KEYS"]
+    } else if provider == "openai" {
+        ["OPENAI_API_KEY"]
+    } else if provider == "openrouter" {
+        ["OPENROUTER_API_KEY", "OPENROUTER_API_KEYS"]
+    } else if provider == "gemini" {
+        ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+    } else if provider == "mistral" {
+        ["MISTRAL_API_KEY"]
+    } else if provider == "anthropic" {
+        ["ANTHROPIC_API_KEY"]
+    } else if provider == "deepseek" {
+        ["DEEPSEEK_API_KEY"]
+    } else if provider == "cerebras" {
+        ["CEREBRAS_API_KEY"]
+    } else if provider == "sambanova" {
+        ["SAMBANOVA_API_KEY"]
+    } else if provider == "kilo" {
+        ["KILO_API_KEY", "KILO_API_KEYS"]
+    } else if provider == "cohere" {
+        ["COHERE_API_KEY", "COHERE_API_KEY_2", "COHERE_API_KEY_3", "COHERE_API_KEYS"]
+    } else {
+        []
+    }
+}
+
+priv fn provider_pool_envs(provider: str) -> Vec<str> {
+    if provider == "groq" {
+        ["GROQ_API_KEY", "GROQ_API_KEYS"]
+    } else if provider == "openai" {
+        ["OPENAI_API_KEY"]
+    } else if provider == "openrouter" {
+        ["OPENROUTER_API_KEY", "OPENROUTER_API_KEYS"]
+    } else if provider == "gemini" {
+        ["GEMINI_API_KEY", "GOOGLE_API_KEY", "JULES_API_KEY"]
+    } else if provider == "mistral" {
+        ["MISTRAL_API_KEY"]
+    } else if provider == "anthropic" {
+        ["ANTHROPIC_API_KEY"]
+    } else if provider == "deepseek" {
+        ["DEEPSEEK_API_KEY"]
+    } else if provider == "cerebras" {
+        ["CEREBRAS_API_KEY"]
+    } else if provider == "sambanova" {
+        ["SAMBANOVA_API_KEY"]
+    } else if provider == "kilo" {
+        ["KILO_API_KEY", "KILO_API_KEYS"]
+    } else if provider == "cohere" {
+        ["COHERE_API_KEY", "COHERE_API_KEY_2", "COHERE_API_KEY_3", "COHERE_API_KEYS"]
+    } else {
+        []
+    }
+}
+
+/// Port of `_resolve_provider_base_key`.
+pub fn resolve_provider_base_key(provider: str, env: [EnvEntry]) -> BaseKeyResolution {
+    let m = env_to_map(env)
+    let pu = provider.upper()
+    let api_base = m.lookup_str("SUPREMEAI_PROVIDER_BASE_${pu}")
+    let api_key = m.lookup_str("SUPREMEAI_PROVIDER_KEY_${pu}")
+    match provider_fallback_base(provider) {
+        .Some(fb_base) => {
+            if is_missing(api_base) || is_missing(api_key) {
+                if is_missing(api_base) {
+                    api_base = .Some(fb_base)
+                }
+                if is_missing(api_key) {
+                    for k in provider_fallback_keys(provider) {
+                        let v = m.lookup_str(k) ?? ""
+                        if !v.is_empty() {
+                            let parts = v.split(",")
+                            api_key = .Some(parts[0].trim().clone())
+                            break
+                        }
+                    }
+                }
+            }
+        },
+        .None => {},
+    }
+    BaseKeyResolution { api_base, api_key }
+}
+
+priv fn strip_quotes(s: str) -> str {
+    let sb: [u8] = s
+    let lo: u64 = 0
+    let hi = sb.len()
+    while lo < hi && (sb[lo] == 34u8 || sb[lo] == 39u8) {
+        lo += 1
+    }
+    while hi > lo && (sb[hi - 1] == 34u8 || sb[hi - 1] == 39u8) {
+        hi -= 1
+    }
+    std.text.from_utf8_lossy(std.slice.sub(sb, lo, hi))
+}
+
+priv fn matches_wildcard_prefix(key_upper: str, pat_upper: str) -> bool {
+    if key_upper == pat_upper {
+        return true
+    }
+    let kb: [u8] = key_upper
+    key_upper.starts_with(pat_upper) && kb.len() > pat_upper.len() && kb[pat_upper.len()] == 95u8
+}
+
+priv fn push_csv_keys(raw: str, mut keys: Vec<str>) {
+    for part in raw.split(",") {
+        let p = part.trim()
+        if is_valid_secret(p) && !has_str(keys, p) {
+            keys.push(p.clone())
+        }
+    }
+}
+
+/// Port of `_collect_provider_keys`.
+pub fn collect_provider_keys(provider: str, api_key: Option<str>, env: [EnvEntry]) -> Vec<str> {
+    let m = env_to_map(env)
+    let keys: Vec<str> = []
+    match api_key {
+        .Some(k) => {
+            if is_valid_secret(k) {
+                keys.push(k.clone())
+            }
+        },
+        .None => {},
+    }
+    let pu = provider.upper()
+    let raw_pool = m.lookup_str("SUPREMEAI_PROVIDER_KEY_${pu}") ?? ""
+    push_csv_keys(raw_pool, mut keys)
+    for env_name in provider_pool_envs(provider) {
+        let raw = m.lookup_str(env_name) ?? ""
+        push_csv_keys(raw, mut keys)
+    }
+    let scan_prefixes: Vec<str> = ["${pu}_API_KEY", "${pu}_KEY"]
+    if provider == "gemini" {
+        scan_prefixes.push("GOOGLE_API_KEY")
+        scan_prefixes.push("JULES_API_KEY")
+    }
+    let env_names = m.keys()
+    for pat in scan_prefixes {
+        for env_k in env_names {
+            if matches_wildcard_prefix(env_k.upper(), pat) && is_shared_pool_key_env(env_k) {
+                let env_v = m.lookup_str(env_k) ?? ""
+                let stripped = strip_quotes(env_v.trim())
+                push_csv_keys(stripped, mut keys)
+            }
+        }
+    }
+    keys
+}
+
+/// Port of `_default_attempt` key-rotation loop (excluding `web` relay and HTTP socket I/O).
+pub fn attempt_with_key_rotation(
+    endpoint: Endpoint,
+    env: [EnvEntry],
+    try_key: |str, str| -> AttemptOutcome,
+) -> AttemptOutcome {
+    let provider = endpoint.provider.lower()
+    let res = resolve_provider_base_key(provider, env)
+    let keys = collect_provider_keys(provider, res.api_key, env)
+    let api_base = match res.api_base {
+        .Some(b) => if b.is_empty() { "" } else { b.clone() },
+        .None => "",
+    }
+    if api_base.is_empty() || keys.len() == 0 {
+        return AttemptOutcome.TransportError {
+            detail: "provider ${endpoint.provider} not configured (set SUPREMEAI_PROVIDER_BASE_/KEY_)",
+        }
+    }
+    let url = completions_url(api_base)
+    let last_result: Option<AttemptResult> = .None
+    for key in keys {
+        match try_key(url, key) {
+            .TransportError { .. } => continue,
+            .Ok { result } => {
+                if result.status < 400 {
+                    return AttemptOutcome.Ok { result }
+                }
+                if result.status != 401 && result.status != 403 && result.status != 429 {
+                    return AttemptOutcome.Ok { result }
+                }
+                last_result = .Some(result)
+            },
+        }
+    }
+    match last_result {
+        .Some(r) => AttemptOutcome.Ok { result: r },
+        .None => AttemptOutcome.TransportError {
+            detail: "provider ${endpoint.provider} transport failed on all keys",
+        },
+    }
+}
+
+priv fn take_chars(s: str, max_chars: u64) -> str {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < n && count < max_chars {
+        let b = sb[i]
+        let step: u64 = if b < 0x80u8 {
+            1
+        } else if b < 0xE0u8 {
+            2
+        } else if b < 0xF0u8 {
+            3
+        } else {
+            4
+        }
+        if i + step > n {
+            break
+        }
+        i += step
+        count += 1
+    }
+    std.text.from_utf8_lossy(std.slice.sub(sb, 0, i))
+}
+
+/// Port of `execute_chain` with explicit `CircuitBreaker` + `now` and injected `attempt` callback.
+pub fn execute_chain(
+    chain: [Endpoint],
+    use_breaker: bool,
+    mut cb: circuit_breaker.CircuitBreaker,
+    now: u64,
+    attempt: |Endpoint| -> AttemptOutcome,
+) -> ChainOutcome {
+    let active_breaker = use_breaker
+    while true {
+        let ledger: Vec<LedgerEntry> = []
+        let skipped_open: u64 = 0
+        let idx: u64 = 0
+        for ep in chain {
+            let cur = idx
+            idx += 1
+            let provider = ep.provider
+            if active_breaker && !cb.allow(provider, now) {
+                skipped_open += 1
+                ledger.push(LedgerEntry {
+                    index: cur,
+                    provider: provider.clone(),
+                    model: ep.model.clone(),
+                    outcome: "circuit_open",
+                    status: .None,
+                    latency_ms: .None,
+                    detail: .None,
+                })
+                continue
+            }
+            match attempt(ep) {
+                .TransportError { detail } => {
+                    if active_breaker {
+                        cb.record_failure(provider, now)
+                    }
+                    ledger.push(LedgerEntry {
+                        index: cur,
+                        provider: provider.clone(),
+                        model: ep.model.clone(),
+                        outcome: "transport_error",
+                        status: .None,
+                        latency_ms: .None,
+                        detail: .Some(take_chars(detail, 200)),
+                    })
+                },
+                .Ok { result } => {
+                    let is_ok = result.status < 400
+                    ledger.push(LedgerEntry {
+                        index: cur,
+                        provider: ep.provider.clone(),
+                        model: ep.model.clone(),
+                        outcome: if is_ok { "success" } else { "provider_error" },
+                        status: .Some(result.status),
+                        latency_ms: .Some(result.latency_ms),
+                        detail: .None,
+                    })
+                    if is_ok {
+                        if active_breaker {
+                            cb.record_success(provider)
+                        }
+                        return ChainOutcome.Ok { result, ledger }
+                    }
+                    if is_failover_status(result.status)
+                        || result.status == 401
+                        || result.status == 403
+                    {
+                        if active_breaker {
+                            cb.record_failure(provider, now)
+                        }
+                    } else {
+                        return ChainOutcome.Ok { result, ledger }
+                    }
+                },
+            }
+        }
+        if active_breaker && skipped_open > 0 && skipped_open == chain.len() {
+            active_breaker = false
+            continue
+        }
+        return ChainOutcome.Exhausted {
+            message: "all providers in the chain failed \u{2014} 502 upstream (zero silent fallback)",
+            ledger,
+        }
+    }
+    ChainOutcome.Exhausted {
+        message: "all providers in the chain failed \u{2014} 502 upstream (zero silent fallback)",
+        ledger: [],
+    }
+}

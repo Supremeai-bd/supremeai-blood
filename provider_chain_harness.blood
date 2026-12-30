@@ -1,0 +1,345 @@
+/// Parity harness for the provider_chain port. Script lines (TAB-separated):
+///   url<TAB>API_BASE
+///   failover<TAB>STATUS
+///   secret<TAB>VALUE
+///   shared<TAB>ENV_NAME
+///   retry_after[<TAB>K=V ...]
+///   body[<TAB>K=RAW_JSON ...]
+///   resolve<TAB>PROVIDER[<TAB>K=V ...]
+///   collect<TAB>PROVIDER<TAB>API_KEY_OPT[<TAB>K=V ...]
+///   cb_init<TAB>THRESH<TAB>COOLDOWN<TAB>HALF_OPEN
+///   cb_fail<TAB>NOW<TAB>PROVIDER
+///   cb_ok<TAB>PROVIDER
+///   cb_state<TAB>PROVIDER
+///   exec<TAB>NOW<TAB>USE_CB<TAB>CHAIN_SPEC<TAB>CALL_OUTCOMES
+///   rotate<TAB>PROVIDER<TAB>MODEL<TAB>CALL_OUTCOMES[<TAB>K=V ...]
+/// Format matches `compare/run_provider_chain_python.py`.
+namespace provider_chain_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn pi64(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn pu64(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0u64
+}
+
+priv fn split_first_eq(raw: str) -> (str, str) {
+    let sb: [u8] = raw
+    let i: u64 = 0
+    while i < sb.len() && sb[i] != 61u8 {
+        i += 1
+    }
+    if i == sb.len() {
+        return (raw.clone(), "")
+    }
+    let k = std.text.from_utf8_lossy(std.slice.sub(sb, 0, i))
+    let v = std.text.from_utf8_lossy(std.slice.sub(sb, i + 1, sb.len()))
+    (k, v)
+}
+
+priv fn parse_env(f: [str], from: u64) -> Vec<provider_chain.EnvEntry> {
+    let out: Vec<provider_chain.EnvEntry> = []
+    for i in from..f.len() {
+        let (k, v) = split_first_eq(f[i])
+        out.push(provider_chain.EnvEntry { key: k, value: v })
+    }
+    out
+}
+
+priv fn fmt_opt_str(opt: Option<str>) -> str {
+    match opt {
+        .None => "NONE",
+        .Some(s) => if s.is_empty() { "EMPTY" } else { s.clone() },
+    }
+}
+
+priv fn fmt_f64_opt(opt: Option<f64>) -> str {
+    match opt {
+        .None => "none",
+        .Some(v) => {
+            if v != v {
+                "nan"
+            } else if v > 1.0e308 {
+                "inf"
+            } else if v < -1.0e308 {
+                "-inf"
+            } else {
+                std.text.fmt_f64_fixed_ties_even(v, 6u64)
+            }
+        },
+    }
+}
+
+priv fn op_retry_after(f: [str]) -> str {
+    let headers: Vec<provider_chain.HeaderEntry> = []
+    for i in 1..f.len() {
+        let (k, v) = split_first_eq(f[i])
+        headers.push(provider_chain.HeaderEntry { key: k, value: v })
+    }
+    let r = provider_chain.AttemptResult {
+        endpoint: provider_chain.Endpoint { provider: "p", model: "m" },
+        status: 429,
+        headers,
+        body: "",
+        latency_ms: 0,
+    }
+    fmt_f64_opt(r.retry_after_s())
+}
+
+priv fn op_body(f: [str]) -> str {
+    let fields: Vec<provider_chain.BodyField> = []
+    for i in 1..f.len() {
+        let (k, v) = split_first_eq(f[i])
+        fields.push(provider_chain.BodyField { key: k, raw_json: v.clone(), is_null: v == "null" })
+    }
+    let res = provider_chain.forwarded_body(fields)
+    let out = ""
+    let first = true
+    for bf in res {
+        if !first {
+            out.push(";")
+        }
+        first = false
+        out.push("${bf.key}=${bf.raw_json}")
+    }
+    out
+}
+
+priv fn op_resolve(f: [str]) -> str {
+    let env = parse_env(f, 2)
+    let r = provider_chain.resolve_provider_base_key(f[1], env)
+    "base=${fmt_opt_str(r.api_base)} key=${fmt_opt_str(r.api_key)}"
+}
+
+priv fn op_collect(f: [str]) -> str {
+    let ak: Option<str> = if f[2] == "NONE" {
+        .None
+    } else if f[2] == "EMPTY" {
+        .Some("")
+    } else {
+        .Some(f[2].clone())
+    }
+    let env = parse_env(f, 3)
+    let keys = provider_chain.collect_provider_keys(f[1], ak, env)
+    if keys.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for k in keys {
+        if !first {
+            out.push(",")
+        }
+        first = false
+        out.push(k)
+    }
+    out
+}
+
+priv fn parse_chain(spec: str) -> Vec<provider_chain.Endpoint> {
+    let out: Vec<provider_chain.Endpoint> = []
+    if spec == "-" || spec.is_empty() {
+        return out
+    }
+    for item in spec.split(",") {
+        let pm = item.split(":")
+        let prov = if pm.len() > 0 { pm[0].clone() } else { "" }
+        let model = if pm.len() > 1 { pm[1].clone() } else { "" }
+        out.push(provider_chain.Endpoint { provider: prov, model })
+    }
+    out
+}
+
+priv fn parse_outcome_item(raw: str, ep: provider_chain.Endpoint) -> provider_chain.AttemptOutcome {
+    if raw.starts_with("err:") {
+        let sb: [u8] = raw
+        let detail = std.text.from_utf8_lossy(std.slice.sub(sb, 4, sb.len()))
+        return provider_chain.AttemptOutcome.TransportError { detail }
+    }
+    let p = raw.split(":")
+    let status = if p.len() > 1 { pi64(p[1]) } else { 200 }
+    let lat = if p.len() > 2 { pi64(p[2]) } else { 0 }
+    let body = if p.len() > 3 { p[3].clone() } else { "" }
+    provider_chain.AttemptOutcome.Ok {
+        result: provider_chain.AttemptResult {
+            endpoint: ep.clone(),
+            status,
+            headers: [],
+            body,
+            latency_ms: lat,
+        },
+    }
+}
+
+priv fn fmt_ledger(entries: [provider_chain.LedgerEntry]) -> str {
+    let out = "["
+    let first = true
+    for e in entries {
+        if !first {
+            out.push(";")
+        }
+        first = false
+        let st = match e.status {
+            .Some(v) => "${v}",
+            .None => "-",
+        }
+        let lat = match e.latency_ms {
+            .Some(v) => "${v}",
+            .None => "-",
+        }
+        let det = match e.detail {
+            .Some(s) => s.clone(),
+            .None => "-",
+        }
+        out.push("${e.index}:${e.provider}:${e.model}:${e.outcome}:${st}:${lat}:${det}")
+    }
+    out.push("]")
+    out
+}
+
+priv fn join_csv(xs: [str]) -> str {
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(",")
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+priv fn op_exec(mut cb: circuit_breaker.CircuitBreaker, f: [str]) -> str {
+    let now = pu64(f[1])
+    let use_cb = f[2] == "1"
+    let chain = parse_chain(f[3])
+    let specs: Vec<str> = []
+    if f.len() > 4 && f[4] != "-" && !f[4].is_empty() {
+        for part in f[4].split(";") {
+            specs.push(part.clone())
+        }
+    }
+    let call_idx: u64 = 0
+    let calls: Vec<str> = []
+    let outcome = provider_chain.execute_chain(
+        chain,
+        use_cb,
+        mut cb,
+        now,
+        |ep: provider_chain.Endpoint| -> provider_chain.AttemptOutcome {
+            calls.push("${ep.provider}:${ep.model}")
+            let cur = call_idx
+            call_idx += 1
+            if cur < specs.len() {
+                parse_outcome_item(specs[cur], ep)
+            } else {
+                provider_chain.AttemptOutcome.TransportError { detail: "no_more_outcomes" }
+            }
+        },
+    )
+    let calls_str = join_csv(calls)
+    match outcome {
+        .Ok { result, .. } =>
+            "OK ${result.endpoint.provider}:${result.endpoint.model} ${result.status} ${result.latency_ms} ${result.body} calls=[${calls_str}]",
+        .Exhausted { message, ledger } =>
+            "EXHAUSTED ${message} ledger=${fmt_ledger(ledger)} calls=[${calls_str}]",
+    }
+}
+
+priv fn op_rotate(f: [str]) -> str {
+    let ep = provider_chain.Endpoint { provider: f[1].clone(), model: f[2].clone() }
+    let specs: Vec<str> = []
+    if f[3] != "-" && !f[3].is_empty() {
+        for part in f[3].split(";") {
+            specs.push(part.clone())
+        }
+    }
+    let env = parse_env(f, 4)
+    let call_idx: u64 = 0
+    let tried: Vec<str> = []
+    let res = provider_chain.attempt_with_key_rotation(
+        ep,
+        env,
+        |url: str, key: str| -> provider_chain.AttemptOutcome {
+            tried.push("${url}|${key}")
+            let cur = call_idx
+            call_idx += 1
+            if cur < specs.len() {
+                parse_outcome_item(specs[cur], ep)
+            } else {
+                provider_chain.AttemptOutcome.TransportError { detail: "no_more_outcomes" }
+            }
+        },
+    )
+    let tried_str = join_csv(tried)
+    match res {
+        .Ok { result } => "OK ${result.status} ${result.body} tried=[${tried_str}]",
+        .TransportError { detail } => "ERR ${detail} tried=[${tried_str}]",
+    }
+}
+
+priv fn run(text: str) -> str {
+    let cb = circuit_breaker.CircuitBreaker.new(3, 60, 1)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0]
+            if op == "url" {
+                out.push(provider_chain.completions_url(f[1]))
+            } else if op == "failover" {
+                out.push(if provider_chain.is_failover_status(pi64(f[1])) { "1" } else { "0" })
+            } else if op == "secret" {
+                out.push(if provider_chain.is_valid_secret(f[1]) { "1" } else { "0" })
+            } else if op == "shared" {
+                out.push(if provider_chain.is_shared_pool_key_env(f[1]) { "1" } else { "0" })
+            } else if op == "retry_after" {
+                out.push(op_retry_after(f))
+            } else if op == "body" {
+                out.push(op_body(f))
+            } else if op == "resolve" {
+                out.push(op_resolve(f))
+            } else if op == "collect" {
+                out.push(op_collect(f))
+            } else if op == "cb_init" {
+                cb = circuit_breaker.CircuitBreaker.new(pu64(f[1]), pu64(f[2]), pu64(f[3]))
+                out.push("ok")
+            } else if op == "cb_fail" {
+                cb.record_failure(f[2], pu64(f[1]))
+                out.push(cb.state_of(f[2]).as_str())
+            } else if op == "cb_ok" {
+                cb.record_success(f[1])
+                out.push(cb.state_of(f[1]).as_str())
+            } else if op == "cb_state" {
+                out.push(cb.state_of(f[1]).as_str())
+            } else if op == "exec" {
+                out.push(op_exec(mut cb, f))
+            } else if op == "rotate" {
+                out.push(op_rotate(f))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
