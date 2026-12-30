@@ -1,0 +1,34 @@
+/// Unit tests for the FIXED circuit breaker (UB-001, UB-002).
+namespace circuit_breaker_fixed
+
+test "UB-001: a lost half-open probe expires and a new probe is admitted" {
+    let cb = CircuitBreaker.new(1, 10, 1)
+    cb.record_failure("p", 0)
+    assert cb.allow("p", 10)
+    assert !cb.allow("p", 11)
+    assert cb.allow("p", 20)
+}
+
+test "UB-001: a probe that reports back still closes the circuit" {
+    let cb = CircuitBreaker.new(1, 10, 1)
+    cb.record_failure("p", 0)
+    assert cb.allow("p", 10)
+    cb.record_success("p")
+    assert cb.state_of("p") == CircuitState.Closed
+    assert cb.allow("p", 11)
+}
+
+test "UB-002: a late failure while OPEN does not extend the cooldown" {
+    let cb = CircuitBreaker.new(1, 10, 1)
+    cb.record_failure("q", 0)
+    cb.record_failure("q", 9)
+    assert cb.allow("q", 10)
+}
+
+test "UB-002: CLOSED to OPEN still starts the cooldown" {
+    let cb = CircuitBreaker.new(2, 10, 1)
+    cb.record_failure("r", 0)
+    cb.record_failure("r", 5)
+    assert !cb.allow("r", 14)
+    assert cb.allow("r", 15)
+}

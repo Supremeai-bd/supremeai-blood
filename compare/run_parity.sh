@@ -33,5 +33,11 @@ suite() {
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
+# FIXED variant (UB-001, UB-002): must match its own Python reference exactly.
+suite circuit_breaker_fixed compare/corpus/circuit_breaker.txt compare/run_python_fixed.py fixed_harness.main
+
+# Informational: how many operations the fix changes vs upstream (not a pass/fail gate).
+echo "== fix impact (upstream vs fixed, Python only) =="
+python3 compare/measure_fix.py || status=1
 
 exit $status
