@@ -106,20 +106,14 @@ pub fn has(id: str) -> bool {
     false
 }
 
-/// Python `ModelHorizonRegistry.get`. Duplicate ids: the last row wins, as with the dict.
+/// Python `ModelHorizonRegistry.get`. The generator refuses duplicate ids, so the first match is the only match.
 pub fn lookup(id: str) -> Entry fails { HorizonError } {
-    let hit = false
-    let best = Entry { id: "", provider: "", official_cutoff: "", training_freeze: "", status: "", successor: "", retired_on: "" }
     for e in table() {
         if e.id == id {
-            hit = true
-            best = e
+            return e
         }
     }
-    if !hit {
-        fail HorizonError { why: "model not in horizon registry" }
-    }
-    best
+    fail HorizonError { why: "model not in horizon registry" }
 }
 
 /// Python `ModelHorizon.drift_days(as_of)`: days past the training freeze, 0 when not past it.

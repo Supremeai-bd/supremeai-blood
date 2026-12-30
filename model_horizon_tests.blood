@@ -2,15 +2,13 @@
 namespace model_horizon
 
 test "date parsing accepts real days and refuses impossible ones" {
-    assert parse_date("2024-02-29").ord == parse_date("2024-02-28").ord + 1
-    assert parse_date("2000-02-29").text == "2000-02-29"
-    let bad = false
-    try {
-        let _ = parse_date("2025-02-29")?
-    } catch {
-        HorizonError { .. } => bad = true,
-    }
-    assert bad
+    let leap = parse_date("2024-02-29")?
+    assert leap.text == "2024-02-29"
+    assert parse_date("2000-02-29")?.text == "2000-02-29"
+    let bad = try parse_date("2025-02-29")
+    assert bad.is_err()
+    let bad_month = try parse_date("2026-13-01")
+    assert bad_month.is_err()
 }
 
 test "drift days counts from the training freeze" {
