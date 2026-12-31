@@ -35,11 +35,6 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
-      - name: TEMP debug check output
-        if: failure()
-        run: |
-          grep -v '^\s*$' build/blood-check.log | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
-
       - name: Lint
         run: |
           set -o pipefail
@@ -50,22 +45,10 @@ jobs:
           set -o pipefail
           blood test 2>&1 | tee build/blood-test.log
 
-      - name: TEMP debug test output
-        if: failure()
-        run: |
-          grep -v '^\s*$' build/blood-test.log | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
-
       - name: Python vs Blood parity
         run: |
           set -o pipefail
           bash compare/run_parity.sh 2>&1 | tee build/blood-parity.log
-
-      - name: TEMP debug parity output
-        if: failure()
-        run: |
-          echo "::error::RES $(grep -E 'PARITY (FAIL|OK)' build/blood-parity.log | tr '\n' ';' | cut -c1-1500)"
-          echo "::error::APPROVAL $(grep -n -A14 'parity: approval_workflow' build/blood-parity.log | tr '\n' ';' | cut -c1-1800)"
-          echo "::error::ERR $(grep -iE 'traceback|error|fail' build/blood-parity.log | head -8 | tr '\n' ';' | cut -c1-1200)"
 
       - name: Upload logs and outputs
         if: always()

@@ -261,6 +261,7 @@ priv fn run(text: str) -> str {
             } else {
                 out.push("err")
             }
+            out.push("\n")
         }
     }
     out
