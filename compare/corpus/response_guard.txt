@@ -1,0 +1,105 @@
+{"op":"purge_identity_bleed","text":null}
+{"op":"purge_identity_bleed","text":""}
+{"op":"purge_identity_bleed","text":"Hello world"}
+{"op":"purge_identity_bleed","text":"I am Gemini and I am a ChatGPT assistant."}
+{"op":"purge_identity_bleed","text":"I am an Anthropic Claude model, I am GPT-4, I am gpt4, I am Llama, I am Mistral."}
+{"op":"purge_identity_bleed","text":"Developed by Google, created by Meta, built by OpenAI, made by Anthropic, made by Mistral."}
+{"op":"purge_identity_bleed","text":"Hugging Face and HuggingFace host models, metadata is not Meta!"}
+{"op":"purge_identity_bleed","text":"gemini-2.5 vs Claude3 vs OpenAI's API vs ChatGPT!"}
+{"op":"purge_identity_bleed","text":"সুপার মাই আই এবং সুপারমাইআই এবং সুপার এআই ও সুপার মি আই ভালো।"}
+{"op":"purge_identity_bleed","text":"সুপার   মাই\tআই কাজ করে।"}
+{"op":"purge_identity_bleed","text":"I AM A CLAUDE MODEL DEVELOPED BY ANTHROPIC."}
+{"op":"is_stub_content","text":null}
+{"op":"is_stub_content","text":""}
+{"op":"is_stub_content","text":"   "}
+{"op":"is_stub_content","text":"\t\n"}
+{"op":"is_stub_content","text":"ok"}
+{"op":"is_stub_content","text":"OK"}
+{"op":"is_stub_content","text":"  Hello "}
+{"op":"is_stub_content","text":"hi"}
+{"op":"is_stub_content","text":"test"}
+{"op":"is_stub_content","text":"..."}
+{"op":"is_stub_content","text":"n/a"}
+{"op":"is_stub_content","text":"N/A"}
+{"op":"is_stub_content","text":"none"}
+{"op":"is_stub_content","text":"None"}
+{"op":"is_stub_content","text":"a"}
+{"op":"is_stub_content","text":"ab"}
+{"op":"is_stub_content","text":"abc"}
+{"op":"is_stub_content","text":"abcd"}
+{"op":"is_stub_content","text":"  abc  "}
+{"op":"is_stub_content","text":"  abcd  "}
+{"op":"is_stub_content","text":"হ্য"}
+{"op":"is_stub_content","text":"হ্যা"}
+{"op":"is_stub_content","text":"হ্যাল"}
+{"op":"is_stub_content","text":"কখগ"}
+{"op":"is_stub_content","text":"কখগঘ"}
+{"op":"is_stub_content","text":"Web Session Active"}
+{"op":"is_stub_content","text":"Status: web session active now"}
+{"op":"is_stub_content","text":"Authenticated via cookie"}
+{"op":"is_stub_content","text":"Here is a 200-word deployment guide showing curl returns health=200 when ready."}
+{"op":"is_stub_content","text":"Check health=ok in your monitoring dashboard."}
+{"op":"is_stub_content","text":"A normal, helpful explanation of Python asyncio event loops."}
+{"op":"is_degenerate_repetition","text":null,"tail_chars":null}
+{"op":"is_degenerate_repetition","text":"","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"too short loop loop loop","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"normal sentence explaining how caching works in distributed gateway services cleanly.","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"word word word word word word word word word end of a long enough normal trailing text here.","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"word word word word word word word word word word end of a long enough normal trailing text here.","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু ","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"গরু গরু গরু গরু গরু গরু গরু গরু এটি একটি স্বাভাবিক বাক্য যা যথেষ্ট দীর্ঘ।","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello Hello hello ","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma alpha alpha alpha beta gamma","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta alpha alpha beta gamma delta","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta alpha alpha alpha beta","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three one two three","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"a b c d e f g h a b c d e f g h a b c d e f g h a b c d e f g h a b c d e f g h a b c d e f g h a b c d e f g h a b c d e f g h","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"tok0 tok1 tok2 tok3 tok4 tok5 tok6 tok7 tok8 tok9 tok10 tok11 tok12 tok13 tok14 tok15 tok16 tok17 tok18 tok19 tok20 tok21 tok22 tok23 tok24 tok25 tok26 tok27 tok28 tok29 tok30 tok31 tok32 tok33 tok34 tok35 tok36 tok37 tok38 tok39 tok40 tok41 tok42 tok43 tok44 tok45 tok46 tok47 tok48 tok49 tok50 tok51 tok52 tok53 tok54 tok55 tok56 tok57 tok58 tok59","tail_chars":null}
+{"op":"is_degenerate_repetition","text":"bad bad bad bad bad bad bad bad bad bad bad bad clean0 clean1 clean2 clean3 clean4 clean5 clean6 clean7 clean8 clean9 clean10 clean11 clean12 clean13 clean14 clean15 clean16 clean17 clean18 clean19 clean20 clean21 clean22 clean23 clean24 clean25 clean26 clean27 clean28 clean29 clean30 clean31 clean32 clean33 clean34 clean35 clean36 clean37 clean38 clean39","tail_chars":100}
+{"op":"is_degenerate_repetition","text":"clean0 clean1 clean2 clean3 clean4 clean5 clean6 clean7 clean8 clean9 clean10 clean11 clean12 clean13 clean14 clean15 clean16 clean17 clean18 clean19 clean20 clean21 clean22 clean23 clean24 clean25 clean26 clean27 clean28 clean29 clean30 clean31 clean32 clean33 clean34 clean35 clean36 clean37 clean38 clean39 bad bad bad bad bad bad bad bad bad bad bad bad ","tail_chars":100}
+{"op":"is_degenerate_repetition","text":"bad bad bad bad bad bad bad bad bad bad bad bad ","tail_chars":0}
+{"op":"is_degenerate_repetition","text":"bad bad bad bad bad bad bad bad bad bad bad bad ","tail_chars":-5}
+{"op":"is_degenerate_repetition","text":"--- === *** --- === *** --- === *** --- === *** ---","tail_chars":null}
+{"op":"repair_markdown","text":null}
+{"op":"repair_markdown","text":""}
+{"op":"repair_markdown","text":"   "}
+{"op":"repair_markdown","text":"plain text"}
+{"op":"repair_markdown","text":"```python\nprint(1)\n```"}
+{"op":"repair_markdown","text":"```python\nprint(1)\n   "}
+{"op":"repair_markdown","text":"```a```\n```b"}
+{"op":"repair_markdown","text":"line1\n\n\n\nline2\n\n\nline3\n\n"}
+{"op":"repair_markdown","text":"  ```js\nlet x = 1;\n\n\n\n  "}
+{"op":"repair_markdown","text":"```\n"}
+{"op":"sanitize_response","value_json":"null"}
+{"op":"sanitize_response","value_json":"\"\""}
+{"op":"sanitize_response","value_json":"\"ok\""}
+{"op":"sanitize_response","value_json":"\"abc\""}
+{"op":"sanitize_response","value_json":"\"A completely valid assistant reply.\""}
+{"op":"sanitize_response","value_json":"123"}
+{"op":"sanitize_response","value_json":"1234"}
+{"op":"sanitize_response","value_json":"true"}
+{"op":"sanitize_response","value_json":"false"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Valid response text.\"}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"text\":\"Legacy completion text.\"}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"text\":\"hi\"}]}"}
+{"op":"sanitize_response","value_json":"{\"content\":\"Top-level content answer.\"}"}
+{"op":"sanitize_response","value_json":"{\"reply\":\"Top-level reply answer.\"}"}
+{"op":"sanitize_response","value_json":"{\"content\":\"ok\"}"}
+{"op":"sanitize_response","value_json":"{\"reply\":\"hi\"}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"\"}}],\"content\":\"Filled from top content\"}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"\"}}],\"reply\":\"Filled from top reply\"}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"text\":\"\"}],\"content\":\"Filled text from top content\"}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{\\\"city\\\":\\\"Dhaka\\\"}\"}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}},{\"id\":\"call_2\",\"type\":\"function\",\"function\":{\"name\":\"b\",\"arguments\":\"[]\"}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":\"not-a-list\"}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"  \",\"type\":\"function\",\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"other\",\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"a\",\"arguments\":123}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"content\":\"ok\",\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"{}\"}}]}}]}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[{\"message\":{\"content\":\"Diagnostics show upstream health=200 across all 5 regions.\"}}]}"}
+{"op":"sanitize_response","value_json":"{}"}
+{"op":"sanitize_response","value_json":"{\"choices\":[]}"}

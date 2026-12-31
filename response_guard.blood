@@ -1,0 +1,819 @@
+/// Port of `apps/gateway/service/response_guard.py` (supremeai @ 9d5065c):
+/// post-generation identity-bleed scrubber, stub-content gate, degenerate repetition-loop
+/// detector, markdown fence/newline repairer, and completion envelope validator.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-083: `is_stub_content` performs case-insensitive substring matching for
+///   `"web session active"`, `"health="`, `"authenticated via"`, `"health=200"` anywhere
+///   in a response, rejecting legitimate long answers that quote e.g. `health=200` or
+///   `Authenticated via OAuth2`.
+/// - UB-084: `is_degenerate_repetition` claims underscores are excluded from tokens, but
+///   Python's `re.findall(r"\w+", s, re.UNICODE)` includes `_` (flagging 10+ space-separated
+///   underscores as a loop) while splitting Bengali words at every combining vowel sign
+///   (`া`, `ি`, `ু`, `ে`, `ো`, `্`); token comparison is also case-sensitive.
+/// - UB-085: `validate_and_sanitize` checks `if not content and calls is not None:` AFTER
+///   falling back to top-level `resp["content"]`/`resp["reply"]`, so a valid tool-only
+///   completion with top-level `"content": "ok"` bypasses the tool_calls branch and is
+///   rejected as a stub; it also mutates `choices[0]["message"]` in place when overwriting
+///   empty message content from top-level `content`/`reply`.
+namespace response_guard
+
+pub const DEGENERATE_MIN_CHARS: u64 = 40
+pub const DEGENERATE_RUN_TOKENS: u64 = 10
+pub const DEGENERATE_TAIL_TOKENS: u64 = 128
+pub const DEGENERATE_TAIL_MIN_TOKENS: u64 = 40
+pub const DEGENERATE_TOP_SHARE: f64 = 0.6
+pub const DEGENERATE_SHINGLE_COVER: f64 = 0.7
+pub const DEGENERATE_SHINGLE_MAX: u64 = 8
+pub const DEGENERATE_STREAM_TAIL_CHARS: u64 = 600
+
+priv struct ReplaceRule {
+    matcher: regex.PcreMatcher,
+    repl: str,
+}
+
+pub struct ResponseGuard {
+    priv rules: Vec<ReplaceRule>,
+}
+
+priv fn add_rule(
+    mut rules: Vec<ReplaceRule>,
+    pattern: str,
+    ci: bool,
+    repl: str,
+) fails { regex.Refused } {
+    let opts = if ci {
+        regex.PcreOptions { case_insensitive: true }
+    } else {
+        regex.PcreOptions {}
+    }
+    let m = regex.compile_pcre_with(pattern, opts)?
+    rules.push(ReplaceRule { matcher: move m, repl: repl.clone() })
+}
+
+pub fn ResponseGuard.new() -> ResponseGuard fails { regex.Refused } {
+    let rules: Vec<ReplaceRule> = []
+    // 5 phrase patterns (case-insensitive)
+    add_rule(mut rules, r#"i am (?:a |an )?(?:gemini|chatgpt|gpt-?4|llama|claude|mistral)\b"#, true, "I am SupremeAI")?
+    add_rule(mut rules, r#"developed by (?:google|meta|openai|anthropic|mistral)\b"#, true, "developed by SupremeAI")?
+    add_rule(mut rules, r#"created by (?:google|meta|openai|anthropic|mistral)\b"#, true, "created by SupremeAI")?
+    add_rule(mut rules, r#"built by (?:google|meta|openai|anthropic|mistral)\b"#, true, "built by SupremeAI")?
+    add_rule(mut rules, r#"made by (?:google|meta|openai|anthropic|mistral)\b"#, true, "made by SupremeAI")?
+    // 11 brand patterns (case-insensitive, word-bounded)
+    add_rule(mut rules, r#"\bGemini\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bGoogle\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bLlama\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bMeta\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bChatGPT\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bOpenAI\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bClaude\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bAnthropic\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bMistral\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bHugging Face\b"#, true, "SupremeAI")?
+    add_rule(mut rules, r#"\bHuggingFace\b"#, true, "SupremeAI")?
+    // 4 Bengali brand corruption patterns (exact)
+    add_rule(mut rules, r#"সুপার\s*মাই\s*আই"#, false, "সুপ্রিম এআই")?
+    add_rule(mut rules, r#"সুপারমাইআই"#, false, "সুপ্রিম এআই")?
+    add_rule(mut rules, r#"সুপার\s*এআই"#, false, "সুপ্রিম এআই")?
+    add_rule(mut rules, r#"সুপার\s*মি\s*আই"#, false, "সুপ্রিম এআই")?
+    ResponseGuard { rules: move rules }
+}
+
+priv fn push_str_bytes(mut out: std.bytes.Bytes, s: str) {
+    let sb: [u8] = s
+    for i in 0..sb.len() {
+        out.push_byte(sb[i])
+    }
+}
+
+priv fn apply_replace_rule(m: regex.PcreMatcher, repl: str, hay: [u8]) -> std.bytes.Bytes fails { regex.MatchLimitExceeded } {
+    let out = std.bytes.Bytes.new()
+    let n = hay.len()
+    let pos: u64 = 0
+    let at: u64 = 0
+    while at <= n {
+        match m.try_find_at(hay, at)? {
+            .None => break,
+            .Some(sp) => {
+                let i: u64 = pos
+                while i < sp.lo {
+                    out.push_byte(hay[i])
+                    i += 1
+                }
+                push_str_bytes(mut out, repl)
+                pos = sp.hi
+                at = if sp.hi > sp.lo { sp.hi } else { sp.hi + 1 }
+            },
+        }
+    }
+    let k: u64 = pos
+    while k < n {
+        out.push_byte(hay[k])
+        k += 1
+    }
+    out
+}
+
+/// Port of `purge_identity_bleed(text)`.
+pub fn ResponseGuard.purge_identity_bleed(g: ResponseGuard, text: str) -> str {
+    if text.is_empty() {
+        return ""
+    }
+    try {
+        let cur = std.bytes.Bytes.new()
+        push_str_bytes(mut cur, text)
+        for i in 0..g.rules.len() {
+            let next = apply_replace_rule(g.rules[i].matcher, g.rules[i].repl, cur.view_of())?
+            cur = move next
+        }
+        std.bytes.Bytes.into_str_lossy(move cur)
+    } catch {
+        regex.MatchLimitExceeded { .. } => text.clone(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// UTF-8 scalar & exact Python `re.UNICODE` `\w` helpers
+// ---------------------------------------------------------------------------
+
+priv fn decode_utf8(sb: [u8], pos: u64) -> (u32, u64) {
+    let n = sb.len()
+    let b0 = sb[pos]
+    if b0 < 0x80u8 {
+        return (b0.to_u32(), 1u64)
+    }
+    if b0 < 0xE0u8 && pos + 1 < n {
+        let cp = ((b0 & 0x1Fu8).to_u32() << 6u32) | (sb[pos + 1] & 0x3Fu8).to_u32()
+        return (cp, 2u64)
+    }
+    if b0 < 0xF0u8 && pos + 2 < n {
+        let cp = ((b0 & 0x0Fu8).to_u32() << 12u32)
+            | ((sb[pos + 1] & 0x3Fu8).to_u32() << 6u32)
+            | (sb[pos + 2] & 0x3Fu8).to_u32()
+        return (cp, 3u64)
+    }
+    if pos + 3 < n {
+        let cp = ((b0 & 0x07u8).to_u32() << 18u32)
+            | ((sb[pos + 1] & 0x3Fu8).to_u32() << 12u32)
+            | ((sb[pos + 2] & 0x3Fu8).to_u32() << 6u32)
+            | (sb[pos + 3] & 0x3Fu8).to_u32()
+        return (cp, 4u64)
+    }
+    (0xFFFDu32, 1u64)
+}
+
+priv fn scalar_len(s: str) -> u64 {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < n {
+        let (_, w) = decode_utf8(sb, i)
+        i = i + w
+        count = count + 1
+    }
+    count
+}
+
+priv fn slice_tail_scalars(s: str, tail_count: u64) -> str {
+    let total = scalar_len(s)
+    if tail_count >= total {
+        return s.clone()
+    }
+    let skip = total - tail_count
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let seen: u64 = 0
+    while i < n && seen < skip {
+        let (_, w) = decode_utf8(sb, i)
+        i = i + w
+        seen = seen + 1
+    }
+    std.text.from_utf8_lossy(sb[i..n])
+}
+
+/// Exact Python `re.UNICODE` `\w` for ASCII, Latin-1, and the entire Bengali block U+0980..U+09FF.
+/// Preserves UB-084: includes `_` (`0x5F`) and excludes Bengali combining marks (`া`, `ি`, `ু`, `ে`, `ো`, `্`).
+priv fn is_py_word_scalar(cp: u32) -> bool {
+    if cp < 128u32 {
+        return (cp >= 48u32 && cp <= 57u32)
+            || (cp >= 65u32 && cp <= 90u32)
+            || (cp >= 97u32 && cp <= 122u32)
+            || cp == 95u32
+    }
+    if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+        return cp == 0x0980u32
+            || (cp >= 0x0985u32 && cp <= 0x098Cu32)
+            || (cp >= 0x098Fu32 && cp <= 0x0990u32)
+            || (cp >= 0x0993u32 && cp <= 0x09A8u32)
+            || (cp >= 0x09AAu32 && cp <= 0x09B0u32)
+            || cp == 0x09B2u32
+            || (cp >= 0x09B6u32 && cp <= 0x09B9u32)
+            || cp == 0x09BDu32
+            || cp == 0x09CEu32
+            || (cp >= 0x09DCu32 && cp <= 0x09DDu32)
+            || (cp >= 0x09DFu32 && cp <= 0x09E1u32)
+            || (cp >= 0x09E6u32 && cp <= 0x09F1u32)
+            || (cp >= 0x09F4u32 && cp <= 0x09F9u32)
+            || cp == 0x09FCu32
+    }
+    if cp >= 0x00C0u32 && cp <= 0x00FFu32 {
+        return cp != 0x00D7u32 && cp != 0x00F7u32
+    }
+    false
+}
+
+priv fn extract_word_tokens(s: str) -> Vec<str> {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < n {
+        let (cp, w) = decode_utf8(sb, i)
+        if is_py_word_scalar(cp) {
+            let start = i
+            i = i + w
+            while i < n {
+                let (cp2, w2) = decode_utf8(sb, i)
+                if is_py_word_scalar(cp2) {
+                    i = i + w2
+                } else {
+                    break
+                }
+            }
+            out.push(std.text.from_utf8_lossy(sb[start..i]))
+        } else {
+            i = i + w
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// 2. Stub content check
+// ---------------------------------------------------------------------------
+
+/// Port of `is_stub_content(text)` for string inputs (pass `Option.None` for Python `None`).
+/// Preserves UB-083: substring match for `STUB_MARKERS` anywhere in long responses.
+pub fn is_stub_content(text: Option<str>) -> bool {
+    let s = match text {
+        .Some(v) => v.clone(),
+        .None => return true,
+    }
+    let stripped = std.text.trim(s)
+    if stripped.is_empty() {
+        return true
+    }
+    let low = stripped.lower()
+    if low == "ok"
+        || low == "hello"
+        || low == "hi"
+        || low == "test"
+        || low == "..."
+        || low == "n/a"
+        || low == "none"
+    {
+        return true
+    }
+    if low.contains("web session active")
+        || low.contains("health=")
+        || low.contains("authenticated via")
+        || low.contains("health=200")
+    {
+        return true
+    }
+    scalar_len(stripped) < 4
+}
+
+// ---------------------------------------------------------------------------
+// 3. Degenerate repetition-loop detector
+// ---------------------------------------------------------------------------
+
+/// Port of `is_degenerate_repetition(text, tail_chars=...)`.
+/// Preserves UB-084 (`\w+` includes `_`, splits Bengali vowel signs, case-sensitive).
+pub fn is_degenerate_repetition(text: Option<str>, tail_chars: Option<i64>) -> bool {
+    let s0 = match text {
+        .Some(v) => v.clone(),
+        .None => return false,
+    }
+    if scalar_len(s0) < DEGENERATE_MIN_CHARS {
+        return false
+    }
+    let s = match tail_chars {
+        .Some(tc) => if tc > 0 { slice_tail_scalars(s0, tc.to_u64()) } else { s0.clone() },
+        .None => s0.clone(),
+    }
+    let tokens = extract_word_tokens(s)
+    if tokens.len() == 0 {
+        return false
+    }
+
+    // Signal 1: consecutive identical-token run >= 10
+    let run: u64 = 1
+    let best: u64 = 1
+    let i: u64 = 1
+    while i < tokens.len() {
+        if tokens[i] == tokens[i - 1] {
+            run = run + 1
+        } else {
+            run = 1
+        }
+        if run > best {
+            best = run
+        }
+        i = i + 1
+    }
+    if best >= DEGENERATE_RUN_TOKENS {
+        return true
+    }
+
+    // Signal 2: top-token share in last 128 tokens >= 0.6 (requires >= 40 tokens)
+    let tail_start = if tokens.len() > DEGENERATE_TAIL_TOKENS {
+        tokens.len() - DEGENERATE_TAIL_TOKENS
+    } else {
+        0u64
+    }
+    let tail_len = tokens.len() - tail_start
+    if tail_len < DEGENERATE_TAIL_MIN_TOKENS {
+        return false
+    }
+    let counts: Map<str, u64> = Map.new()
+    let max_cnt: u64 = 0
+    let ti = tail_start
+    while ti < tokens.len() {
+        let next_c = (counts.lookup_str(tokens[ti]) ?? 0u64) + 1u64
+        counts.insert_str_view(tokens[ti], next_c)
+        if next_c > max_cnt {
+            max_cnt = next_c
+        }
+        ti = ti + 1
+    }
+    if (max_cnt.to_f64() / tail_len.to_f64()) >= DEGENERATE_TOP_SHARE {
+        return true
+    }
+
+    // Signal 3: cyclic 2..8-word phrase loop covering >= 0.7 of last 192 tokens
+    let max_win = DEGENERATE_SHINGLE_MAX * 24
+    let win_start = if tokens.len() > max_win { tokens.len() - max_win } else { 0u64 }
+    let win_len = tokens.len() - win_start
+    let k: u64 = 2
+    while k <= DEGENERATE_SHINGLE_MAX {
+        if win_len >= k * 3 {
+            let scounts: Map<str, u64> = Map.new()
+            let max_rep: u64 = 0
+            let limit = tokens.len() - k + 1
+            let idx = win_start
+            while idx < limit {
+                let key = ""
+                let j: u64 = 0
+                while j < k {
+                    if j > 0 {
+                        key.push("\u{001F}")
+                    }
+                    key.push(tokens[idx + j])
+                    j = j + 1
+                }
+                let next_r = (scounts.lookup_str(key) ?? 0u64) + 1u64
+                scounts.insert_str_view(key, next_r)
+                if next_r > max_rep {
+                    max_rep = next_r
+                }
+                idx = idx + 1
+            }
+            if max_rep >= 3 && ((max_rep * k).to_f64() / win_len.to_f64()) >= DEGENERATE_SHINGLE_COVER {
+                return true
+            }
+        }
+        k = k + 1
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// 4. Markdown repair
+// ---------------------------------------------------------------------------
+
+priv fn count_triple_backticks(s: str) -> u64 {
+    let sb: [u8] = s
+    let n = sb.len()
+    let count: u64 = 0
+    let i: u64 = 0
+    while i + 2 < n {
+        if sb[i] == 96u8 && sb[i + 1] == 96u8 && sb[i + 2] == 96u8 {
+            count = count + 1
+            i = i + 3
+        } else {
+            i = i + 1
+        }
+    }
+    count
+}
+
+priv fn collapse_newlines(s: str) -> str {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<u8> = []
+    let run: u64 = 0
+    for i in 0..n {
+        if sb[i] == 10u8 {
+            run = run + 1
+            if run <= 2 {
+                out.push(10u8)
+            }
+        } else {
+            run = 0
+            out.push(sb[i])
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Port of `repair_markdown(text)` (pass `Option.None` for Python `None`).
+pub fn repair_markdown(text: Option<str>) -> str {
+    let s0 = match text {
+        .Some(v) => v.clone(),
+        .None => return "",
+    }
+    let fences = count_triple_backticks(s0)
+    let s1 = if (fences % 2) != 0 {
+        let trimmed_end = std.text.trim_end(s0)
+        "${trimmed_end}\n```"
+    } else {
+        s0.clone()
+    }
+    let s2 = collapse_newlines(s1)
+    std.text.trim(s2)
+}
+
+// ---------------------------------------------------------------------------
+// 5. validate_and_sanitize / sanitize_response
+// ---------------------------------------------------------------------------
+
+priv fn obj_has_key(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, .. } => {
+            let i: u64 = 0
+            while i < keys.len() {
+                if keys.get(i) == key {
+                    return true
+                }
+                i = i + 1
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try {
+                std.num.parse_f64(value.text)?
+            } catch {
+                std.Malformed { .. } => 0.0,
+            }
+            f != 0.0
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_json(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn is_valid_single_call(call: std.json.Value) -> bool {
+    if !call.is_object() {
+        return false
+    }
+    let id_ok = match obj_get(call, "id") {
+        .Some(iv) => match iv.as_str() {
+            .Some(value) => !std.text.trim(value).is_empty(),
+            .None => false,
+        },
+        .None => false,
+    }
+    let type_ok = match obj_get(call, "type") {
+        .Some(tv) => match tv.as_str() {
+            .Some(value) => value == "function",
+            .None => false,
+        },
+        .None => false,
+    }
+    let fn_ok = match obj_get(call, "function") {
+        .Some(fv) => if fv.is_object() {
+            let name_ok = match obj_get(fv, "name") {
+                .Some(nv) => match nv.as_str() {
+                    .Some(value) => !std.text.trim(value).is_empty(),
+                    .None => false,
+                },
+                .None => false,
+            }
+            let args_ok = match obj_get(fv, "arguments") {
+                .Some(av) => av.is_str(),
+                .None => false,
+            }
+            name_ok && args_ok
+        } else {
+            false
+        },
+        .None => false,
+    }
+    id_ok && type_ok && fn_ok
+}
+
+priv fn is_valid_tool_calls(v: std.json.Value) -> bool {
+    match v {
+        .List { items } => {
+            if items.len() == 0 {
+                return false
+            }
+            let i: u64 = 0
+            while i < items.len() {
+                if !is_valid_single_call(items.get(i)) {
+                    return false
+                }
+                i = i + 1
+            }
+            true
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+    }
+}
+
+priv fn obj_set_raw(obj: std.json.Value, target_key: str, val_json: str) -> str {
+    match obj {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let out = "{"
+            let found = false
+            let i: u64 = 0
+            while i < n {
+                if i > 0 {
+                    out.push(",")
+                }
+                let kw = std.json.Writer.new()
+                kw.str(keys.get(i))
+                let k_enc = kw.finish()
+                if keys.get(i) == target_key {
+                    found = true
+                    out.push("${k_enc}:${val_json}")
+                } else {
+                    let v_enc = values.get(i).encode()
+                    out.push("${k_enc}:${v_enc}")
+                }
+                i = i + 1
+            }
+            if !found {
+                if n > 0 {
+                    out.push(",")
+                }
+                let kw = std.json.Writer.new()
+                kw.str(target_key)
+                let k_enc = kw.finish()
+                out.push("${k_enc}:${val_json}")
+            }
+            out.push("}")
+            out
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => obj.encode(),
+    }
+}
+
+priv fn list_set_first_raw(lst: std.json.Value, first_json: str) -> str {
+    match lst {
+        .List { items } => {
+            let out = "["
+            let i: u64 = 0
+            while i < items.len() {
+                if i > 0 {
+                    out.push(",")
+                }
+                if i == 0 {
+                    out.push(first_json)
+                } else {
+                    out.push(items.get(i).encode())
+                }
+                i = i + 1
+            }
+            out.push("]")
+            out
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => lst.encode(),
+    }
+}
+
+/// Port of `sanitize_response(value)` / `validate_and_sanitize(value)` on JSON-encoded inputs.
+/// Returns `Option.Some(compact_json)` on acceptance or `Option.None` on rejection (`ValueError`).
+pub fn sanitize_response(raw_json: str) -> Option<str> {
+    let parsed_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let val: std.json.Value = match move parsed_opt {
+        .Some(v) => move v,
+        .None => return Option.None,
+    }
+
+    if !val.is_object() {
+        let s = match val {
+            .Null => "",
+            .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => py_str_json(val),
+        }
+        if is_stub_content(Option.Some(s.clone())) {
+            return Option.None
+        }
+        let w = std.json.Writer.new()
+        w.str(s)
+        return Option.Some(w.finish())
+    }
+
+    let content: std.json.Value = std.json.Value.Str { value: "" }
+    let has_choices_list = false
+    let choices_non_empty = false
+    let first_is_obj = false
+    let first_has_msg_obj = false
+    let first_has_text_key = false
+    let calls_val: std.json.Value = std.json.Value.Null
+    let has_non_null_calls = false
+
+    let choices_opt = obj_get(val, "choices")
+    match move choices_opt {
+        .Some(cv) => match cv {
+            .List { items } => {
+                has_choices_list = true
+                if items.len() > 0 {
+                    choices_non_empty = true
+                    let first = items.get(0).clone()
+                    if first.is_object() {
+                        first_is_obj = true
+                        let msg_opt = obj_get(first, "message")
+                        match move msg_opt {
+                            .Some(mv) => if mv.is_object() {
+                                first_has_msg_obj = true
+                                let c_opt = obj_get(mv, "content")
+                                content = match move c_opt {
+                                    .Some(x) => move x,
+                                    .None => std.json.Value.Str { value: "" },
+                                }
+                                let tc_opt = obj_get(mv, "tool_calls")
+                                match move tc_opt {
+                                    .Some(tcv) => if !tcv.is_null() {
+                                        has_non_null_calls = true
+                                        calls_val = move tcv
+                                    },
+                                    .None => {},
+                                }
+                            } else if obj_has_key(first, "text") {
+                                first_has_text_key = true
+                                let t_opt = obj_get(first, "text")
+                                content = match move t_opt {
+                                    .Some(x) => move x,
+                                    .None => std.json.Value.Str { value: "" },
+                                }
+                            },
+                            .None => if obj_has_key(first, "text") {
+                                first_has_text_key = true
+                                let t_opt = obj_get(first, "text")
+                                content = match move t_opt {
+                                    .Some(x) => move x,
+                                    .None => std.json.Value.Str { value: "" },
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+
+    if !is_py_truthy(content) && obj_has_key(val, "content") {
+        let top_c = obj_get(val, "content")
+        content = match move top_c {
+            .Some(x) => move x,
+            .None => std.json.Value.Str { value: "" },
+        }
+    }
+    if !is_py_truthy(content) && obj_has_key(val, "reply") {
+        let top_r = obj_get(val, "reply")
+        content = match move top_r {
+            .Some(x) => move x,
+            .None => std.json.Value.Str { value: "" },
+        }
+    }
+
+    // UB-085: tool_calls branch only runs when `not content` AFTER top-level fallbacks.
+    if !is_py_truthy(content) && has_non_null_calls {
+        if !is_valid_tool_calls(calls_val) {
+            return Option.None
+        }
+        return Option.Some(val.encode())
+    }
+
+    let content_opt: Option<str> = match content {
+        .Null => Option.None,
+        .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.Some(py_str_json(content)),
+    }
+    if is_stub_content(content_opt) {
+        return Option.None
+    }
+
+    let cleaned_json = content.encode()
+    let cur_val = val.clone()
+
+    if has_choices_list && choices_non_empty && first_is_obj {
+        match obj_get(cur_val, "choices") {
+            .Some(ch_v) => match ch_v {
+                .List { items } => {
+                    let first = items.get(0).clone()
+                    let new_first_json = if first_has_msg_obj {
+                        match obj_get(first, "message") {
+                            .Some(mv) => {
+                                let new_msg_json = obj_set_raw(mv, "content", cleaned_json)
+                                obj_set_raw(first, "message", new_msg_json)
+                            },
+                            .None => first.encode(),
+                        }
+                    } else if first_has_text_key {
+                        obj_set_raw(first, "text", cleaned_json)
+                    } else {
+                        first.encode()
+                    }
+                    let new_choices_json = list_set_first_raw(ch_v, new_first_json)
+                    let updated_str = obj_set_raw(cur_val, "choices", new_choices_json)
+                    let reparsed: Option<std.json.Value> = try {
+                        Option.Some(std.json.Value.parse(updated_str)?)
+                    } catch {
+                        std.json.Bad { .. } => Option.None,
+                    }
+                    match move reparsed {
+                        .Some(nv) => { cur_val = move nv },
+                        .None => {},
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+    }
+
+    if obj_has_key(cur_val, "content") && !has_choices_list {
+        let updated_str = obj_set_raw(cur_val, "content", cleaned_json)
+        let reparsed: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(updated_str)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        match move reparsed {
+            .Some(nv) => { cur_val = move nv },
+            .None => {},
+        }
+    }
+
+    if obj_has_key(cur_val, "reply") && !obj_has_key(cur_val, "choices") {
+        let updated_str = obj_set_raw(cur_val, "reply", cleaned_json)
+        let reparsed: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(updated_str)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        match move reparsed {
+            .Some(nv) => { cur_val = move nv },
+            .None => {},
+        }
+    }
+
+    Option.Some(cur_val.encode())
+}
