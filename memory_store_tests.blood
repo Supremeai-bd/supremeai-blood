@@ -1,0 +1,71 @@
+/// Unit tests for `memory_store.blood`.
+namespace memory_store
+
+test "conversation ownership, UB-058 empty title upsert, UB-059 empty user_id bypass" {
+    let st = CanonicalMemoryStore.new()?
+    // Empty owner fails closed
+    assert st.save_conversation("c1", "", .None, .None, .None, .None, .None, 100.0) is .Err { .. }
+    // Insert with title="" -> "New Conversation" (UB-058)
+    assert st.save_conversation("c1", "alice", .Some(""), .None, .None, .None, .None, 100.0) is .Ok { .. }
+    match st.get_conversation("c1", .Some("alice")) {
+        .Some(v) => assert v.conv.title == "New Conversation",
+        .None => assert false,
+    }
+    // Update with title="" overwrites to "" (UB-058)
+    assert st.save_conversation("c1", "alice", .Some(""), .None, .None, .None, .None, 101.0) is .Ok { .. }
+    match st.get_conversation("c1", .Some("alice")) {
+        .Some(v) => assert v.conv.title == "",
+        .None => assert false,
+    }
+    // Wrong owner rejected on save and hidden on get
+    assert st.save_conversation("c1", "bob", .Some("hijack"), .None, .None, .None, .None, 102.0) is .Err { .. }
+    assert !(st.get_conversation("c1", .Some("bob")) is .Some(_))
+    // UB-059: empty string user_id="" bypasses owner filter
+    assert st.get_conversation("c1", .Some("")) is .Some(_)
+    st.update_conversation_summary("c1", "bypassed", .Some(""), 103.0)
+    match st.get_conversation("c1", .Some("alice")) {
+        .Some(v) => assert v.conv.summary == "bypassed",
+        .None => assert false,
+    }
+}
+
+test "messages sequence uniqueness, UB-060 non-positive recent limit" {
+    let st = CanonicalMemoryStore.new()?
+    assert st.append_canonical_message("c1", "invalid", "x", "alice", "p", "m", .None, .None, .None, "msg-0", 10.0, 10.0) is .Err { .. }
+    assert st.append_canonical_message("c1", "user", "hi", "alice", "p", "m", .None, .None, .Some("Chat"), "msg-1", 10.0, 11.0) is .Ok { .. }
+    assert st.append_canonical_message("c1", "assistant", "hello", "alice", "p", "m", .None, .None, .None, "msg-2", 12.0, 13.0) is .Ok { .. }
+    // Duplicate explicit sequence_no -> Integrity error
+    assert st.append_canonical_message("c1", "user", "dup", "alice", "p", "m", .Some(1), .None, .None, "msg-3", 14.0, 15.0) is .Err { .. }
+    // UB-060: limit=0 and limit=-2 return ALL messages
+    assert st.get_recent_history("c1", 1, .Some("alice")).len() == 1
+    assert st.get_recent_history("c1", 0, .Some("alice")).len() == 2
+    assert st.get_recent_history("c1", -2, .Some("alice")).len() == 2
+}
+
+test "consented personal memory v1 and durable cloud merge (UB-061)" {
+    let st = CanonicalMemoryStore.new()?
+    // Without consent, upserts are skipped while forget still runs
+    let a0 = st.ingest_consented_personal_memory("alice", "[{\"role\":\"user\",\"content\":\"My name is Alice\"}]", 10.0)
+    assert a0.len() == 0
+    assert st.set_personal_memory_consent("alice", true, 11.0) is .Ok { .. }
+    let a1 = st.ingest_consented_personal_memory("alice", "[{\"role\":\"user\",\"content\":\"My name is Alice! I live in Dhaka.\"}]", 12.0)
+    // user_name is allowed; user_location is NOT in allowed personal keys
+    assert a1.len() == 1 && a1[0].op == "upsert" && a1[0].key == "user_name"
+    match st.get_personal_memory_state("alice", false) {
+        .Ok { state } => assert state.enabled && state.memories.len() == 1 && state.memories[0].memory_value == "Alice",
+        .Err { .. } => assert false,
+    }
+    // Opt out, then forget still works
+    assert st.set_personal_memory_consent("alice", false, 13.0) is .Ok { .. }
+    let a2 = st.ingest_consented_personal_memory("alice", "[{\"role\":\"user\",\"content\":\"forget my name\"}]", 14.0)
+    assert a2.len() == 1 && a2[0].op == "forget" && a2[0].key == "user_name"
+
+    // UB-061: upsert_user_memory returns fresh_id on conflict while store retains original id
+    let r1 = st.upsert_user_memory("alice", "tech_stack", "Python", 0.95, .Some("c1"), "mem-orig", 20.0)
+    let r2 = st.upsert_user_memory("alice", "tech_stack", "Blood", 0.99, .None, "mem-new", 30.0)
+    match r1 { .Some(x) => assert x.id == "mem-orig", .None => assert false }
+    match r2 { .Some(x) => assert x.id == "mem-new", .None => assert false }
+    let empty_cloud: Vec<user_memory_engine.CloudMemoryItem> = []
+    let rows = st.get_user_durable_memories("alice", empty_cloud)
+    assert rows.len() == 1 && rows[0].id == "mem-orig" && rows[0].memory_value == "Blood"
+}

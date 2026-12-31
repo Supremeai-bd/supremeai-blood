@@ -1,0 +1,1050 @@
+/// Pure-logic port of `apps/gateway/service/memory_store.py` (`CanonicalMemoryStore`).
+///
+/// Canonical 3-tier memory store covering:
+/// 1) Owned conversations (`save_conversation`, `get_conversation`, `get_recent_history`,
+///    `update_conversation_summary`) with strict cross-user ownership checks.
+/// 2) Canonical ordered messages (`append_canonical_message`) with role validation and
+///    `(conversation_id, sequence_no)` uniqueness.
+/// 3) Explicit-consent personal memory v1 (`set_personal_memory_consent`,
+///    `get_personal_memory_state`, `ingest_consented_personal_memory`,
+///    `clear_personal_memory`), composing `user_memory_engine`.
+/// 4) Durable user memories + local/cloud merge (`upsert_user_memory`,
+///    `delete_user_memory`, `get_user_durable_memories`, `ingest_turn_user_memories`),
+///    composing `user_memory_engine`.
+/// 5) Provider attempt telemetry (`log_provider_attempt`).
+///
+/// SQLite file I/O, threading locks, system clock, random UUID generation, and Supabase
+/// HTTP sync stay outside this module so all state transitions are deterministic.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-058: `save_conversation` defaults `title=""` to `"New Conversation"` on INSERT,
+///   but overwrites `title` to `""` on UPDATE via SQLite `COALESCE` (and dead `_MEM`
+///   fallback diverges from SQLite).
+/// - UB-059: `get_conversation` and `update_conversation_summary` check `if user_id:`
+///   instead of `is not None`, so `user_id=""` bypasses the owner filter.
+/// - UB-060: `get_recent_history(limit <= 0)` returns ALL messages; `append_canonical_message`
+///   commits `save_conversation` before validating `sequence_no` uniqueness.
+/// - UB-061: `upsert_user_memory` returns a brand-new `mid` on conflict while SQLite retains
+///   the original row's `id`.
+namespace memory_store
+
+pub const DEFAULT_TITLE: str = "New Conversation";
+pub const DEFAULT_LANG: str = "bn";
+pub const DEFAULT_STYLE: str = "technical-architect";
+
+pub enum StoreError {
+    Permission { msg: str },
+    Value { msg: str },
+    Integrity { msg: str },
+}
+
+pub struct ConversationRecord {
+    pub id: str,
+    pub user_id: str,
+    pub title: str,
+    pub summary: str,
+    pub language_pref: str,
+    pub response_style: str,
+    pub created_at: f64,
+    pub updated_at: f64,
+    pub metadata_json: str,
+}
+
+pub struct CanonicalMessage {
+    pub id: str,
+    pub conversation_id: str,
+    pub user_id: str,
+    pub role: str,
+    pub content: str,
+    pub provider: str,
+    pub model: str,
+    pub sequence_no: i64,
+    pub created_at: f64,
+    pub metadata_json: str,
+}
+
+pub struct ConversationView {
+    pub conv: ConversationRecord,
+    pub messages: Vec<CanonicalMessage>,
+}
+
+pub struct SaveReceipt {
+    pub id: str,
+    pub updated_at: f64,
+}
+
+pub enum SaveConvResult {
+    Ok { receipt: SaveReceipt },
+    Err { err: StoreError },
+}
+
+pub enum AppendMsgResult {
+    Ok { message: CanonicalMessage },
+    Err { err: StoreError },
+}
+
+pub struct ConsentRecord {
+    pub user_id: str,
+    pub enabled: bool,
+    pub updated_at: f64,
+}
+
+pub enum ConsentResult {
+    Ok { enabled: bool, updated_at: f64 },
+    Err { err: StoreError },
+}
+
+pub struct PersonalMemoryRecord {
+    pub user_id: str,
+    pub memory_key: str,
+    pub memory_value: str,
+    pub updated_at: f64,
+}
+
+pub struct PersonalMemoryState {
+    pub enabled: bool,
+    pub updated_at: Option<f64>,
+    pub memories: Vec<PersonalMemoryRecord>,
+}
+
+pub enum PersonalStateResult {
+    Ok { state: PersonalMemoryState },
+    Err { err: StoreError },
+}
+
+pub enum ClearPersonalResult {
+    Ok { deleted: u64 },
+    Err { err: StoreError },
+}
+
+pub struct AppliedOp {
+    pub op: str,
+    pub key: str,
+    pub value: Option<str>,
+}
+
+pub struct DurableMemoryRecord {
+    pub id: str,
+    pub user_id: str,
+    pub memory_key: str,
+    pub memory_value: str,
+    pub confidence: f64,
+    pub source_conv_id: Option<str>,
+    pub updated_at: f64,
+}
+
+pub struct UpsertReceipt {
+    pub id: str,
+    pub user_id: str,
+    pub memory_key: str,
+    pub memory_value: str,
+    pub updated_at: f64,
+}
+
+pub struct ProviderAttemptRecord {
+    pub id: str,
+    pub request_id: str,
+    pub conversation_id: str,
+    pub provider: str,
+    pub model: Option<str>,
+    pub status_code: i64,
+    pub latency_ms: i64,
+    pub error_message: Option<str>,
+    pub created_at: f64,
+}
+
+pub struct CanonicalMemoryStore {
+    priv engine: user_memory_engine.UserMemoryEngine,
+    priv conversations: Vec<ConversationRecord>,
+    priv messages: Vec<CanonicalMessage>,
+    priv user_memories: Vec<DurableMemoryRecord>,
+    priv consents: Vec<ConsentRecord>,
+    priv personal_memories: Vec<PersonalMemoryRecord>,
+    pub provider_attempts: Vec<ProviderAttemptRecord>,
+}
+
+pub fn CanonicalMemoryStore.new() -> CanonicalMemoryStore fails { regex.Refused } {
+    let eng = user_memory_engine.UserMemoryEngine.new()?
+    let conversations: Vec<ConversationRecord> = []
+    let messages: Vec<CanonicalMessage> = []
+    let user_memories: Vec<DurableMemoryRecord> = []
+    let consents: Vec<ConsentRecord> = []
+    let personal_memories: Vec<PersonalMemoryRecord> = []
+    let provider_attempts: Vec<ProviderAttemptRecord> = []
+    CanonicalMemoryStore {
+        engine: move eng,
+        conversations: move conversations,
+        messages: move messages,
+        user_memories: move user_memories,
+        consents: move consents,
+        personal_memories: move personal_memories,
+        provider_attempts: move provider_attempts,
+    }
+}
+
+priv fn is_allowed_personal_key(k: str) -> bool {
+    k == "preferred_language"
+        || k == "response_style_pref"
+        || k == "tech_stack"
+        || k == "user_name"
+        || k == "user_role"
+}
+
+priv fn is_valid_role(role: str) -> bool {
+    role == "system" || role == "user" || role == "assistant"
+}
+
+priv fn clone_opt_str(o: Option<str>) -> Option<str> {
+    match o {
+        .Some(s) => .Some(s.clone()),
+        .None => .None,
+    }
+}
+
+priv fn clone_conv(c: ConversationRecord) -> ConversationRecord {
+    ConversationRecord {
+        id: c.id.clone(),
+        user_id: c.user_id.clone(),
+        title: c.title.clone(),
+        summary: c.summary.clone(),
+        language_pref: c.language_pref.clone(),
+        response_style: c.response_style.clone(),
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+        metadata_json: c.metadata_json.clone(),
+    }
+}
+
+priv fn clone_msg(m: CanonicalMessage) -> CanonicalMessage {
+    CanonicalMessage {
+        id: m.id.clone(),
+        conversation_id: m.conversation_id.clone(),
+        user_id: m.user_id.clone(),
+        role: m.role.clone(),
+        content: m.content.clone(),
+        provider: m.provider.clone(),
+        model: m.model.clone(),
+        sequence_no: m.sequence_no,
+        created_at: m.created_at,
+        metadata_json: m.metadata_json.clone(),
+    }
+}
+
+priv fn clone_durable(d: DurableMemoryRecord) -> DurableMemoryRecord {
+    DurableMemoryRecord {
+        id: d.id.clone(),
+        user_id: d.user_id.clone(),
+        memory_key: d.memory_key.clone(),
+        memory_value: d.memory_value.clone(),
+        confidence: d.confidence,
+        source_conv_id: clone_opt_str(d.source_conv_id),
+        updated_at: d.updated_at,
+    }
+}
+
+priv fn clone_personal(p: PersonalMemoryRecord) -> PersonalMemoryRecord {
+    PersonalMemoryRecord {
+        user_id: p.user_id.clone(),
+        memory_key: p.memory_key.clone(),
+        memory_value: p.memory_value.clone(),
+        updated_at: p.updated_at,
+    }
+}
+
+priv fn opt_or_default(o: Option<str>, fallback: str) -> str {
+    match o {
+        .Some(s) => if !s.is_empty() { s.clone() } else { fallback.clone() },
+        .None => fallback.clone(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Conversations
+// ---------------------------------------------------------------------------
+
+pub fn CanonicalMemoryStore.save_conversation(
+    mut s: CanonicalMemoryStore,
+    conversation_id: str,
+    user_id: str,
+    title: Option<str>,
+    summary: Option<str>,
+    language_pref: Option<str>,
+    response_style: Option<str>,
+    metadata_json: Option<str>,
+    now: f64,
+) -> SaveConvResult {
+    if user_id.is_empty() {
+        return .Err { err: .Permission { msg: "Conversation owner is required" } }
+    }
+
+    let i: u64 = 0
+    while i < s.conversations.len() {
+        if s.conversations[i].id == conversation_id {
+            if s.conversations[i].user_id != user_id {
+                return .Err { err: .Permission { msg: "Conversation is not owned by this user" } }
+            }
+            // SQLite ON CONFLICT DO UPDATE uses COALESCE on explicit values (UB-058).
+            let new_title = match title {
+                .Some(t) => user_memory_engine.slice_chars(t, 120),
+                .None => s.conversations[i].title.clone(),
+            }
+            let new_summary = match summary {
+                .Some(v) => v.clone(),
+                .None => s.conversations[i].summary.clone(),
+            }
+            let new_lang = match language_pref {
+                .Some(v) => v.clone(),
+                .None => s.conversations[i].language_pref.clone(),
+            }
+            let new_style = match response_style {
+                .Some(v) => v.clone(),
+                .None => s.conversations[i].response_style.clone(),
+            }
+            let new_meta = match metadata_json {
+                .Some(v) => v.clone(),
+                .None => s.conversations[i].metadata_json.clone(),
+            }
+            let updated = ConversationRecord {
+                id: s.conversations[i].id.clone(),
+                user_id: s.conversations[i].user_id.clone(),
+                title: move new_title,
+                summary: move new_summary,
+                language_pref: move new_lang,
+                response_style: move new_style,
+                created_at: s.conversations[i].created_at,
+                updated_at: now,
+                metadata_json: move new_meta,
+            }
+            s.conversations[i] = move updated
+            return .Ok { receipt: SaveReceipt { id: conversation_id.clone(), updated_at: now } }
+        }
+        i = i + 1
+    }
+
+    // INSERT path: falsy `""` falls back to defaults via Python `x or default`.
+    let ins_title = user_memory_engine.slice_chars(opt_or_default(title, DEFAULT_TITLE.clone()), 120)
+    let ins_summary = opt_or_default(summary, "")
+    let ins_lang = opt_or_default(language_pref, DEFAULT_LANG.clone())
+    let ins_style = opt_or_default(response_style, DEFAULT_STYLE.clone())
+    let ins_meta = match metadata_json {
+        .Some(v) => if !v.is_empty() { v.clone() } else { "{}" },
+        .None => "{}",
+    }
+    s.conversations.push(ConversationRecord {
+        id: conversation_id.clone(),
+        user_id: user_id.clone(),
+        title: move ins_title,
+        summary: move ins_summary,
+        language_pref: move ins_lang,
+        response_style: move ins_style,
+        created_at: now,
+        updated_at: now,
+        metadata_json: move ins_meta,
+    })
+    .Ok { receipt: SaveReceipt { id: conversation_id.clone(), updated_at: now } }
+}
+
+pub fn CanonicalMemoryStore.get_conversation(
+    s: CanonicalMemoryStore,
+    conversation_id: str,
+    user_id: Option<str>,
+) -> Option<ConversationView> {
+    let filter_uid: Option<str> = match user_id {
+        // UB-059: `if user_id:` skips owner check when `user_id == ""`.
+        .Some(u) => if !u.is_empty() { .Some(u.clone()) } else { .None },
+        .None => .None,
+    }
+    let found_idx: Option<u64> = .None
+    let i: u64 = 0
+    while i < s.conversations.len() {
+        if s.conversations[i].id == conversation_id {
+            let ok = match filter_uid {
+                .Some(uid) => s.conversations[i].user_id == uid,
+                .None => true,
+            }
+            if ok {
+                found_idx = .Some(i)
+            }
+            break
+        }
+        i = i + 1
+    }
+    let ci = match found_idx {
+        .Some(idx) => idx,
+        .None => return .None,
+    }
+    let conv = clone_conv(s.conversations[ci])
+    let msgs: Vec<CanonicalMessage> = []
+    for m in s.messages {
+        if m.conversation_id == conversation_id && m.user_id == conv.user_id {
+            msgs.push(clone_msg(m))
+        }
+    }
+    // ORDER BY sequence_no ASC, created_at ASC (stable insertion sort)
+    let mi: u64 = 1
+    while mi < msgs.len() {
+        let mj: u64 = mi
+        while mj > 0 {
+            let less = if msgs[mj].sequence_no < msgs[mj - 1].sequence_no {
+                true
+            } else if msgs[mj].sequence_no == msgs[mj - 1].sequence_no
+                && msgs[mj].created_at < msgs[mj - 1].created_at
+            {
+                true
+            } else {
+                false
+            }
+            if less {
+                msgs.swap(mj, mj - 1)
+                mj = mj - 1
+            } else {
+                break
+            }
+        }
+        mi = mi + 1
+    }
+    .Some(ConversationView { conv: move conv, messages: move msgs })
+}
+
+pub fn CanonicalMemoryStore.get_recent_history(
+    s: CanonicalMemoryStore,
+    conversation_id: str,
+    limit: i64,
+    user_id: Option<str>,
+) -> Vec<CanonicalMessage> {
+    let empty: Vec<CanonicalMessage> = []
+    let view_opt = s.get_conversation(conversation_id, user_id)
+    let view = match move view_opt {
+        .Some(v) => move v,
+        .None => return empty,
+    }
+    let n = view.messages.len()
+    // UB-060: `if limit and limit > 0:` returns ALL messages when `limit <= 0`.
+    let start: u64 = if limit > 0 {
+        let lu = limit.to_u64()
+        if lu < n { n - lu } else { 0 }
+    } else {
+        0
+    }
+    let out: Vec<CanonicalMessage> = []
+    let i: u64 = start
+    while i < n {
+        out.push(clone_msg(view.messages[i]))
+        i = i + 1
+    }
+    out
+}
+
+pub fn CanonicalMemoryStore.update_conversation_summary(
+    mut s: CanonicalMemoryStore,
+    conversation_id: str,
+    summary: str,
+    user_id: Option<str>,
+    now: f64,
+) {
+    let filter_uid: Option<str> = match user_id {
+        // UB-059: `if user_id:` skips owner check when `user_id == ""`.
+        .Some(u) => if !u.is_empty() { .Some(u.clone()) } else { .None },
+        .None => .None,
+    }
+    let i: u64 = 0
+    while i < s.conversations.len() {
+        if s.conversations[i].id == conversation_id {
+            let ok = match filter_uid {
+                .Some(uid) => s.conversations[i].user_id == uid,
+                .None => true,
+            }
+            if ok {
+                let updated = ConversationRecord {
+                    id: s.conversations[i].id.clone(),
+                    user_id: s.conversations[i].user_id.clone(),
+                    title: s.conversations[i].title.clone(),
+                    summary: summary.clone(),
+                    language_pref: s.conversations[i].language_pref.clone(),
+                    response_style: s.conversations[i].response_style.clone(),
+                    created_at: s.conversations[i].created_at,
+                    updated_at: now,
+                    metadata_json: s.conversations[i].metadata_json.clone(),
+                }
+                s.conversations[i] = move updated
+            }
+            return
+        }
+        i = i + 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Canonical Messages
+// ---------------------------------------------------------------------------
+
+priv fn next_sequence_for(messages: [CanonicalMessage], conversation_id: str) -> i64 {
+    let has_any = false
+    let mx: i64 = 0
+    for m in messages {
+        if m.conversation_id == conversation_id {
+            if !has_any || m.sequence_no > mx {
+                mx = m.sequence_no
+                has_any = true
+            }
+        }
+    }
+    if !has_any { 1 } else { mx + 1 }
+}
+
+pub fn CanonicalMemoryStore.append_canonical_message(
+    mut s: CanonicalMemoryStore,
+    conversation_id: str,
+    role: str,
+    content: str,
+    user_id: str,
+    provider: str,
+    model: str,
+    sequence_no: Option<i64>,
+    metadata_json: Option<str>,
+    title: Option<str>,
+    msg_id: str,
+    conv_now: f64,
+    msg_now: f64,
+) -> AppendMsgResult {
+    if !is_valid_role(role) {
+        return .Err { err: .Value { msg: "invalid role: ${role}" } }
+    }
+    // Step 1: commits save_conversation first (exact UB-060 two-step behavior).
+    let save_res = s.save_conversation(
+        conversation_id,
+        user_id,
+        title,
+        .None,
+        .None,
+        .None,
+        .None,
+        conv_now,
+    )
+    match move save_res {
+        .Err { err } => return .Err { err: move err },
+        .Ok { .. } => {},
+    }
+
+    // Step 2: check owner & sequence uniqueness.
+    let owner_ok = false
+    for c in s.conversations {
+        if c.id == conversation_id && c.user_id == user_id {
+            owner_ok = true
+            break
+        }
+    }
+    if !owner_ok {
+        return .Err { err: .Permission { msg: "Conversation is not owned by this user" } }
+    }
+
+    let seq: i64 = match sequence_no {
+        .Some(sq) => sq,
+        .None => next_sequence_for(s.messages, conversation_id),
+    }
+    for m in s.messages {
+        if m.conversation_id == conversation_id && m.sequence_no == seq {
+            return .Err { err: .Integrity { msg: "UNIQUE constraint failed: messages.conversation_id, messages.sequence_no" } }
+        }
+    }
+
+    let meta = match metadata_json {
+        .Some(v) => if !v.is_empty() { v.clone() } else { "{}" },
+        .None => "{}",
+    }
+    let rec = CanonicalMessage {
+        id: msg_id.clone(),
+        conversation_id: conversation_id.clone(),
+        user_id: user_id.clone(),
+        role: role.clone(),
+        content: content.clone(),
+        provider: provider.clone(),
+        model: model.clone(),
+        sequence_no: seq,
+        created_at: msg_now,
+        metadata_json: move meta,
+    }
+    let ret = clone_msg(rec)
+    s.messages.push(move rec)
+    .Ok { message: move ret }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Consented Personal Memory v1
+// ---------------------------------------------------------------------------
+
+pub fn CanonicalMemoryStore.set_personal_memory_consent(
+    mut s: CanonicalMemoryStore,
+    user_id: str,
+    enabled: bool,
+    now: f64,
+) -> ConsentResult {
+    if user_id.is_empty() {
+        return .Err { err: .Value { msg: "Verified user and boolean consent are required" } }
+    }
+    let i: u64 = 0
+    while i < s.consents.len() {
+        if s.consents[i].user_id == user_id {
+            s.consents[i] = ConsentRecord {
+                user_id: user_id.clone(),
+                enabled: enabled,
+                updated_at: now,
+            }
+            return .Ok { enabled: enabled, updated_at: now }
+        }
+        i = i + 1
+    }
+    s.consents.push(ConsentRecord {
+        user_id: user_id.clone(),
+        enabled: enabled,
+        updated_at: now,
+    })
+    .Ok { enabled: enabled, updated_at: now }
+}
+
+priv fn consent_lookup(consents: [ConsentRecord], user_id: str) -> Option<ConsentRecord> {
+    for c in consents {
+        if c.user_id == user_id {
+            return .Some(ConsentRecord {
+                user_id: c.user_id.clone(),
+                enabled: c.enabled,
+                updated_at: c.updated_at,
+            })
+        }
+    }
+    .None
+}
+
+pub fn CanonicalMemoryStore.get_personal_memory_state(
+    s: CanonicalMemoryStore,
+    user_id: str,
+    include_disabled: bool,
+) -> PersonalStateResult {
+    if user_id.is_empty() {
+        return .Err { err: .Value { msg: "Verified user is required" } }
+    }
+    let enabled = false
+    let uat: Option<f64> = .None
+    match consent_lookup(s.consents, user_id) {
+        .Some(c) => {
+            enabled = c.enabled
+            uat = .Some(c.updated_at)
+        },
+        .None => {},
+    }
+    let rows: Vec<PersonalMemoryRecord> = []
+    if enabled || include_disabled {
+        for p in s.personal_memories {
+            if p.user_id == user_id {
+                rows.push(clone_personal(p))
+            }
+        }
+        // ORDER BY memory_key ASC
+        let i: u64 = 1
+        while i < rows.len() {
+            let j: u64 = i
+            while j > 0 && (std.text.cmp(rows[j].memory_key, rows[j - 1].memory_key) is std.Ordering.Less) {
+                rows.swap(j, j - 1)
+                j = j - 1
+            }
+            i = i + 1
+        }
+    }
+    .Ok {
+        state: PersonalMemoryState {
+            enabled: enabled,
+            updated_at: uat,
+            memories: move rows,
+        },
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn delete_personal_key(mut rows: Vec<PersonalMemoryRecord>, user_id: str, memory_key: str) -> u64 {
+    let kept: Vec<PersonalMemoryRecord> = []
+    let removed: u64 = 0
+    for p in rows {
+        if p.user_id == user_id && p.memory_key == memory_key {
+            removed = removed + 1
+        } else {
+            kept.push(clone_personal(p))
+        }
+    }
+    rows = move kept
+    removed
+}
+
+priv fn upsert_personal_key(
+    mut rows: Vec<PersonalMemoryRecord>,
+    user_id: str,
+    memory_key: str,
+    memory_value: str,
+    now: f64,
+) {
+    let i: u64 = 0
+    while i < rows.len() {
+        if rows[i].user_id == user_id && rows[i].memory_key == memory_key {
+            rows[i] = PersonalMemoryRecord {
+                user_id: user_id.clone(),
+                memory_key: memory_key.clone(),
+                memory_value: memory_value.clone(),
+                updated_at: now,
+            }
+            return
+        }
+        i = i + 1
+    }
+    rows.push(PersonalMemoryRecord {
+        user_id: user_id.clone(),
+        memory_key: memory_key.clone(),
+        memory_value: memory_value.clone(),
+        updated_at: now,
+    })
+}
+
+pub fn CanonicalMemoryStore.ingest_consented_personal_memory(
+    mut s: CanonicalMemoryStore,
+    user_id: str,
+    messages_json: str,
+    now: f64,
+) -> Vec<AppliedOp> {
+    let applied: Vec<AppliedOp> = []
+    if user_id.is_empty() {
+        return applied
+    }
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(messages_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let root = match move parsed {
+        .Some(v) => move v,
+        .None => return applied,
+    }
+    let latest = match root {
+        .List { items } => if items.len() > 0 {
+            items.get(items.len() - 1).clone()
+        } else {
+            std.json.Value.Null
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => std.json.Value.Null,
+    }
+    if !latest.is_object() {
+        return applied
+    }
+    let role_ok = match obj_get(latest, "role") {
+        .Some(rv) => match rv {
+            .Str { value } => value == "user",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !role_ok {
+        return applied
+    }
+    let content_opt: Option<str> = match obj_get(latest, "content") {
+        .Some(cv) => match cv {
+            .Str { value } => .Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .None,
+        },
+        .None => .None,
+    }
+    let content = match move content_opt {
+        .Some(c) => move c,
+        .None => return applied,
+    }
+
+    let one_msg: Vec<user_memory_engine.ChatMessage> = []
+    one_msg.push(user_memory_engine.ChatMessage { role: "user", content: move content })
+    let operations = s.engine.extract(one_msg)
+
+    let enabled = match consent_lookup(s.consents, user_id) {
+        .Some(c) => c.enabled,
+        .None => false,
+    }
+
+    for op in operations {
+        if !is_allowed_personal_key(op.key) {
+            continue
+        }
+        if op.op == "forget" {
+            let _ = delete_personal_key(mut s.personal_memories, user_id, op.key)
+            applied.push(AppliedOp { op: "forget", key: op.key.clone(), value: .None })
+        } else if enabled && op.op == "upsert" && s.engine.is_safe_memory_text(op.value) {
+            upsert_personal_key(mut s.personal_memories, user_id, op.key, op.value, now)
+            applied.push(AppliedOp { op: "upsert", key: op.key.clone(), value: .None })
+        }
+    }
+    applied
+}
+
+pub fn CanonicalMemoryStore.clear_personal_memory(
+    mut s: CanonicalMemoryStore,
+    user_id: str,
+    memory_key: Option<str>,
+) -> ClearPersonalResult {
+    if user_id.is_empty() {
+        return .Err { err: .Value { msg: "Verified user is required" } }
+    }
+    match memory_key {
+        .Some(k) => {
+            if !is_allowed_personal_key(k) {
+                return .Err { err: .Value { msg: "Unknown personal memory key" } }
+            }
+            let removed = delete_personal_key(mut s.personal_memories, user_id, k)
+            .Ok { deleted: removed }
+        },
+        .None => {
+            let kept: Vec<PersonalMemoryRecord> = []
+            let removed: u64 = 0
+            for p in s.personal_memories {
+                if p.user_id == user_id {
+                    removed = removed + 1
+                } else {
+                    kept.push(clone_personal(p))
+                }
+            }
+            s.personal_memories = move kept
+            .Ok { deleted: removed }
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Durable User Memories + Local/Cloud Merge
+// ---------------------------------------------------------------------------
+
+pub fn CanonicalMemoryStore.upsert_user_memory(
+    mut s: CanonicalMemoryStore,
+    user_id: str,
+    memory_key: str,
+    memory_value: str,
+    confidence: f64,
+    source_conv_id: Option<str>,
+    fresh_id: str,
+    now: f64,
+) -> Option<UpsertReceipt> {
+    if !s.engine.is_safe_memory_text(memory_value) {
+        return .None
+    }
+    let updated_existing = false
+    let i: u64 = 0
+    while i < s.user_memories.len() {
+        if s.user_memories[i].user_id == user_id && s.user_memories[i].memory_key == memory_key {
+            // SQLite ON CONFLICT DO UPDATE retains original row `id` (UB-061) and COALESCEs source_conv_id.
+            let scid = match source_conv_id {
+                .Some(sc) => .Some(sc.clone()),
+                .None => clone_opt_str(s.user_memories[i].source_conv_id),
+            }
+            s.user_memories[i] = DurableMemoryRecord {
+                id: s.user_memories[i].id.clone(),
+                user_id: user_id.clone(),
+                memory_key: memory_key.clone(),
+                memory_value: memory_value.clone(),
+                confidence: confidence,
+                source_conv_id: move scid,
+                updated_at: now,
+            }
+            updated_existing = true
+            break
+        }
+        i = i + 1
+    }
+    if !updated_existing {
+        s.user_memories.push(DurableMemoryRecord {
+            id: fresh_id.clone(),
+            user_id: user_id.clone(),
+            memory_key: memory_key.clone(),
+            memory_value: memory_value.clone(),
+            confidence: confidence,
+            source_conv_id: clone_opt_str(source_conv_id),
+            updated_at: now,
+        })
+    }
+    // UB-061: return receipt carries newly minted `fresh_id` even on conflict!
+    .Some(UpsertReceipt {
+        id: fresh_id.clone(),
+        user_id: user_id.clone(),
+        memory_key: memory_key.clone(),
+        memory_value: memory_value.clone(),
+        updated_at: now,
+    })
+}
+
+pub fn CanonicalMemoryStore.delete_user_memory(
+    mut s: CanonicalMemoryStore,
+    user_id: str,
+    memory_key: str,
+    cloud_removed: bool,
+) -> bool {
+    let kept: Vec<DurableMemoryRecord> = []
+    let local_removed = false
+    for m in s.user_memories {
+        if m.user_id == user_id && m.memory_key == memory_key {
+            local_removed = true
+        } else {
+            kept.push(clone_durable(m))
+        }
+    }
+    s.user_memories = move kept
+    local_removed || cloud_removed
+}
+
+priv fn sort_durable_desc(mut items: Vec<DurableMemoryRecord>) {
+    let i: u64 = 1
+    while i < items.len() {
+        let j: u64 = i
+        while j > 0 && items[j].updated_at > items[j - 1].updated_at {
+            items.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}
+
+priv fn put_merged_durable(mut merged: Vec<DurableMemoryRecord>, move item: DurableMemoryRecord, only_if_newer_or_eq: bool) {
+    let i: u64 = 0
+    while i < merged.len() {
+        if merged[i].memory_key == item.memory_key {
+            if !only_if_newer_or_eq || item.updated_at >= merged[i].updated_at {
+                merged[i] = move item
+            }
+            return
+        }
+        i = i + 1
+    }
+    merged.push(move item)
+}
+
+pub fn CanonicalMemoryStore.get_user_durable_memories(
+    s: CanonicalMemoryStore,
+    user_id: str,
+    cloud_items: [user_memory_engine.CloudMemoryItem],
+) -> Vec<DurableMemoryRecord> {
+    let local_items: Vec<DurableMemoryRecord> = []
+    if user_id.is_empty() {
+        return local_items
+    }
+    for m in s.user_memories {
+        if m.user_id == user_id {
+            local_items.push(clone_durable(m))
+        }
+    }
+    sort_durable_desc(mut local_items)
+
+    if cloud_items.len() == 0 {
+        return local_items
+    }
+
+    let merged: Vec<DurableMemoryRecord> = []
+    for cm in cloud_items {
+        if !cm.memory_key.is_empty() {
+            let rec = DurableMemoryRecord {
+                id: cm.id.clone(),
+                user_id: cm.user_id.clone(),
+                memory_key: cm.memory_key.clone(),
+                memory_value: cm.memory_value.clone(),
+                confidence: cm.confidence,
+                source_conv_id: clone_opt_str(cm.source_conv_id),
+                updated_at: cm.updated_at,
+            }
+            put_merged_durable(mut merged, move rec, false)
+        }
+    }
+    for lm in local_items {
+        if !lm.memory_key.is_empty() {
+            let rec = clone_durable(lm)
+            put_merged_durable(mut merged, move rec, true)
+        }
+    }
+    sort_durable_desc(mut merged)
+    merged
+}
+
+pub fn CanonicalMemoryStore.ingest_turn_user_memories(
+    mut s: CanonicalMemoryStore,
+    user_id: str,
+    messages_json: str,
+    source_conv_id: Option<str>,
+    id_prefix: str,
+    now: f64,
+) -> Vec<AppliedOp> {
+    let applied: Vec<AppliedOp> = []
+    if user_id.is_empty() {
+        return applied
+    }
+    let ops = s.engine.extract_from_json(messages_json)
+    let seq: u64 = 0
+    for op in ops {
+        if op.op == "forget" {
+            if s.delete_user_memory(user_id, op.key, false) {
+                applied.push(AppliedOp { op: "forget", key: op.key.clone(), value: .None })
+            }
+        } else if op.op == "upsert" {
+            seq = seq + 1
+            let fid = "${id_prefix}-${seq}"
+            match s.upsert_user_memory(
+                user_id,
+                op.key,
+                op.value,
+                op.confidence,
+                clone_opt_str(source_conv_id),
+                fid,
+                now,
+            ) {
+                .Some(_) => applied.push(AppliedOp {
+                    op: "upsert",
+                    key: op.key.clone(),
+                    value: .Some(op.value.clone()),
+                }),
+                .None => {},
+            }
+        }
+    }
+    applied
+}
+
+// ---------------------------------------------------------------------------
+// 5. Provider Attempts
+// ---------------------------------------------------------------------------
+
+pub fn CanonicalMemoryStore.log_provider_attempt(
+    mut s: CanonicalMemoryStore,
+    aid: str,
+    request_id: str,
+    conversation_id: str,
+    provider: str,
+    status_code: i64,
+    latency_ms: i64,
+    model: Option<str>,
+    error_message: Option<str>,
+    now: f64,
+) {
+    s.provider_attempts.push(ProviderAttemptRecord {
+        id: aid.clone(),
+        request_id: request_id.clone(),
+        conversation_id: conversation_id.clone(),
+        provider: provider.clone(),
+        model: clone_opt_str(model),
+        status_code: status_code,
+        latency_ms: latency_ms,
+        error_message: clone_opt_str(error_message),
+        created_at: now,
+    })
+}

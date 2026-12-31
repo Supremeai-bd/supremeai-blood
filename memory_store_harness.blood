@@ -1,0 +1,470 @@
+/// Parity harness for `memory_store.blood` against `apps/gateway/service/memory_store.py`.
+///
+/// Script lines (TAB-separated; UTF-8 JSON strings for string/optional fields):
+/// - `reset`
+/// - `save_conv\t<cid_j>\t<uid_j>\t<title_j>\t<summary_j>\t<lang_j>\t<style_j>\t<meta_j>\t<now>`
+/// - `get_conv\t<cid_j>\t<uid_opt_j>`
+/// - `recent\t<cid_j>\t<limit>\t<uid_opt_j>`
+/// - `update_summary\t<cid_j>\t<summary_j>\t<uid_opt_j>\t<now>`
+/// - `append_msg\t<cid_j>\t<role_j>\t<content_j>\t<uid_j>\t<provider_j>\t<model_j>\t<seq_or_null>\t<meta_j>\t<title_j>\t<msg_id>\t<conv_now>\t<msg_now>`
+/// - `set_consent\t<uid_j>\t<0_or_1>\t<now>`
+/// - `get_pstate\t<uid_j>\t<include_disabled_0_or_1>`
+/// - `ingest_personal\t<uid_j>\t<now>\t<msgs_json>`
+/// - `clear_personal\t<uid_j>\t<mkey_opt_j>`
+/// - `upsert_durable\t<uid_j>\t<mkey_j>\t<mval_j>\t<conf>\t<scid_opt_j>\t<fresh_id>\t<now>`
+/// - `del_durable\t<uid_j>\t<mkey_j>\t<cloud_removed_0_or_1>`
+/// - `get_durable\t<uid_j>\t<cloud_json>`
+/// - `ingest_turn\t<uid_j>\t<scid_opt_j>\t<id_prefix>\t<now>\t<msgs_json>`
+/// - `log_attempt\t<aid>\t<req_id>\t<cid_j>\t<provider_j>\t<status>\t<latency>\t<model_opt_j>\t<err_opt_j>\t<now>`
+namespace memory_store_harness
+
+priv fn parse_json_or_null(s: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(s)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_json_str(s: str) -> str {
+    match parse_json_or_null(s) {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+    }
+}
+
+priv fn parse_json_opt_str(s: str) -> Option<str> {
+    match parse_json_or_null(s) {
+        .Str { value } => .Some(value.clone()),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .None,
+    }
+}
+
+priv fn parse_json_opt_meta(s: str) -> Option<str> {
+    let v = parse_json_or_null(s)
+    match v {
+        .Null => .None,
+        .Object { .. } => .Some(v.encode()),
+        .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .Some(v.encode()),
+    }
+}
+
+priv fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    try {
+        std.num.parse_i64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+        std.Overflow {} => fallback,
+    }
+}
+
+priv fn parse_opt_i64(s: str) -> Option<i64> {
+    if s == "null" || s.is_empty() {
+        return .None
+    }
+    try {
+        Option.Some(std.num.parse_i64(s)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow {} => Option.None,
+    }
+}
+
+priv fn parse_f64_or(s: str, fallback: f64) -> f64 {
+    try {
+        std.num.parse_f64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+    }
+}
+
+priv fn fmt_f64(v: f64, places: u64) -> str {
+    if v.is_nan() {
+        "nan"
+    } else if v.is_infinite() {
+        if v > 0.0 { "inf" } else { "-inf" }
+    } else {
+        let clean = if v == 0.0 { 0.0 } else { v }
+        std.text.fmt_f64_fixed_ties_even(clean, places)
+    }
+}
+
+priv fn jstr(s: str) -> str {
+    std.json.Value.Str { value: s.clone() }.encode()
+}
+
+priv fn join_or_dash(xs: [str], sep: str) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(sep)
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+priv fn fmt_err(err: memory_store.StoreError) -> str {
+    match err {
+        .Permission { .. } => "err:perm",
+        .Value { .. } => "err:val",
+        .Integrity { .. } => "err:integrity",
+    }
+}
+
+priv fn fmt_msgs(msgs: [memory_store.CanonicalMessage]) -> str {
+    let parts: Vec<str> = []
+    for m in msgs {
+        let cj = jstr(m.content)
+        let cr = fmt_f64(m.created_at, 2u64)
+        parts.push("${m.id}|${m.sequence_no}|${m.role}|${cj}|${m.provider}|${m.model}|${cr}")
+    }
+    join_or_dash(parts, ";")
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn val_to_str(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Number { value } => value.text.clone(),
+        .Bool { value } => if value { "True" } else { "False" },
+        .Null => "",
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn val_to_f64(v: std.json.Value, fallback: f64) -> f64 {
+    match v {
+        .Number { value } => try {
+            std.num.parse_f64(value.text)?
+        } catch {
+            std.Malformed { .. } => fallback,
+        },
+        .Str { value } => try {
+            std.num.parse_f64(value)?
+        } catch {
+            std.Malformed { .. } => fallback,
+        },
+        .Null | .Bool { .. } | .List { .. } | .Object { .. } => fallback,
+    }
+}
+
+priv fn parse_cloud_items(raw: str) -> Vec<user_memory_engine.CloudMemoryItem> {
+    let out: Vec<user_memory_engine.CloudMemoryItem> = []
+    let v = parse_json_or_null(raw)
+    match v {
+        .List { items } => {
+            let i: u64 = 0
+            while i < items.len() {
+                let it = items.get(i).clone()
+                if it.is_object() {
+                    let id = match obj_get(it, "id") {
+                        .Some(x) => val_to_str(x),
+                        .None => "",
+                    }
+                    let uid = match obj_get(it, "user_id") {
+                        .Some(x) => val_to_str(x),
+                        .None => "",
+                    }
+                    let mk = match obj_get(it, "memory_key") {
+                        .Some(x) => val_to_str(x),
+                        .None => "",
+                    }
+                    let mv = match obj_get(it, "memory_value") {
+                        .Some(x) => val_to_str(x),
+                        .None => "",
+                    }
+                    let conf = match obj_get(it, "confidence") {
+                        .Some(x) => val_to_f64(x, 0.95),
+                        .None => 0.95,
+                    }
+                    let scid: Option<str> = match obj_get(it, "source_conv_id") {
+                        .Some(x) => match x {
+                            .Null => .None,
+                            .Str { value } => .Some(value.clone()),
+                            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .Some(val_to_str(x)),
+                        },
+                        .None => .None,
+                    }
+                    let uat = match obj_get(it, "updated_at") {
+                        .Some(x) => val_to_f64(x, 0.0),
+                        .None => 0.0,
+                    }
+                    out.push(user_memory_engine.CloudMemoryItem {
+                        id: move id,
+                        user_id: move uid,
+                        memory_key: move mk,
+                        memory_value: move mv,
+                        confidence: conf,
+                        source_conv_id: move scid,
+                        updated_at: uat,
+                    })
+                }
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+pub fn run(input: str) -> str fails { regex.Refused } {
+    let store = memory_store.CanonicalMemoryStore.new()?
+    let out = ""
+    for line in input.split("\n") {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let f = line.split("\t")
+        let op = f[0]
+        if op == "reset" {
+            store = memory_store.CanonicalMemoryStore.new()?
+            out.push("ok\n")
+        } else if op == "save_conv" {
+            let cid = parse_json_str(f[1])
+            let uid = parse_json_str(f[2])
+            let title = parse_json_opt_str(f[3])
+            let summary = parse_json_opt_str(f[4])
+            let lang = parse_json_opt_str(f[5])
+            let style = parse_json_opt_str(f[6])
+            let meta = parse_json_opt_meta(f[7])
+            let now = parse_f64_or(f[8], 0.0)
+            match store.save_conversation(cid, uid, title, summary, lang, style, meta, now) {
+                .Ok { receipt } => {
+                    let u = fmt_f64(receipt.updated_at, 2u64)
+                    out.push("ok|${receipt.id}|${u}\n")
+                },
+                .Err { err } => {
+                    let es = fmt_err(err)
+                    out.push("${es}\n")
+                },
+            }
+        } else if op == "get_conv" {
+            let cid = parse_json_str(f[1])
+            let uid = parse_json_opt_str(f[2])
+            match store.get_conversation(cid, uid) {
+                .None => out.push("none\n"),
+                .Some(view) => {
+                    let tj = jstr(view.conv.title)
+                    let sj = jstr(view.conv.summary)
+                    let cr = fmt_f64(view.conv.created_at, 2u64)
+                    let up = fmt_f64(view.conv.updated_at, 2u64)
+                    let ms = fmt_msgs(view.messages)
+                    out.push("${view.conv.id}|${view.conv.user_id}|${tj}|${sj}|${view.conv.language_pref}|${view.conv.response_style}|${cr}|${up}|${ms}\n")
+                },
+            }
+        } else if op == "recent" {
+            let cid = parse_json_str(f[1])
+            let lim = parse_i64_or(f[2], 10)
+            let uid = parse_json_opt_str(f[3])
+            let msgs = store.get_recent_history(cid, lim, uid)
+            let ms = fmt_msgs(msgs)
+            out.push("${ms}\n")
+        } else if op == "update_summary" {
+            let cid = parse_json_str(f[1])
+            let sum = parse_json_str(f[2])
+            let uid = parse_json_opt_str(f[3])
+            let now = parse_f64_or(f[4], 0.0)
+            store.update_conversation_summary(cid, sum, uid, now)
+            out.push("ok\n")
+        } else if op == "append_msg" {
+            let cid = parse_json_str(f[1])
+            let role = parse_json_str(f[2])
+            let content = parse_json_str(f[3])
+            let uid = parse_json_str(f[4])
+            let prov = parse_json_str(f[5])
+            let model = parse_json_str(f[6])
+            let seq = parse_opt_i64(f[7])
+            let meta = parse_json_opt_meta(f[8])
+            let title = parse_json_opt_str(f[9])
+            let mid = f[10]
+            let cnow = parse_f64_or(f[11], 0.0)
+            let mnow = parse_f64_or(f[12], 0.0)
+            match store.append_canonical_message(cid, role, content, uid, prov, model, seq, meta, title, mid, cnow, mnow) {
+                .Ok { message } => {
+                    let cr = fmt_f64(message.created_at, 2u64)
+                    out.push("ok|${message.id}|${message.sequence_no}|${message.role}|${cr}\n")
+                },
+                .Err { err } => {
+                    let es = fmt_err(err)
+                    out.push("${es}\n")
+                },
+            }
+        } else if op == "set_consent" {
+            let uid = parse_json_str(f[1])
+            let en = f[2] == "1"
+            let now = parse_f64_or(f[3], 0.0)
+            match store.set_personal_memory_consent(uid, en, now) {
+                .Ok { enabled, updated_at } => {
+                    let eb = if enabled { "1" } else { "0" }
+                    let u = fmt_f64(updated_at, 2u64)
+                    out.push("ok|${eb}|${u}\n")
+                },
+                .Err { err } => {
+                    let es = fmt_err(err)
+                    out.push("${es}\n")
+                },
+            }
+        } else if op == "get_pstate" {
+            let uid = parse_json_str(f[1])
+            let inc = f[2] == "1"
+            match store.get_personal_memory_state(uid, inc) {
+                .Ok { state } => {
+                    let eb = if state.enabled { "1" } else { "0" }
+                    let u = match state.updated_at {
+                        .Some(t) => fmt_f64(t, 2u64),
+                        .None => "-",
+                    }
+                    let parts: Vec<str> = []
+                    for m in state.memories {
+                        let vj = jstr(m.memory_value)
+                        let mt = fmt_f64(m.updated_at, 2u64)
+                        parts.push("${m.memory_key}=${vj}@${mt}")
+                    }
+                    let ms = join_or_dash(parts, ";")
+                    out.push("ok|${eb}|${u}|${ms}\n")
+                },
+                .Err { err } => {
+                    let es = fmt_err(err)
+                    out.push("${es}\n")
+                },
+            }
+        } else if op == "ingest_personal" {
+            let uid = parse_json_str(f[1])
+            let now = parse_f64_or(f[2], 0.0)
+            let applied = store.ingest_consented_personal_memory(uid, f[3], now)
+            let parts: Vec<str> = []
+            for a in applied {
+                parts.push("${a.op}:${a.key}")
+            }
+            let joined = join_or_dash(parts, ";")
+            out.push("${joined}\n")
+        } else if op == "clear_personal" {
+            let uid = parse_json_str(f[1])
+            let mk = parse_json_opt_str(f[2])
+            match store.clear_personal_memory(uid, mk) {
+                .Ok { deleted } => out.push("ok|${deleted}\n"),
+                .Err { err } => {
+                    let es = fmt_err(err)
+                    out.push("${es}\n")
+                },
+            }
+        } else if op == "upsert_durable" {
+            let uid = parse_json_str(f[1])
+            let mk = parse_json_str(f[2])
+            let mv = parse_json_str(f[3])
+            let conf = parse_f64_or(f[4], 0.95)
+            let scid = parse_json_opt_str(f[5])
+            let fid = f[6]
+            let now = parse_f64_or(f[7], 0.0)
+            match store.upsert_user_memory(uid, mk, mv, conf, scid, fid, now) {
+                .None => out.push("blocked\n"),
+                .Some(rec) => {
+                    let u = fmt_f64(rec.updated_at, 2u64)
+                    let vj = jstr(rec.memory_value)
+                    out.push("ok|${rec.id}|${rec.memory_key}|${vj}|${u}\n")
+                },
+            }
+        } else if op == "del_durable" {
+            let uid = parse_json_str(f[1])
+            let mk = parse_json_str(f[2])
+            let cr = f[3] == "1"
+            let b = if store.delete_user_memory(uid, mk, cr) { "1" } else { "0" }
+            out.push("${b}\n")
+        } else if op == "get_durable" {
+            let uid = parse_json_str(f[1])
+            let cloud = parse_cloud_items(f[2])
+            let rows = store.get_user_durable_memories(uid, cloud)
+            let parts: Vec<str> = []
+            for r in rows {
+                let vj = jstr(r.memory_value)
+                let cf = fmt_f64(r.confidence, 2u64)
+                let u = fmt_f64(r.updated_at, 2u64)
+                let sc = match r.source_conv_id {
+                    .Some(s) => s.clone(),
+                    .None => "-",
+                }
+                parts.push("${r.id}|${r.memory_key}|${vj}|${cf}|${sc}|${u}")
+            }
+            let joined = join_or_dash(parts, ";")
+            out.push("${joined}\n")
+        } else if op == "ingest_turn" {
+            let uid = parse_json_str(f[1])
+            let scid = parse_json_opt_str(f[2])
+            let pfx = f[3]
+            let now = parse_f64_or(f[4], 0.0)
+            let applied = store.ingest_turn_user_memories(uid, f[5], scid, pfx, now)
+            let parts: Vec<str> = []
+            for a in applied {
+                match a.value {
+                    .Some(v) => {
+                        let vj = jstr(v)
+                        parts.push("${a.op}:${a.key}=${vj}")
+                    },
+                    .None => parts.push("${a.op}:${a.key}"),
+                }
+            }
+            let joined = join_or_dash(parts, ";")
+            out.push("${joined}\n")
+        } else if op == "log_attempt" {
+            let aid = f[1]
+            let req = f[2]
+            let cid = parse_json_str(f[3])
+            let prov = parse_json_str(f[4])
+            let sc = parse_i64_or(f[5], 0)
+            let lat = parse_i64_or(f[6], 0)
+            let mod_opt = parse_json_opt_str(f[7])
+            let err_opt = parse_json_opt_str(f[8])
+            let now = parse_f64_or(f[9], 0.0)
+            store.log_provider_attempt(aid, req, cid, prov, sc, lat, mod_opt, err_opt, now)
+            let n = store.provider_attempts.len()
+            out.push("ok|${n}\n")
+        } else {
+            out.push("unknown ${op}\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}
