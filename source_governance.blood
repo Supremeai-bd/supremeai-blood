@@ -444,7 +444,7 @@ pub fn SourceGovernance.discover(g: SourceGovernance, url: str, category: str, n
     let sid = cat2("src-", slice_bytes(hb, 0, 16))
     let state = match SourceGovernance.match_policy(g.clone(), domain.clone(), category.clone(), "") {
         .Some(p) => p.decision,
-        .None => .DISCOVERED,
+        .None => SourceState.DISCOVERED,
     }
     let cat_v = category_or_unknown(category)
     let found = false
