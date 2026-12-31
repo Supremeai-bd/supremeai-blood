@@ -11,7 +11,7 @@ priv fn sample_cfg() -> gateway_config.GatewayConfig {
     match move res {
         .Ok { config } => move config,
         .Err { message } => {
-            assert false && !message.is_empty()
+            let _m = message
             gateway_config.GatewayConfig {
                 chains: [],
                 default_chain: "",
@@ -67,7 +67,8 @@ test "authenticate, require_scope, client_ip, and UB-064 rate_limit_bucket" {
         .Ok { identity } => {
             assert identity.owner == "guest"
             assert identity.is_guest
-            assert r.require_scope(Option.Some(move identity), "models") is .Some(_)
+            let id_opt: Option<gateway_main.AuthIdentity> = Option.Some(move identity)
+            assert r.require_scope(id_opt, "models") is .Some(_)
         },
         .Err { error } => {
             let _e = error

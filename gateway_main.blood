@@ -212,6 +212,9 @@ priv fn parse_py_int(raw: str) -> Option<i64> {
         return Option.None
     }
     let sb: [u8] = trimmed
+    if sb.len() == 0 {
+        return Option.None
+    }
     let start: u64 = 0
     if sb[0] == 43u8 {
         start = 1
@@ -671,14 +674,14 @@ pub fn build_cors_origins(studio_frontend_url: str, extra_csv: str) -> Vec<str> 
     ]
     let studio = trim_ascii_and_ws(studio_frontend_url)
     if !studio.is_empty() && !has_str(origins, studio) {
-        origins.push(move studio)
+        origins.push(studio.clone())
     }
     // UB-065: extra CSV origins are extended without deduplication.
     if !extra_csv.is_empty() {
         for part in extra_csv.split(",") {
             let trimmed = trim_ascii_and_ws(part)
             if !trimmed.is_empty() {
-                origins.push(move trimmed)
+                origins.push(trimmed.clone())
             }
         }
     }
@@ -819,7 +822,8 @@ pub fn GatewayRouter.relay_stream(
     let served_by: Option<str> = Option.None
     let idx: u64 = 0
     while idx < chain.len() {
-        let ep = chain[idx]
+        let ep_prov = chain[idx].provider.clone()
+        let ep_mod = chain[idx].model.clone()
         let opened = false
         if idx < streams.len() {
             let ev_i: u64 = 0
@@ -828,7 +832,7 @@ pub fn GatewayRouter.relay_stream(
                     .Chunk { delta_json, finish_reason } => {
                         if !opened {
                             opened = true
-                            served_by = Option.Some("${ep.provider}/${ep.model}")
+                            served_by = Option.Some("${ep_prov}/${ep_mod}")
                         }
                         let sb_str = match served_by {
                             .Some(s) => s.clone(),
@@ -966,7 +970,8 @@ pub fn GatewayRouter.decide_chat_request(
         .Err { error } => return ChatRouteResult.Err { error: move error },
     }
     // 2. Scope ("chat")
-    let scope_err = r.require_scope(Option.Some(move identity), "chat")
+    let id_opt: Option<AuthIdentity> = Option.Some(move identity)
+    let scope_err = r.require_scope(id_opt, "chat")
     match move scope_err {
         .Some(err) => return ChatRouteResult.Err { error: move err },
         .None => {},
@@ -1077,7 +1082,11 @@ pub fn GatewayRouter.decide_chat_request(
         let has_prefix = model_str.starts_with("capability:")
         let cap_name = if has_prefix {
             let mb: [u8] = model_str
-            std.text.from_utf8_lossy(mb[11..mb.len()])
+            if mb.len() >= 11 {
+                std.text.from_utf8_lossy(mb[11..mb.len()])
+            } else {
+                ""
+            }
         } else {
             model_str.clone()
         }

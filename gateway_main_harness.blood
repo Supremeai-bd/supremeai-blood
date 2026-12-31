@@ -121,7 +121,7 @@ priv fn parse_env(v: std.json.Value, key: str) -> Vec<gateway_config.EnvEntry> {
                     let k = keys.get(i).clone()
                     let val = values.get(i).clone()
                     match val {
-                        .Str { value } => out.push(gateway_config.EnvEntry { key: move k, value: value.clone() }),
+                        .Str { value } => out.push(gateway_config.EnvEntry { key: k.clone(), value: value.clone() }),
                         .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
                     }
                     i = i + 1
@@ -347,9 +347,9 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         .None => return "{\"error\":\"bad_input\"}",
     }
     let op = get_str(req, "op", "")
-    let w: std.json.Writer = std.json.Writer.new()
 
     if op == "parse_limit" {
+        let w: std.json.Writer = std.json.Writer.new()
         let val = gateway_main.parse_limit(get_opt_str(req, "raw"), get_i64(req, "default", 100))
         w.begin_object()
         w.field_i64("value", val)
@@ -357,6 +357,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "check_body_size" {
+        let w: std.json.Writer = std.json.Writer.new()
         let cl = get_opt_str(req, "content_length")
         let chunks = get_u64_list(req, "chunks")
         let limit = get_i64(req, "limit", 1024)
@@ -377,6 +378,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "make_error" {
+        let w: std.json.Writer = std.json.Writer.new()
         let hs: Vec<gateway_main.HeaderPair> = []
         let env = r.make_error(
             get_i64(req, "status", 400),
@@ -393,6 +395,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "redact_ledger" {
+        let w: std.json.Writer = std.json.Writer.new()
         let entries = parse_ledger_entries(req)
         let red = r.redact_ledger(entries)
         w.begin_object()
@@ -413,6 +416,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         let cfg_opt = parse_cfg(req)
         match move cfg_opt {
             .Some(cfg) => {
+                let w: std.json.Writer = std.json.Writer.new()
                 let res = r.authenticate(get_opt_str(req, "key_header"), cfg)
                 w.begin_object()
                 match res {
@@ -455,6 +459,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         }
     }
     if op == "require_scope" {
+        let w: std.json.Writer = std.json.Writer.new()
         let has_id = get_bool(req, "has_identity", true)
         let id_opt: Option<gateway_main.AuthIdentity> = if has_id {
             Option.Some(gateway_main.AuthIdentity {
@@ -467,7 +472,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         } else {
             Option.None
         }
-        let res = r.require_scope(move id_opt, get_str(req, "scope", "chat"))
+        let res = r.require_scope(id_opt, get_str(req, "scope", "chat"))
         w.begin_object()
         match res {
             .None => w.field_bool("ok", true),
@@ -481,6 +486,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "client_ip" {
+        let w: std.json.Writer = std.json.Writer.new()
         let ip = gateway_main.client_ip(get_opt_str(req, "xff"), get_opt_str(req, "peer_host"))
         w.begin_object()
         w.field_str("ip", ip)
@@ -488,6 +494,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "rate_limit_bucket" {
+        let w: std.json.Writer = std.json.Writer.new()
         let ov = get_str_list(req, "override_owners")
         let choice = gateway_main.rate_limit_bucket(
             get_opt_str(req, "owner"),
@@ -503,6 +510,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "rate_limit_headers" {
+        let w: std.json.Writer = std.json.Writer.new()
         let hs = gateway_main.rate_limit_headers(
             get_i64(req, "max_requests", 10),
             get_i64(req, "remaining", 9),
@@ -519,6 +527,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "build_429" {
+        let w: std.json.Writer = std.json.Writer.new()
         let err = r.build_429(
             get_i64(req, "max_requests", 10),
             get_i64(req, "window_s", 60),
@@ -532,6 +541,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "build_guest_daily_429" {
+        let w: std.json.Writer = std.json.Writer.new()
         let err = r.build_guest_daily_429(
             get_i64(req, "max_requests", 10),
             get_opt_i64(req, "retry_after_s"),
@@ -544,6 +554,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "build_cors_origins" {
+        let w: std.json.Writer = std.json.Writer.new()
         let origins = gateway_main.build_cors_origins(
             get_str(req, "studio_url", ""),
             get_str(req, "extra_csv", ""),
@@ -555,6 +566,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "check_metrics_access" {
+        let w: std.json.Writer = std.json.Writer.new()
         let ok = gateway_main.check_metrics_access(
             get_str(req, "expected", ""),
             get_opt_str(req, "supplied"),
@@ -568,6 +580,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         let cfg_opt = parse_cfg(req)
         match move cfg_opt {
             .Some(cfg) => {
+                let w: std.json.Writer = std.json.Writer.new()
                 let chains = gateway_main.sorted_chain_names(cfg)
                 let ready = gateway_main.decide_health_ready(cfg, get_bool(req, "memory_degraded", false))
                 let models = gateway_main.list_models(cfg)
@@ -586,6 +599,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         }
     }
     if op == "sse_frame" {
+        let w: std.json.Writer = std.json.Writer.new()
         let f = gateway_main.sse_frame(get_str(req, "event", ""), get_str(req, "data", ""))
         w.begin_object()
         w.field_str("frame", f)
@@ -593,6 +607,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "openai_chunk" {
+        let w: std.json.Writer = std.json.Writer.new()
         let dj = match obj_get(req, "delta") {
             .Some(dv) => dv.encode(),
             .None => "null",
@@ -610,6 +625,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "relay_stream" {
+        let w: std.json.Writer = std.json.Writer.new()
         let chain = parse_endpoints(req, "chain")
         let streams = parse_streams(req)
         let frames = r.relay_stream(
@@ -632,6 +648,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "parse_completion" {
+        let w: std.json.Writer = std.json.Writer.new()
         let res = gateway_main.parse_completion_response(get_str(req, "body", ""))
         w.begin_object()
         match res {
@@ -662,6 +679,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         let cfg_opt = parse_cfg(req)
         match move cfg_opt {
             .Some(cfg) => {
+                let w: std.json.Writer = std.json.Writer.new()
                 let caps = parse_capabilities(req)
                 let res = r.decide_chat_request(
                     cfg,
@@ -708,6 +726,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         }
     }
     if op == "memory_store_req" {
+        let w: std.json.Writer = std.json.Writer.new()
         let res = r.validate_memory_store_request(get_str(req, "body", ""))
         w.begin_object()
         match res {
@@ -731,6 +750,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "memory_search_post" {
+        let w: std.json.Writer = std.json.Writer.new()
         let res = r.validate_memory_search_post(get_str(req, "body", ""))
         w.begin_object()
         match res {
@@ -754,6 +774,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         return w.finish()
     }
     if op == "memory_search_get" {
+        let w: std.json.Writer = std.json.Writer.new()
         let res = r.validate_memory_search_get(
             get_opt_str(req, "q"),
             get_opt_str(req, "query"),
@@ -784,6 +805,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         let cfg_opt = parse_cfg(req)
         match move cfg_opt {
             .Some(cfg) => {
+                let w: std.json.Writer = std.json.Writer.new()
                 let provs = get_str_list(req, "providers")
                 w.begin_object()
                 w.key("picks")
@@ -802,6 +824,7 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
         }
     }
     if op == "consensus_summary" {
+        let w: std.json.Writer = std.json.Writer.new()
         let slots = parse_consensus_slots(req)
         let sum = r.summarize_consensus(slots)
         w.begin_object()
