@@ -1,0 +1,249 @@
+/// Differential parity harness for `adaptive_routing.blood` vs
+/// `reference/python/gateway_pkg/service/adaptive_routing.py`.
+namespace adaptive_routing_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_i64(),
+        .None => Option.None,
+    }
+}
+
+priv fn parse_snapshot(v: std.json.Value) -> adaptive_routing.RouteSnapshot {
+    adaptive_routing.RouteSnapshot {
+        name: get_str(v, "name", ""),
+        available: get_bool(v, "available", true),
+        latency_ms: get_f64(v, "latency_ms", 0.0),
+        remaining: get_opt_i64(v, "remaining"),
+        limit: get_opt_i64(v, "limit"),
+        failures: get_i64(v, "failures", 0),
+    }
+}
+
+priv fn fmt6(x: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(x, 6u64)
+}
+
+priv fn dispatch(mut states: Map<str, adaptive_routing.RouteState>, line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req: std.json.Value = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "split_key_members" {
+        let parts = adaptive_routing.split_key_members(get_str(req, "raw", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("parts")
+        w.begin_array()
+        for p in parts {
+            w.str(p)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_valid_secret" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("valid", adaptive_routing.is_valid_secret(get_str(req, "value", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_shared_pool_key_env" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("shared", adaptive_routing.is_shared_pool_key_env(get_str(req, "env_name", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "route_score" {
+        let snap = parse_snapshot(req)
+        let tgt = get_f64(req, "latency_target_ms", 1000.0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match adaptive_routing.route_score(snap, tgt) {
+            .None => w.field_null("score"),
+            .Some(sc) => w.field_str("score", fmt6(sc)),
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "choose_route" {
+        let snaps: Vec<adaptive_routing.RouteSnapshot> = []
+        match obj_get(req, "routes") {
+            .Some(rv) => match rv {
+                .List { items } => {
+                    let i: u64 = 0
+                    while i < items.len() {
+                        snaps.push(parse_snapshot(items.get(i)))
+                        i = i + 1
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match adaptive_routing.choose_route(snaps) {
+            .None => w.field_null("chosen"),
+            .Some(n) => w.field_str("chosen", n),
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "state_init" {
+        let name = get_str(req, "name", "")
+        let st = adaptive_routing.RouteState.new(
+            name.clone(),
+            get_f64(req, "latency_ms", 0.0),
+            get_i64(req, "failures", 0),
+            get_opt_i64(req, "remaining"),
+            get_opt_i64(req, "limit"),
+        )
+        states.insert_str_view(name, move st)
+        return "{\"ok\":true}"
+    }
+
+    if op == "state_record" {
+        let name = get_str(req, "name", "")
+        let lat = get_f64(req, "latency_ms", 0.0)
+        let ok = get_bool(req, "success", true)
+        let rem = get_opt_i64(req, "remaining")
+        let avail = get_bool(req, "available", true)
+        let copy_opt: Option<adaptive_routing.RouteState> = match states.lookup_str(name) {
+            .Some(cur) => Option.Some(adaptive_routing.RouteState.new(
+                cur.name.clone(),
+                cur.latency_ms,
+                cur.failures,
+                cur.remaining,
+                cur.limit,
+            )),
+            .None => Option.None,
+        }
+        let updated = match move copy_opt {
+            .Some(s) => move s,
+            .None => return "{\"error\":\"missing_state\"}",
+        }
+        updated.record(lat, ok, rem)
+        let snap = updated.snapshot(avail)
+        let sc_opt = adaptive_routing.route_score(snap, 1000.0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("latency_ms", fmt6(updated.latency_ms))
+        w.field_i64("failures", updated.failures)
+        match updated.remaining {
+            .Some(r) => w.field_i64("remaining", r),
+            .None => w.field_null("remaining"),
+        }
+        w.field_bool("snap_available", snap.available)
+        match sc_opt {
+            .Some(sc) => w.field_str("score", fmt6(sc)),
+            .None => w.field_null("score"),
+        }
+        w.end_object()
+        states.insert_str_view(name, move updated)
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let states: Map<str, adaptive_routing.RouteState> = Map.new()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut states, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,37 @@
+/// Unit tests for `adaptive_routing.blood`, pinning quota+latency scoring,
+/// secret/env filtering, EWMA `RouteState`, and UB-091 tie-breaking parity.
+namespace adaptive_routing_tests
+
+test "split_key_members, is_valid_secret, and is_shared_pool_key_env" {
+    let parts = adaptive_routing.split_key_members(" 'k1', \"k2\" , k3 ")
+    assert parts.len() == 3 && parts[0] == "k1" && parts[1] == "k2" && parts[2] == "k3"
+    assert !adaptive_routing.is_valid_secret("short77")
+    assert !adaptive_routing.is_valid_secret("placeholder")
+    assert !adaptive_routing.is_valid_secret("xxxxxxxx")
+    assert !adaptive_routing.is_valid_secret("X*12345678")
+    assert adaptive_routing.is_valid_secret("gsk_real_key_1234")
+    assert adaptive_routing.is_shared_pool_key_env("GROQ_API_KEY_1")
+    assert !adaptive_routing.is_shared_pool_key_env("GROQ_API_KEY_MONITOR")
+    assert !adaptive_routing.is_shared_pool_key_env("groq_base_url")
+}
+
+test "UB-091 choose_route breaks ties by largest name and RouteState EWMA + remaining" {
+    let r1 = adaptive_routing.RouteSnapshot {
+        name: "alpha", available: true, latency_ms: 0.0, remaining: Option.None, limit: Option.None, failures: 0,
+    }
+    let r2 = adaptive_routing.RouteSnapshot {
+        name: "zeta", available: true, latency_ms: 0.0, remaining: Option.None, limit: Option.None, failures: 0,
+    }
+    let routes: Vec<adaptive_routing.RouteSnapshot> = []
+    routes.push(move r1)
+    routes.push(move r2)
+    assert adaptive_routing.choose_route(routes) is .Some(n) && n == "zeta"
+
+    let st = adaptive_routing.RouteState.new("groq-1", 0.0, 0, Option.Some(10), Option.Some(10))
+    st.record(500.0, true, Option.None)
+    assert st.remaining is .Some(r) && r == 9
+    assert st.latency_ms == 500.0
+    st.record(1000.0, false, Option.Some(2))
+    assert st.failures == 1
+    assert st.remaining is .Some(r2) && r2 == 2
+}
