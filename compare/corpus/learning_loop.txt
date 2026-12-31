@@ -1,0 +1,1635 @@
+reset
+reset
+now	2026-01-01T00:00:00+00:00
+now	2026-01-01T00:00:28+00:00
+sig	s0_1	resource_limit	timeout x	u1	cap-b	https://ex.test/a	LOW	2026-01-01T00:00:28+00:00	-
+get	zz
+lsig	50	u2
+now	2026-01-01T00:00:49+00:00
+opp	o0_1	api z	-	https://ex.test/o	low	low	medium	high	low	-	p-2	REUSED	2026-01-01T00:00:49+00:00	2026-01-01T00:00:49+00:00
+now	2026-01-01T00:01:01+00:00
+sig	s0_2	failed_task	timeout x	u1	-	-	CRITICAL	2026-01-01T00:01:01+00:00	-
+lopp	ARCHIVED	3	0
+now	2026-01-01T00:01:07+00:00
+sig	s0_3	new_standard	timeout x	u2	cap-a	https://ex.test/a	LOW	2026-01-01T00:01:07+00:00	pc-2
+now	2026-01-01T00:01:18+00:00
+stage	zz	ARCHIVED	p-2
+now	2026-01-01T00:01:32+00:00
+opp	o0_2	api z	s0_3	-	medium	medium	unknown	experimental	low	cap-a	-	REUSED	2026-01-01T00:01:32+00:00	2026-01-01T00:01:32+00:00
+now	2026-01-01T00:01:58+00:00
+stage	o0_1	REJECTED	p-2
+now	2026-01-01T00:02:28+00:00
+sig	s0_4	failed_task	timeout x	-	cap-a	-	HIGH	2026-01-01T00:02:28+00:00	pc-1
+now	2026-01-01T00:02:34+00:00
+sig	s0_5	perf_gap	d one	-	cap-b	https://ex.test/a	CRITICAL	2026-01-01T00:02:34+00:00	-
+get	zz
+now	2026-01-01T00:02:45+00:00
+stage	o0_2	POLICY_GATE	p-1
+now	2026-01-01T00:03:03+00:00
+sig	s0_6	perf_gap	timeout x	u1	cap-b	-	CRITICAL	2026-01-01T00:03:03+00:00	pc-1
+now	2026-01-01T00:03:22+00:00
+opp	o0_3	faster y	-	https://ex.test/o	unknown	low	low	experimental	high	cap-b	-	PRACTICALITY_ANALYSIS	2026-01-01T00:03:22+00:00	2026-01-01T00:03:22+00:00
+now	2026-01-01T00:03:33+00:00
+opp	o0_4	api z	-	-	high	low	unknown	high	medium	cap-b	p-1	POLICY_GATE	2026-01-01T00:03:33+00:00	2026-01-01T00:03:33+00:00
+lsig	1	u1
+now	2026-01-01T00:03:34+00:00
+sig	s0_7	resource_limit	repeated ask	-	cap-a	-	HIGH	2026-01-01T00:03:34+00:00	pc-1
+lsig	2	-
+now	2026-01-01T00:03:49+00:00
+stage	o0_3	KNOWLEDGE_RECORDED	p-2
+now	2026-01-01T00:03:59+00:00
+sig	s0_8	new_standard	timeout x	-	cap-b	https://ex.test/a	CRITICAL	2026-01-01T00:03:59+00:00	-
+lopp	GAP_SIGNAL	0	0
+now	2026-01-01T00:04:21+00:00
+stage	zz	REUSED	p-2
+now	2026-01-01T00:04:45+00:00
+opp	o0_5	faster y	-	https://ex.test/o	experimental	low	low	medium	medium	cap-b	-	SOURCE_CHECK	2026-01-01T00:04:45+00:00	2026-01-01T00:04:45+00:00
+now	2026-01-01T00:04:50+00:00
+stage	o0_2	RESEARCH	p-1
+now	2026-01-01T00:04:55+00:00
+sig	s0_9	new_repo	d one	u1	cap-b	https://ex.test/a	HIGH	2026-01-01T00:04:55+00:00	-
+get	zz
+now	2026-01-01T00:05:14+00:00
+stage	o0_3	REJECTED	p-2
+reset
+now	2026-01-01T00:16:40+00:00
+now	2026-01-01T00:16:44+00:00
+opp	o1_6	need x	-	https://ex.test/o	low	unknown	high	experimental	high	cap-a	-	ARCHIVED	2026-01-01T00:16:44+00:00	2026-01-01T00:16:44+00:00
+lsig	0	u1
+now	2026-01-01T00:16:49+00:00
+sig	s1_10	new_repo	repeated ask	u2	-	https://ex.test/a	CRITICAL	2026-01-01T00:16:49+00:00	pc-1
+lsig	1	-
+now	2026-01-01T00:16:56+00:00
+sig	s1_11	new_standard	timeout x	u2	cap-b	https://ex.test/a	CRITICAL	2026-01-01T00:16:56+00:00	pc-2
+lsig	50	-
+now	2026-01-01T00:17:10+00:00
+stage	o1_6	PROPOSAL	p-2
+get	o1_6
+now	2026-01-01T00:17:34+00:00
+opp	o1_6	api z	s1_10	https://ex.test/o	medium	experimental	high	low	high	cap-a	p-2	PROPOSAL	2026-01-01T00:17:34+00:00	2026-01-01T00:17:34+00:00
+now	2026-01-01T00:18:03+00:00
+sig	s1_12	resource_limit	d one	-	-	https://ex.test/a	MEDIUM	2026-01-01T00:18:03+00:00	pc-2
+lsig	1	u2
+now	2026-01-01T00:18:13+00:00
+stage	o1_6	POLICY_GATE	-
+now	2026-01-01T00:18:41+00:00
+opp	o1_7	need x	s1_11	-	high	experimental	high	unknown	medium	cap-b	p-1	PRACTICALITY_ANALYSIS	2026-01-01T00:18:41+00:00	2026-01-01T00:18:41+00:00
+get	o1_7
+now	2026-01-01T00:18:51+00:00
+stage	o1_7	AWAITING_APPROVAL	-
+lsig	0	-
+now	2026-01-01T00:19:03+00:00
+sig	s1_11	resource_limit	repeated ask	u1	-	https://ex.test/a	LOW	2026-01-01T00:19:03+00:00	pc-1
+now	2026-01-01T00:19:28+00:00
+opp	o1_8	api z	-	https://ex.test/o	high	high	low	low	medium	cap-b	p-1	POLICY_GATE	2026-01-01T00:19:28+00:00	2026-01-01T00:19:28+00:00
+now	2026-01-01T00:19:47+00:00
+sig	s1_13	new_standard	repeated ask	u1	cap-b	https://ex.test/a	HIGH	2026-01-01T00:19:47+00:00	pc-1
+get	o1_6
+now	2026-01-01T00:19:56+00:00
+stage	zz	REUSED	p-1
+lsig	0	u1
+lsig	0	-
+now	2026-01-01T00:20:13+00:00
+opp	o1_9	need x	s1_11	-	experimental	unknown	low	medium	medium	cap-b	p-2	REGISTERED	2026-01-01T00:20:13+00:00	2026-01-01T00:20:13+00:00
+now	2026-01-01T00:20:27+00:00
+sig	s1_14	new_api	d one	u2	-	https://ex.test/a	CRITICAL	2026-01-01T00:20:27+00:00	pc-1
+lsig	2	-
+now	2026-01-01T00:20:37+00:00
+stage	o1_8	gap_signal	-
+now	2026-01-01T00:20:40+00:00
+opp	o1_10	faster y	s1_12	https://ex.test/o	high	high	medium	medium	medium	-	p-2	REGISTERED	2026-01-01T00:20:40+00:00	2026-01-01T00:20:40+00:00
+reset
+now	2026-01-01T00:33:20+00:00
+now	2026-01-01T00:33:47+00:00
+stage	zz	REUSED	p-2
+now	2026-01-01T00:33:58+00:00
+opp	o2_11	faster y	-	-	medium	high	high	experimental	low	cap-b	p-2	RESEARCH	2026-01-01T00:33:58+00:00	2026-01-01T00:33:58+00:00
+lopp	GAP_SIGNAL	1	1
+now	2026-01-01T00:34:00+00:00
+stage	o2_11	BUILDING	p-1
+now	2026-01-01T00:34:19+00:00
+opp	o2_12	api z	-	https://ex.test/o	unknown	unknown	low	experimental	medium	-	-	REJECTED	2026-01-01T00:34:19+00:00	2026-01-01T00:34:19+00:00
+now	2026-01-01T00:34:23+00:00
+opp	o2_13	api z	-	https://ex.test/o	unknown	medium	high	high	medium	cap-b	p-1	REGISTERED	2026-01-01T00:34:23+00:00	2026-01-01T00:34:23+00:00
+now	2026-01-01T00:34:28+00:00
+sig	s2_15	new_standard	repeated ask	-	cap-b	-	CRITICAL	2026-01-01T00:34:28+00:00	pc-1
+lsig	2	u2
+now	2026-01-01T00:34:30+00:00
+stage	o2_11	GAP_SIGNAL	-
+now	2026-01-01T00:34:50+00:00
+stage	o2_11	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T00:35:03+00:00
+stage	o2_13	CAPABILITY_OPPORTUNITY	p-2
+lopp	POLICY_GATE	3	0
+lsig	5	u2
+lopp	ARCHIVED	0	1
+lsig	-1	u2
+now	2026-01-01T00:35:15+00:00
+stage	o2_11	ARCHIVED	p-1
+now	2026-01-01T00:35:21+00:00
+stage	o2_11	ARCHIVED	-
+now	2026-01-01T00:35:40+00:00
+sig	s2_16	new_standard	timeout x	-	cap-a	https://ex.test/a	LOW	2026-01-01T00:35:40+00:00	pc-2
+now	2026-01-01T00:35:46+00:00
+opp	o2_14	faster y	s2_15	-	unknown	low	low	medium	low	-	p-1	VALIDATING	2026-01-01T00:35:46+00:00	2026-01-01T00:35:46+00:00
+now	2026-01-01T00:35:50+00:00
+sig	s2_17	resource_limit	timeout x	u1	cap-b	https://ex.test/a	MEDIUM	2026-01-01T00:35:50+00:00	pc-2
+now	2026-01-01T00:35:54+00:00
+opp	o2_15	need x	-	https://ex.test/o	unknown	low	unknown	low	low	cap-b	p-1	CAPABILITY_OPPORTUNITY	2026-01-01T00:35:54+00:00	2026-01-01T00:35:54+00:00
+reset
+now	2026-01-01T00:50:00+00:00
+now	2026-01-01T00:50:29+00:00
+opp	o3_16	faster y	-	https://ex.test/o	high	experimental	medium	high	medium	cap-a	p-2	PROPOSAL	2026-01-01T00:50:29+00:00	2026-01-01T00:50:29+00:00
+now	2026-01-01T00:50:56+00:00
+opp	o3_17	need x	-	https://ex.test/o	experimental	low	high	experimental	medium	cap-b	p-1	REGISTERED	2026-01-01T00:50:56+00:00	2026-01-01T00:50:56+00:00
+now	2026-01-01T00:51:14+00:00
+sig	s3_18	new_repo	repeated ask	u1	cap-b	https://ex.test/a	LOW	2026-01-01T00:51:14+00:00	-
+now	2026-01-01T00:51:37+00:00
+sig	s3_18	failed_task	timeout x	-	cap-b	https://ex.test/a	HIGH	2026-01-01T00:51:37+00:00	-
+now	2026-01-01T00:51:56+00:00
+sig	s3_19	incident	d one	u2	cap-a	-	LOW	2026-01-01T00:51:56+00:00	pc-2
+now	2026-01-01T00:52:06+00:00
+sig	s3_18	failed_task	repeated ask	u1	cap-a	https://ex.test/a	HIGH	2026-01-01T00:52:06+00:00	pc-2
+now	2026-01-01T00:52:27+00:00
+sig	s3_20	failed_task	d one	u1	cap-a	https://ex.test/a	MEDIUM	2026-01-01T00:52:27+00:00	pc-1
+now	2026-01-01T00:52:47+00:00
+sig	s3_21	resource_limit	d one	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T00:52:47+00:00	pc-1
+now	2026-01-01T00:53:15+00:00
+stage	o3_16	REUSED	-
+now	2026-01-01T00:53:19+00:00
+stage	o3_17	VALIDATING	-
+now	2026-01-01T00:53:44+00:00
+sig	s3_22	new_standard	repeated ask	u1	-	https://ex.test/a	LOW	2026-01-01T00:53:44+00:00	pc-1
+now	2026-01-01T00:53:46+00:00
+stage	o3_16	ARCHIVED	-
+now	2026-01-01T00:54:00+00:00
+stage	o3_17	BUILDING	p-1
+now	2026-01-01T00:54:16+00:00
+sig	s3_23	new_api	repeated ask	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T00:54:16+00:00	-
+now	2026-01-01T00:54:22+00:00
+sig	s3_24	new_api	repeated ask	u1	cap-b	-	LOW	2026-01-01T00:54:22+00:00	-
+lopp	KNOWLEDGE_RECORDED	1	1
+now	2026-01-01T00:54:42+00:00
+sig	s3_25	repeated_request	timeout x	u2	cap-b	-	CRITICAL	2026-01-01T00:54:42+00:00	pc-1
+now	2026-01-01T00:55:03+00:00
+stage	o3_17	REJECTED	p-1
+reset
+now	2026-01-01T01:06:40+00:00
+get	zz
+lsig	1	u2
+get	zz
+now	2026-01-01T01:06:55+00:00
+stage	zz	VALIDATING	p-1
+now	2026-01-01T01:07:17+00:00
+stage	zz	SOURCE_CHECK	p-2
+now	2026-01-01T01:07:38+00:00
+opp	o4_18	api z	-	https://ex.test/o	experimental	experimental	experimental	experimental	medium	cap-a	p-2	AWAITING_APPROVAL	2026-01-01T01:07:38+00:00	2026-01-01T01:07:38+00:00
+get	o4_18
+now	2026-01-01T01:08:01+00:00
+stage	o4_18	BUILDING	-
+now	2026-01-01T01:08:11+00:00
+sig	s4_26	new_standard	d one	-	-	https://ex.test/a	LOW	2026-01-01T01:08:11+00:00	-
+lsig	0	-
+now	2026-01-01T01:08:14+00:00
+sig	s4_27	incident	timeout x	-	cap-a	https://ex.test/a	LOW	2026-01-01T01:08:14+00:00	pc-2
+now	2026-01-01T01:08:19+00:00
+sig	s4_28	repeated_request	d one	-	-	-	MEDIUM	2026-01-01T01:08:19+00:00	-
+get	o4_18
+now	2026-01-01T01:08:47+00:00
+sig	s4_29	new_standard	timeout x	u1	cap-b	https://ex.test/a	HIGH	2026-01-01T01:08:47+00:00	pc-2
+now	2026-01-01T01:09:04+00:00
+stage	o4_18	DISCOVERY	p-1
+now	2026-01-01T01:09:33+00:00
+stage	o4_18	DISCOVERY	p-1
+now	2026-01-01T01:09:45+00:00
+stage	o4_18	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T01:09:48+00:00
+stage	o4_18	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T01:09:59+00:00
+stage	o4_18	PROPOSAL	p-2
+reset
+now	2026-01-01T01:23:20+00:00
+now	2026-01-01T01:23:32+00:00
+sig	s5_30	new_standard	d one	u2	cap-a	-	CRITICAL	2026-01-01T01:23:32+00:00	pc-1
+now	2026-01-01T01:23:33+00:00
+stage	zz	AWAITING_APPROVAL	p-2
+now	2026-01-01T01:23:42+00:00
+stage	zz	AWAITING_APPROVAL	p-2
+lsig	50	-
+now	2026-01-01T01:23:49+00:00
+stage	zz	PRACTICALITY_ANALYSIS	-
+now	2026-01-01T01:24:08+00:00
+sig	s5_31	failed_task	timeout x	-	-	https://ex.test/a	MEDIUM	2026-01-01T01:24:08+00:00	pc-1
+now	2026-01-01T01:24:34+00:00
+stage	zz	GAP_SIGNAL	p-1
+now	2026-01-01T01:24:44+00:00
+sig	s5_31	perf_gap	repeated ask	-	cap-b	-	LOW	2026-01-01T01:24:44+00:00	pc-1
+now	2026-01-01T01:24:47+00:00
+stage	zz	DISCOVERY	p-2
+now	2026-01-01T01:25:06+00:00
+stage	zz	archived	p-2
+now	2026-01-01T01:25:36+00:00
+opp	o5_19	faster y	s5_31	-	low	experimental	medium	low	high	-	p-1	CAPABILITY_OPPORTUNITY	2026-01-01T01:25:36+00:00	2026-01-01T01:25:36+00:00
+lsig	2	u2
+get	o5_19
+get	o5_19
+get	zz
+now	2026-01-01T01:25:51+00:00
+sig	s5_32	manual_workaround	d one	u1	cap-a	https://ex.test/a	MEDIUM	2026-01-01T01:25:51+00:00	pc-1
+now	2026-01-01T01:26:06+00:00
+sig	s5_33	incident	repeated ask	u2	-	https://ex.test/a	LOW	2026-01-01T01:26:06+00:00	pc-2
+now	2026-01-01T01:26:20+00:00
+stage	o5_19	SOURCE_CHECK	p-2
+now	2026-01-01T01:26:41+00:00
+opp	o5_20	api z	s5_30	https://ex.test/o	medium	unknown	low	low	medium	cap-a	-	GAP_SIGNAL	2026-01-01T01:26:41+00:00	2026-01-01T01:26:41+00:00
+now	2026-01-01T01:27:11+00:00
+sig	s5_34	new_standard	timeout x	u2	cap-b	-	MEDIUM	2026-01-01T01:27:11+00:00	-
+now	2026-01-01T01:27:36+00:00
+opp	o5_21	faster y	s5_34	-	unknown	high	unknown	medium	low	-	p-1	SOURCE_CHECK	2026-01-01T01:27:36+00:00	2026-01-01T01:27:36+00:00
+lopp	RESEARCH	50	0
+now	2026-01-01T01:27:55+00:00
+sig	s5_35	new_repo	d one	-	cap-a	-	HIGH	2026-01-01T01:27:55+00:00	-
+now	2026-01-01T01:28:20+00:00
+opp	o5_22	api z	s5_35	-	medium	unknown	high	low	high	cap-b	-	REGISTERED	2026-01-01T01:28:20+00:00	2026-01-01T01:28:20+00:00
+lsig	0	u1
+lsig	1	u2
+lsig	-1	-
+now	2026-01-01T01:28:30+00:00
+sig	s5_36	manual_workaround	d one	-	-	https://ex.test/a	HIGH	2026-01-01T01:28:30+00:00	pc-2
+get	o5_21
+now	2026-01-01T01:28:48+00:00
+sig	s5_37	failed_task	timeout x	u1	cap-a	https://ex.test/a	CRITICAL	2026-01-01T01:28:48+00:00	pc-2
+reset
+now	2026-01-01T01:40:00+00:00
+now	2026-01-01T01:40:05+00:00
+stage	zz	AWAITING_APPROVAL	-
+now	2026-01-01T01:40:23+00:00
+stage	zz	VALIDATING	p-2
+now	2026-01-01T01:40:25+00:00
+sig	s6_38	incident	d one	u1	cap-a	-	MEDIUM	2026-01-01T01:40:25+00:00	-
+lopp	DISCOVERY	0	0
+now	2026-01-01T01:40:45+00:00
+opp	o6_23	faster y	s6_38	https://ex.test/o	high	unknown	unknown	unknown	medium	-	p-2	GAP_SIGNAL	2026-01-01T01:40:45+00:00	2026-01-01T01:40:45+00:00
+lsig	0	u1
+now	2026-01-01T01:40:53+00:00
+sig	s6_39	manual_workaround	timeout x	u1	cap-b	https://ex.test/a	LOW	2026-01-01T01:40:53+00:00	-
+now	2026-01-01T01:41:07+00:00
+opp	o6_24	api z	-	https://ex.test/o	low	experimental	unknown	low	high	cap-b	p-2	REGISTERED	2026-01-01T01:41:07+00:00	2026-01-01T01:41:07+00:00
+now	2026-01-01T01:41:31+00:00
+stage	o6_23	REUSED	p-2
+now	2026-01-01T01:41:36+00:00
+opp	o6_24	faster y	-	https://ex.test/o	experimental	unknown	unknown	medium	high	-	p-1	BUILDING	2026-01-01T01:41:36+00:00	2026-01-01T01:41:36+00:00
+lsig	-1	u2
+now	2026-01-01T01:41:37+00:00
+opp	o6_25	need x	s6_39	-	medium	medium	experimental	unknown	medium	cap-a	p-2	AWAITING_APPROVAL	2026-01-01T01:41:37+00:00	2026-01-01T01:41:37+00:00
+now	2026-01-01T01:41:59+00:00
+sig	s6_40	failed_task	repeated ask	-	cap-b	https://ex.test/a	LOW	2026-01-01T01:41:59+00:00	-
+now	2026-01-01T01:42:26+00:00
+opp	o6_26	faster y	s6_38	-	medium	low	low	low	low	cap-a	p-1	RESEARCH	2026-01-01T01:42:26+00:00	2026-01-01T01:42:26+00:00
+now	2026-01-01T01:42:30+00:00
+sig	s6_41	resource_limit	d one	u2	-	-	CRITICAL	2026-01-01T01:42:30+00:00	pc-1
+lsig	50	u1
+now	2026-01-01T01:42:33+00:00
+opp	o6_27	need x	s6_41	-	experimental	low	experimental	low	high	cap-b	p-1	REGISTERED	2026-01-01T01:42:33+00:00	2026-01-01T01:42:33+00:00
+lopp	DISCOVERY	-1	1
+reset
+now	2026-01-01T01:56:40+00:00
+now	2026-01-01T01:57:06+00:00
+opp	o7_28	api z	-	https://ex.test/o	low	low	experimental	experimental	low	cap-a	p-1	AWAITING_APPROVAL	2026-01-01T01:57:06+00:00	2026-01-01T01:57:06+00:00
+now	2026-01-01T01:57:32+00:00
+sig	s7_42	manual_workaround	d one	u2	cap-a	https://ex.test/a	MEDIUM	2026-01-01T01:57:32+00:00	pc-2
+lopp	-	0	0
+lsig	1	u2
+now	2026-01-01T01:57:53+00:00
+opp	o7_29	need x	s7_42	https://ex.test/o	experimental	low	unknown	medium	high	cap-b	-	REGISTERED	2026-01-01T01:57:53+00:00	2026-01-01T01:57:53+00:00
+now	2026-01-01T01:58:21+00:00
+sig	s7_43	manual_workaround	timeout x	u1	cap-a	https://ex.test/a	LOW	2026-01-01T01:58:21+00:00	pc-1
+lsig	2	-
+lopp	KNOWLEDGE_RECORDED	-1	0
+now	2026-01-01T01:58:37+00:00
+sig	s7_44	failed_task	repeated ask	-	cap-b	-	CRITICAL	2026-01-01T01:58:37+00:00	pc-1
+lsig	50	u2
+now	2026-01-01T01:58:56+00:00
+sig	s7_45	manual_workaround	d one	u1	cap-b	-	CRITICAL	2026-01-01T01:58:56+00:00	pc-2
+lopp	GAP_SIGNAL	-1	1
+now	2026-01-01T01:59:24+00:00
+sig	s7_46	new_standard	d one	-	cap-b	https://ex.test/a	CRITICAL	2026-01-01T01:59:24+00:00	pc-1
+get	zz
+now	2026-01-01T01:59:50+00:00
+opp	o7_30	need x	-	https://ex.test/o	medium	low	high	medium	low	cap-b	p-1	BOGUS	2026-01-01T01:59:50+00:00	2026-01-01T01:59:50+00:00
+now	2026-01-01T02:00:00+00:00
+opp	o7_31	faster y	-	https://ex.test/o	experimental	experimental	experimental	unknown	low	cap-a	-	KNOWLEDGE_RECORDED	2026-01-01T02:00:00+00:00	2026-01-01T02:00:00+00:00
+lsig	5	-
+now	2026-01-01T02:00:11+00:00
+stage	o7_29	archived	p-1
+now	2026-01-01T02:00:17+00:00
+opp	o7_32	faster y	s7_46	-	experimental	experimental	low	experimental	low	cap-b	p-2	SOURCE_CHECK	2026-01-01T02:00:17+00:00	2026-01-01T02:00:17+00:00
+lopp	GAP_SIGNAL	0	1
+reset
+now	2026-01-01T02:13:20+00:00
+now	2026-01-01T02:13:36+00:00
+stage	zz	BUILDING	p-1
+now	2026-01-01T02:13:37+00:00
+opp	o8_33	faster y	-	-	medium	experimental	high	experimental	low	cap-a	p-2	VALIDATING	2026-01-01T02:13:37+00:00	2026-01-01T02:13:37+00:00
+now	2026-01-01T02:13:56+00:00
+sig	s8_47	incident	timeout x	-	cap-b	https://ex.test/a	HIGH	2026-01-01T02:13:56+00:00	pc-2
+now	2026-01-01T02:14:01+00:00
+stage	o8_33	GAP_SIGNAL	p-2
+lsig	2	u1
+now	2026-01-01T02:14:15+00:00
+opp	o8_34	need x	s8_47	https://ex.test/o	medium	unknown	high	low	medium	cap-b	-	VALIDATING	2026-01-01T02:14:15+00:00	2026-01-01T02:14:15+00:00
+lopp	SOURCE_CHECK	0	1
+now	2026-01-01T02:14:38+00:00
+sig	s8_48	perf_gap	d one	u2	cap-b	https://ex.test/a	CRITICAL	2026-01-01T02:14:38+00:00	pc-1
+now	2026-01-01T02:14:51+00:00
+stage	o8_33	KNOWLEDGE_RECORDED	p-1
+get	o8_33
+now	2026-01-01T02:15:11+00:00
+stage	o8_33	VALIDATING	p-1
+lopp	-	3	1
+now	2026-01-01T02:15:15+00:00
+sig	s8_49	new_api	repeated ask	u1	cap-b	https://ex.test/a	LOW	2026-01-01T02:15:15+00:00	-
+now	2026-01-01T02:15:42+00:00
+opp	o8_35	faster y	s8_47	https://ex.test/o	high	experimental	medium	high	low	cap-b	p-1	AWAITING_APPROVAL	2026-01-01T02:15:42+00:00	2026-01-01T02:15:42+00:00
+now	2026-01-01T02:16:03+00:00
+stage	o8_35	REJECTED	p-1
+now	2026-01-01T02:16:15+00:00
+stage	o8_34	PROPOSAL	p-2
+get	o8_34
+now	2026-01-01T02:16:26+00:00
+stage	o8_35	archived	p-1
+reset
+now	2026-01-01T02:30:00+00:00
+now	2026-01-01T02:30:21+00:00
+sig	s9_50	perf_gap	d one	u2	cap-a	-	MEDIUM	2026-01-01T02:30:21+00:00	-
+now	2026-01-01T02:30:30+00:00
+stage	zz	REJECTED	p-2
+now	2026-01-01T02:30:31+00:00
+opp	o9_36	need x	-	https://ex.test/o	experimental	low	experimental	unknown	medium	-	-	BUILDING	2026-01-01T02:30:31+00:00	2026-01-01T02:30:31+00:00
+now	2026-01-01T02:30:34+00:00
+sig	s9_51	manual_workaround	timeout x	-	cap-b	-	HIGH	2026-01-01T02:30:34+00:00	pc-1
+lopp	REUSED	0	1
+lopp	DISCOVERY	-1	0
+now	2026-01-01T02:30:56+00:00
+sig	s9_50	perf_gap	timeout x	u2	cap-a	-	MEDIUM	2026-01-01T02:30:56+00:00	pc-1
+now	2026-01-01T02:31:11+00:00
+sig	s9_52	incident	repeated ask	-	cap-a	https://ex.test/a	LOW	2026-01-01T02:31:11+00:00	-
+now	2026-01-01T02:31:24+00:00
+sig	s9_53	new_repo	repeated ask	-	cap-a	-	MEDIUM	2026-01-01T02:31:24+00:00	pc-1
+now	2026-01-01T02:31:29+00:00
+stage	o9_36	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T02:31:38+00:00
+stage	zz	PROPOSAL	p-2
+get	zz
+now	2026-01-01T02:32:00+00:00
+sig	s9_54	new_standard	repeated ask	-	cap-a	-	HIGH	2026-01-01T02:32:00+00:00	pc-1
+now	2026-01-01T02:32:11+00:00
+sig	s9_52	new_repo	timeout x	-	cap-b	-	CRITICAL	2026-01-01T02:32:11+00:00	pc-1
+now	2026-01-01T02:32:26+00:00
+opp	o9_37	need x	s9_54	https://ex.test/o	experimental	experimental	unknown	medium	low	-	-	REGISTERED	2026-01-01T02:32:26+00:00	2026-01-01T02:32:26+00:00
+now	2026-01-01T02:32:49+00:00
+stage	o9_37	POLICY_GATE	-
+now	2026-01-01T02:32:52+00:00
+stage	o9_37	BOGUS	p-1
+now	2026-01-01T02:33:03+00:00
+sig	s9_55	resource_limit	timeout x	-	cap-b	-	HIGH	2026-01-01T02:33:03+00:00	pc-1
+now	2026-01-01T02:33:15+00:00
+stage	o9_36	GAP_SIGNAL	-
+now	2026-01-01T02:33:29+00:00
+opp	o9_37	faster y	s9_51	-	experimental	high	medium	low	medium	cap-a	p-2	REJECTED	2026-01-01T02:33:29+00:00	2026-01-01T02:33:29+00:00
+now	2026-01-01T02:33:48+00:00
+stage	o9_37	REJECTED	-
+now	2026-01-01T02:33:59+00:00
+sig	s9_50	new_repo	d one	u1	cap-a	https://ex.test/a	LOW	2026-01-01T02:33:59+00:00	pc-1
+reset
+now	2026-01-01T02:46:40+00:00
+now	2026-01-01T02:46:53+00:00
+stage	zz	AWAITING_APPROVAL	p-1
+now	2026-01-01T02:47:12+00:00
+opp	o10_38	need x	-	https://ex.test/o	low	medium	low	high	medium	-	p-2	BUILDING	2026-01-01T02:47:12+00:00	2026-01-01T02:47:12+00:00
+now	2026-01-01T02:47:40+00:00
+sig	s10_56	new_standard	repeated ask	u2	cap-b	https://ex.test/a	MEDIUM	2026-01-01T02:47:40+00:00	pc-1
+now	2026-01-01T02:47:46+00:00
+sig	s10_57	repeated_request	repeated ask	u1	-	https://ex.test/a	LOW	2026-01-01T02:47:46+00:00	pc-1
+lsig	50	-
+now	2026-01-01T02:48:09+00:00
+opp	o10_39	need x	-	https://ex.test/o	experimental	medium	low	unknown	medium	cap-a	p-2	VALIDATING	2026-01-01T02:48:09+00:00	2026-01-01T02:48:09+00:00
+now	2026-01-01T02:48:22+00:00
+sig	s10_58	failed_task	d one	u1	cap-b	https://ex.test/a	LOW	2026-01-01T02:48:22+00:00	pc-1
+now	2026-01-01T02:48:36+00:00
+stage	o10_39	ARCHIVED	p-2
+now	2026-01-01T02:48:56+00:00
+opp	o10_40	api z	s10_56	https://ex.test/o	unknown	low	low	unknown	medium	cap-b	-	BUILDING	2026-01-01T02:48:56+00:00	2026-01-01T02:48:56+00:00
+now	2026-01-01T02:49:11+00:00
+stage	o10_40	VALIDATING	-
+now	2026-01-01T02:49:24+00:00
+sig	s10_59	new_standard	d one	u1	-	https://ex.test/a	LOW	2026-01-01T02:49:24+00:00	pc-2
+get	zz
+now	2026-01-01T02:49:27+00:00
+opp	o10_41	need x	-	-	unknown	low	low	unknown	low	cap-b	p-2	REGISTERED	2026-01-01T02:49:27+00:00	2026-01-01T02:49:27+00:00
+lopp	RESEARCH	50	1
+now	2026-01-01T02:49:48+00:00
+stage	o10_39	DISCOVERY	-
+now	2026-01-01T02:50:06+00:00
+opp	o10_42	api z	-	-	experimental	high	experimental	unknown	high	cap-b	p-2	ARCHIVED	2026-01-01T02:50:06+00:00	2026-01-01T02:50:06+00:00
+get	o10_40
+now	2026-01-01T02:50:22+00:00
+stage	o10_42	KNOWLEDGE_RECORDED	p-1
+now	2026-01-01T02:50:32+00:00
+sig	s10_56	manual_workaround	d one	u2	-	https://ex.test/a	MEDIUM	2026-01-01T02:50:32+00:00	pc-2
+now	2026-01-01T02:50:42+00:00
+stage	o10_41	VALIDATING	p-2
+lsig	0	u2
+get	o10_42
+now	2026-01-01T02:50:55+00:00
+stage	o10_42	REGISTERED	p-2
+lopp	DISCOVERY	-1	0
+now	2026-01-01T02:51:01+00:00
+stage	o10_39	REGISTERED	p-2
+now	2026-01-01T02:51:23+00:00
+stage	o10_40	REJECTED	-
+now	2026-01-01T02:51:50+00:00
+sig	s10_60	manual_workaround	d one	-	cap-b	-	MEDIUM	2026-01-01T02:51:50+00:00	pc-1
+reset
+now	2026-01-01T03:03:20+00:00
+now	2026-01-01T03:03:26+00:00
+stage	zz	PROPOSAL	-
+now	2026-01-01T03:03:28+00:00
+stage	zz	KNOWLEDGE_RECORDED	p-1
+now	2026-01-01T03:03:53+00:00
+sig	s11_61	new_repo	repeated ask	u2	-	https://ex.test/a	MEDIUM	2026-01-01T03:03:53+00:00	pc-2
+now	2026-01-01T03:04:01+00:00
+sig	s11_62	new_standard	d one	u1	cap-b	https://ex.test/a	LOW	2026-01-01T03:04:01+00:00	pc-2
+now	2026-01-01T03:04:05+00:00
+sig	s11_63	failed_task	d one	u1	cap-a	https://ex.test/a	MEDIUM	2026-01-01T03:04:05+00:00	-
+now	2026-01-01T03:04:20+00:00
+opp	o11_43	faster y	s11_62	https://ex.test/o	low	unknown	high	low	medium	cap-a	p-1	PRACTICALITY_ANALYSIS	2026-01-01T03:04:20+00:00	2026-01-01T03:04:20+00:00
+now	2026-01-01T03:04:49+00:00
+sig	s11_64	repeated_request	repeated ask	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T03:04:49+00:00	pc-1
+now	2026-01-01T03:04:57+00:00
+stage	o11_43	REJECTED	p-1
+now	2026-01-01T03:05:04+00:00
+opp	o11_44	api z	-	https://ex.test/o	low	low	high	low	low	-	p-2	ARCHIVED	2026-01-01T03:05:04+00:00	2026-01-01T03:05:04+00:00
+now	2026-01-01T03:05:14+00:00
+opp	o11_45	api z	-	https://ex.test/o	low	unknown	experimental	low	medium	cap-b	p-2	DISCOVERY	2026-01-01T03:05:14+00:00	2026-01-01T03:05:14+00:00
+now	2026-01-01T03:05:36+00:00
+stage	o11_44	CAPABILITY_OPPORTUNITY	p-2
+lopp	DISCOVERY	50	1
+now	2026-01-01T03:06:01+00:00
+opp	o11_46	faster y	-	https://ex.test/o	low	high	experimental	medium	high	cap-b	p-2	BUILDING	2026-01-01T03:06:01+00:00	2026-01-01T03:06:01+00:00
+lsig	0	u2
+lsig	50	u1
+get	o11_44
+now	2026-01-01T03:06:13+00:00
+sig	s11_65	manual_workaround	timeout x	u1	cap-a	-	LOW	2026-01-01T03:06:13+00:00	pc-1
+now	2026-01-01T03:06:40+00:00
+sig	s11_66	repeated_request	d one	u2	-	https://ex.test/a	CRITICAL	2026-01-01T03:06:40+00:00	pc-1
+now	2026-01-01T03:06:51+00:00
+opp	o11_47	need x	s11_62	-	unknown	low	medium	unknown	medium	cap-b	-	PROPOSAL	2026-01-01T03:06:51+00:00	2026-01-01T03:06:51+00:00
+now	2026-01-01T03:07:07+00:00
+sig	s11_67	new_api	timeout x	u1	-	https://ex.test/a	MEDIUM	2026-01-01T03:07:07+00:00	-
+now	2026-01-01T03:07:27+00:00
+opp	o11_48	faster y	s11_66	https://ex.test/o	low	unknown	medium	unknown	medium	cap-b	p-1	gap_signal	2026-01-01T03:07:27+00:00	2026-01-01T03:07:27+00:00
+get	o11_44
+now	2026-01-01T03:07:48+00:00
+stage	o11_44	AWAITING_APPROVAL	p-1
+get	o11_46
+now	2026-01-01T03:08:09+00:00
+sig	s11_68	incident	timeout x	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T03:08:09+00:00	pc-1
+reset
+now	2026-01-01T03:20:00+00:00
+now	2026-01-01T03:20:25+00:00
+opp	o12_49	api z	-	https://ex.test/o	unknown	low	low	medium	medium	cap-b	p-1	archived	2026-01-01T03:20:25+00:00	2026-01-01T03:20:25+00:00
+lopp	RESEARCH	0	0
+now	2026-01-01T03:20:41+00:00
+sig	s12_69	perf_gap	repeated ask	-	-	https://ex.test/a	CRITICAL	2026-01-01T03:20:41+00:00	pc-1
+now	2026-01-01T03:20:55+00:00
+sig	s12_70	new_standard	timeout x	u2	-	https://ex.test/a	MEDIUM	2026-01-01T03:20:55+00:00	-
+now	2026-01-01T03:21:09+00:00
+stage	zz	AWAITING_APPROVAL	-
+now	2026-01-01T03:21:38+00:00
+stage	zz	AWAITING_APPROVAL	p-1
+now	2026-01-01T03:21:58+00:00
+opp	o12_50	need x	s12_69	-	medium	unknown	high	low	low	cap-b	-	BUILDING	2026-01-01T03:21:58+00:00	2026-01-01T03:21:58+00:00
+now	2026-01-01T03:22:24+00:00
+sig	s12_71	resource_limit	repeated ask	u1	-	-	MEDIUM	2026-01-01T03:22:24+00:00	-
+now	2026-01-01T03:22:43+00:00
+sig	s12_72	incident	d one	u2	cap-b	https://ex.test/a	LOW	2026-01-01T03:22:43+00:00	pc-1
+now	2026-01-01T03:22:44+00:00
+sig	s12_72	manual_workaround	repeated ask	-	cap-a	-	HIGH	2026-01-01T03:22:44+00:00	pc-1
+now	2026-01-01T03:23:09+00:00
+stage	o12_50	REJECTED	p-2
+now	2026-01-01T03:23:16+00:00
+sig	s12_73	failed_task	timeout x	u2	cap-b	https://ex.test/a	MEDIUM	2026-01-01T03:23:16+00:00	-
+now	2026-01-01T03:23:43+00:00
+stage	zz	RESEARCH	p-1
+now	2026-01-01T03:24:02+00:00
+stage	o12_50	SOURCE_CHECK	-
+get	o12_50
+now	2026-01-01T03:24:14+00:00
+sig	s12_74	new_standard	timeout x	u1	cap-a	-	HIGH	2026-01-01T03:24:14+00:00	pc-1
+now	2026-01-01T03:24:42+00:00
+sig	s12_75	resource_limit	repeated ask	-	cap-b	https://ex.test/a	MEDIUM	2026-01-01T03:24:42+00:00	pc-1
+get	o12_50
+get	zz
+now	2026-01-01T03:24:51+00:00
+sig	s12_76	perf_gap	repeated ask	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T03:24:51+00:00	pc-2
+now	2026-01-01T03:24:57+00:00
+stage	o12_50	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T03:25:07+00:00
+opp	o12_51	need x	s12_75	-	low	high	high	high	low	-	-	VALIDATING	2026-01-01T03:25:07+00:00	2026-01-01T03:25:07+00:00
+get	o12_50
+now	2026-01-01T03:25:08+00:00
+sig	s12_77	new_repo	d one	u1	cap-a	https://ex.test/a	HIGH	2026-01-01T03:25:08+00:00	-
+now	2026-01-01T03:25:21+00:00
+sig	s12_78	manual_workaround	repeated ask	u1	-	https://ex.test/a	LOW	2026-01-01T03:25:21+00:00	-
+now	2026-01-01T03:25:31+00:00
+stage	zz	PRACTICALITY_ANALYSIS	p-1
+now	2026-01-01T03:25:56+00:00
+stage	o12_50	POLICY_GATE	p-1
+now	2026-01-01T03:26:17+00:00
+opp	o12_52	faster y	-	https://ex.test/o	unknown	unknown	experimental	medium	low	-	-	BOGUS	2026-01-01T03:26:17+00:00	2026-01-01T03:26:17+00:00
+reset
+now	2026-01-01T03:36:40+00:00
+now	2026-01-01T03:36:55+00:00
+stage	zz	REGISTERED	p-1
+now	2026-01-01T03:37:02+00:00
+stage	zz	DISCOVERY	p-2
+now	2026-01-01T03:37:24+00:00
+opp	o13_53	api z	-	-	medium	unknown	medium	experimental	medium	cap-b	p-1	CAPABILITY_OPPORTUNITY	2026-01-01T03:37:24+00:00	2026-01-01T03:37:24+00:00
+now	2026-01-01T03:37:34+00:00
+opp	o13_54	need x	-	https://ex.test/o	low	high	medium	unknown	low	cap-a	-	GAP_SIGNAL	2026-01-01T03:37:34+00:00	2026-01-01T03:37:34+00:00
+now	2026-01-01T03:37:40+00:00
+opp	o13_55	faster y	-	https://ex.test/o	experimental	unknown	unknown	high	low	cap-b	p-2	BUILDING	2026-01-01T03:37:40+00:00	2026-01-01T03:37:40+00:00
+now	2026-01-01T03:37:57+00:00
+opp	o13_56	faster y	-	https://ex.test/o	high	medium	unknown	high	medium	-	-	PROPOSAL	2026-01-01T03:37:57+00:00	2026-01-01T03:37:57+00:00
+lsig	5	u2
+now	2026-01-01T03:38:24+00:00
+stage	o13_56	BUILDING	-
+now	2026-01-01T03:38:42+00:00
+stage	o13_56	AWAITING_APPROVAL	p-1
+now	2026-01-01T03:39:08+00:00
+stage	o13_55	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T03:39:35+00:00
+opp	o13_57	api z	-	https://ex.test/o	low	unknown	high	low	high	cap-b	-	ARCHIVED	2026-01-01T03:39:35+00:00	2026-01-01T03:39:35+00:00
+get	o13_54
+lsig	-1	-
+get	o13_53
+now	2026-01-01T03:39:48+00:00
+stage	o13_56	DISCOVERY	p-1
+lopp	DISCOVERY	0	0
+now	2026-01-01T03:40:17+00:00
+sig	s13_79	failed_task	timeout x	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T03:40:17+00:00	pc-1
+now	2026-01-01T03:40:37+00:00
+sig	s13_80	perf_gap	repeated ask	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T03:40:37+00:00	pc-2
+now	2026-01-01T03:40:45+00:00
+sig	s13_81	resource_limit	repeated ask	u1	cap-a	https://ex.test/a	MEDIUM	2026-01-01T03:40:45+00:00	pc-1
+lsig	1	u1
+now	2026-01-01T03:41:04+00:00
+opp	o13_54	need x	s13_80	https://ex.test/o	low	low	low	experimental	low	-	p-2	AWAITING_APPROVAL	2026-01-01T03:41:04+00:00	2026-01-01T03:41:04+00:00
+get	o13_57
+now	2026-01-01T03:41:28+00:00
+opp	o13_58	api z	s13_79	https://ex.test/o	low	low	experimental	low	low	-	p-2	RESEARCH	2026-01-01T03:41:28+00:00	2026-01-01T03:41:28+00:00
+now	2026-01-01T03:41:51+00:00
+opp	o13_59	faster y	s13_79	https://ex.test/o	experimental	experimental	low	medium	high	cap-b	p-1	VALIDATING	2026-01-01T03:41:51+00:00	2026-01-01T03:41:51+00:00
+now	2026-01-01T03:42:18+00:00
+opp	o13_60	need x	-	-	unknown	unknown	low	high	low	cap-b	p-1	AWAITING_APPROVAL	2026-01-01T03:42:18+00:00	2026-01-01T03:42:18+00:00
+now	2026-01-01T03:42:31+00:00
+opp	o13_61	api z	s13_79	-	experimental	experimental	high	experimental	high	-	p-2	AWAITING_APPROVAL	2026-01-01T03:42:31+00:00	2026-01-01T03:42:31+00:00
+now	2026-01-01T03:42:59+00:00
+sig	s13_82	perf_gap	d one	u1	cap-b	https://ex.test/a	MEDIUM	2026-01-01T03:42:59+00:00	pc-2
+now	2026-01-01T03:43:12+00:00
+stage	o13_54	POLICY_GATE	p-1
+reset
+now	2026-01-01T03:53:20+00:00
+now	2026-01-01T03:53:21+00:00
+opp	o14_62	api z	-	https://ex.test/o	low	high	high	experimental	low	-	p-1	BUILDING	2026-01-01T03:53:21+00:00	2026-01-01T03:53:21+00:00
+now	2026-01-01T03:53:43+00:00
+sig	s14_83	new_repo	timeout x	-	cap-a	-	LOW	2026-01-01T03:53:43+00:00	-
+now	2026-01-01T03:53:50+00:00
+sig	s14_84	perf_gap	repeated ask	u2	-	https://ex.test/a	MEDIUM	2026-01-01T03:53:50+00:00	-
+lopp	ARCHIVED	3	0
+now	2026-01-01T03:54:13+00:00
+opp	o14_63	faster y	s14_84	https://ex.test/o	experimental	high	experimental	high	medium	cap-b	-	PROPOSAL	2026-01-01T03:54:13+00:00	2026-01-01T03:54:13+00:00
+now	2026-01-01T03:54:14+00:00
+stage	o14_62	ARCHIVED	-
+get	zz
+now	2026-01-01T03:54:23+00:00
+stage	o14_63	BOGUS	-
+now	2026-01-01T03:54:40+00:00
+opp	o14_64	api z	s14_83	-	low	high	experimental	medium	low	-	p-2	GAP_SIGNAL	2026-01-01T03:54:40+00:00	2026-01-01T03:54:40+00:00
+now	2026-01-01T03:55:00+00:00
+opp	o14_65	api z	-	-	medium	experimental	high	low	high	cap-a	-	CAPABILITY_OPPORTUNITY	2026-01-01T03:55:00+00:00	2026-01-01T03:55:00+00:00
+now	2026-01-01T03:55:19+00:00
+opp	o14_66	api z	-	-	experimental	high	medium	experimental	medium	cap-b	p-2	KNOWLEDGE_RECORDED	2026-01-01T03:55:19+00:00	2026-01-01T03:55:19+00:00
+now	2026-01-01T03:55:49+00:00
+stage	o14_62	GAP_SIGNAL	-
+now	2026-01-01T03:55:52+00:00
+sig	s14_85	perf_gap	d one	u1	cap-a	-	CRITICAL	2026-01-01T03:55:52+00:00	-
+now	2026-01-01T03:56:19+00:00
+sig	s14_86	new_standard	timeout x	u2	-	https://ex.test/a	HIGH	2026-01-01T03:56:19+00:00	-
+now	2026-01-01T03:56:22+00:00
+opp	o14_67	faster y	s14_83	-	experimental	low	unknown	unknown	low	-	-	gap_signal	2026-01-01T03:56:22+00:00	2026-01-01T03:56:22+00:00
+now	2026-01-01T03:56:43+00:00
+opp	o14_68	api z	-	https://ex.test/o	experimental	unknown	experimental	unknown	medium	cap-a	p-2	KNOWLEDGE_RECORDED	2026-01-01T03:56:43+00:00	2026-01-01T03:56:43+00:00
+now	2026-01-01T03:56:46+00:00
+opp	o14_69	need x	s14_83	https://ex.test/o	low	experimental	unknown	experimental	low	cap-b	p-1	SOURCE_CHECK	2026-01-01T03:56:46+00:00	2026-01-01T03:56:46+00:00
+now	2026-01-01T03:56:59+00:00
+sig	s14_87	repeated_request	repeated ask	u1	-	https://ex.test/a	LOW	2026-01-01T03:56:59+00:00	-
+now	2026-01-01T03:57:11+00:00
+sig	s14_88	incident	d one	u1	-	https://ex.test/a	HIGH	2026-01-01T03:57:11+00:00	pc-1
+now	2026-01-01T03:57:12+00:00
+stage	o14_62	PROPOSAL	p-1
+now	2026-01-01T03:57:24+00:00
+sig	s14_85	new_api	timeout x	u1	cap-b	https://ex.test/a	LOW	2026-01-01T03:57:24+00:00	pc-2
+lopp	DISCOVERY	50	0
+now	2026-01-01T03:57:35+00:00
+stage	o14_69	BUILDING	p-2
+lsig	5	u1
+now	2026-01-01T03:57:48+00:00
+stage	zz	gap_signal	p-2
+now	2026-01-01T03:58:03+00:00
+opp	o14_70	api z	s14_86	https://ex.test/o	high	experimental	low	experimental	low	-	-	BUILDING	2026-01-01T03:58:03+00:00	2026-01-01T03:58:03+00:00
+now	2026-01-01T03:58:15+00:00
+stage	o14_64	archived	p-1
+lsig	-1	u2
+reset
+now	2026-01-01T04:10:00+00:00
+get	zz
+now	2026-01-01T04:10:18+00:00
+sig	s15_89	new_standard	repeated ask	u2	cap-b	-	CRITICAL	2026-01-01T04:10:18+00:00	pc-1
+now	2026-01-01T04:10:34+00:00
+sig	s15_90	new_api	d one	u2	cap-b	https://ex.test/a	LOW	2026-01-01T04:10:34+00:00	pc-2
+lsig	-1	-
+now	2026-01-01T04:10:57+00:00
+opp	o15_71	need x	-	https://ex.test/o	medium	unknown	experimental	high	medium	cap-a	-	BUILDING	2026-01-01T04:10:57+00:00	2026-01-01T04:10:57+00:00
+now	2026-01-01T04:11:25+00:00
+opp	o15_72	faster y	s15_90	-	high	unknown	unknown	unknown	low	-	-	REJECTED	2026-01-01T04:11:25+00:00	2026-01-01T04:11:25+00:00
+now	2026-01-01T04:11:36+00:00
+opp	o15_73	faster y	s15_89	https://ex.test/o	low	unknown	medium	medium	low	cap-b	-	DISCOVERY	2026-01-01T04:11:36+00:00	2026-01-01T04:11:36+00:00
+lsig	5	u2
+now	2026-01-01T04:11:41+00:00
+stage	o15_71	gap_signal	p-2
+now	2026-01-01T04:11:59+00:00
+sig	s15_91	incident	timeout x	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T04:11:59+00:00	pc-2
+now	2026-01-01T04:12:22+00:00
+stage	o15_73	DISCOVERY	p-2
+lopp	ARCHIVED	0	1
+lopp	RESEARCH	1	0
+now	2026-01-01T04:12:51+00:00
+stage	o15_73	KNOWLEDGE_RECORDED	p-1
+lopp	KNOWLEDGE_RECORDED	-1	0
+now	2026-01-01T04:12:52+00:00
+stage	o15_71	SOURCE_CHECK	-
+now	2026-01-01T04:13:22+00:00
+opp	o15_74	faster y	-	https://ex.test/o	medium	unknown	low	medium	high	cap-a	p-1	SOURCE_CHECK	2026-01-01T04:13:22+00:00	2026-01-01T04:13:22+00:00
+now	2026-01-01T04:13:38+00:00
+sig	s15_91	resource_limit	d one	-	cap-b	https://ex.test/a	LOW	2026-01-01T04:13:38+00:00	pc-1
+now	2026-01-01T04:14:02+00:00
+sig	s15_92	perf_gap	d one	u1	cap-a	https://ex.test/a	LOW	2026-01-01T04:14:02+00:00	pc-2
+get	o15_72
+reset
+now	2026-01-01T04:26:40+00:00
+now	2026-01-01T04:27:06+00:00
+stage	zz	PROPOSAL	p-1
+now	2026-01-01T04:27:34+00:00
+stage	zz	BUILDING	-
+now	2026-01-01T04:27:35+00:00
+sig	s16_93	failed_task	d one	u1	cap-a	https://ex.test/a	MEDIUM	2026-01-01T04:27:35+00:00	pc-1
+now	2026-01-01T04:27:38+00:00
+opp	o16_75	faster y	s16_93	https://ex.test/o	experimental	unknown	experimental	experimental	low	-	p-2	ARCHIVED	2026-01-01T04:27:38+00:00	2026-01-01T04:27:38+00:00
+now	2026-01-01T04:27:46+00:00
+opp	o16_76	api z	s16_93	-	high	unknown	high	medium	medium	-	-	VALIDATING	2026-01-01T04:27:46+00:00	2026-01-01T04:27:46+00:00
+lopp	DISCOVERY	-1	0
+now	2026-01-01T04:27:48+00:00
+stage	o16_75	REGISTERED	-
+now	2026-01-01T04:27:59+00:00
+stage	o16_76	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T04:28:19+00:00
+sig	s16_93	failed_task	timeout x	-	cap-a	-	MEDIUM	2026-01-01T04:28:19+00:00	pc-1
+now	2026-01-01T04:28:38+00:00
+stage	o16_76	PRACTICALITY_ANALYSIS	p-1
+now	2026-01-01T04:28:47+00:00
+opp	o16_77	faster y	s16_93	https://ex.test/o	experimental	medium	unknown	medium	medium	-	p-2	VALIDATING	2026-01-01T04:28:47+00:00	2026-01-01T04:28:47+00:00
+now	2026-01-01T04:29:11+00:00
+sig	s16_94	new_api	timeout x	-	-	https://ex.test/a	MEDIUM	2026-01-01T04:29:11+00:00	-
+lsig	1	u1
+lsig	50	-
+now	2026-01-01T04:29:19+00:00
+opp	o16_78	faster y	-	https://ex.test/o	unknown	high	unknown	low	low	cap-a	p-1	ARCHIVED	2026-01-01T04:29:19+00:00	2026-01-01T04:29:19+00:00
+lsig	0	-
+get	o16_78
+now	2026-01-01T04:29:36+00:00
+sig	s16_95	new_standard	repeated ask	u2	cap-a	https://ex.test/a	MEDIUM	2026-01-01T04:29:36+00:00	pc-1
+now	2026-01-01T04:29:57+00:00
+stage	o16_75	VALIDATING	p-1
+now	2026-01-01T04:30:24+00:00
+opp	o16_79	faster y	s16_93	https://ex.test/o	medium	unknown	medium	low	medium	-	-	REJECTED	2026-01-01T04:30:24+00:00	2026-01-01T04:30:24+00:00
+now	2026-01-01T04:30:25+00:00
+opp	o16_80	faster y	s16_93	https://ex.test/o	low	medium	low	unknown	high	cap-b	-	REJECTED	2026-01-01T04:30:25+00:00	2026-01-01T04:30:25+00:00
+now	2026-01-01T04:30:32+00:00
+sig	s16_96	resource_limit	repeated ask	-	-	https://ex.test/a	HIGH	2026-01-01T04:30:32+00:00	-
+now	2026-01-01T04:30:52+00:00
+opp	o16_81	api z	s16_96	https://ex.test/o	unknown	high	medium	unknown	medium	-	p-1	gap_signal	2026-01-01T04:30:52+00:00	2026-01-01T04:30:52+00:00
+now	2026-01-01T04:30:54+00:00
+sig	s16_97	resource_limit	d one	u2	cap-b	https://ex.test/a	HIGH	2026-01-01T04:30:54+00:00	pc-1
+now	2026-01-01T04:31:01+00:00
+stage	o16_79	REJECTED	-
+now	2026-01-01T04:31:14+00:00
+opp	o16_82	need x	-	https://ex.test/o	low	experimental	experimental	low	medium	-	-	BOGUS	2026-01-01T04:31:14+00:00	2026-01-01T04:31:14+00:00
+reset
+now	2026-01-01T04:43:20+00:00
+lsig	2	u2
+get	zz
+now	2026-01-01T04:43:37+00:00
+opp	o17_83	faster y	-	-	experimental	unknown	unknown	unknown	medium	-	p-1	REGISTERED	2026-01-01T04:43:37+00:00	2026-01-01T04:43:37+00:00
+now	2026-01-01T04:43:49+00:00
+stage	o17_83	POLICY_GATE	p-2
+now	2026-01-01T04:44:09+00:00
+stage	o17_83	AWAITING_APPROVAL	p-2
+lopp	SOURCE_CHECK	50	1
+lsig	1	-
+now	2026-01-01T04:44:27+00:00
+stage	o17_83	REUSED	p-2
+now	2026-01-01T04:44:56+00:00
+sig	s17_98	manual_workaround	d one	u2	cap-b	-	CRITICAL	2026-01-01T04:44:56+00:00	pc-2
+now	2026-01-01T04:45:01+00:00
+sig	s17_99	manual_workaround	d one	u2	-	https://ex.test/a	MEDIUM	2026-01-01T04:45:01+00:00	pc-1
+get	o17_83
+now	2026-01-01T04:45:12+00:00
+stage	o17_83	REUSED	p-1
+now	2026-01-01T04:45:38+00:00
+stage	zz	AWAITING_APPROVAL	p-1
+lopp	REUSED	-1	0
+now	2026-01-01T04:46:07+00:00
+sig	s17_100	manual_workaround	timeout x	u1	-	https://ex.test/a	MEDIUM	2026-01-01T04:46:07+00:00	pc-1
+now	2026-01-01T04:46:19+00:00
+opp	o17_84	faster y	s17_98	https://ex.test/o	unknown	medium	experimental	medium	low	-	-	PROPOSAL	2026-01-01T04:46:19+00:00	2026-01-01T04:46:19+00:00
+get	o17_84
+now	2026-01-01T04:46:31+00:00
+sig	s17_101	new_api	d one	-	-	-	MEDIUM	2026-01-01T04:46:31+00:00	pc-2
+reset
+now	2026-01-01T05:00:00+00:00
+get	zz
+now	2026-01-01T05:00:11+00:00
+sig	s18_102	repeated_request	repeated ask	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T05:00:11+00:00	pc-2
+now	2026-01-01T05:00:22+00:00
+stage	zz	VALIDATING	p-2
+now	2026-01-01T05:00:43+00:00
+stage	zz	DISCOVERY	-
+now	2026-01-01T05:00:48+00:00
+sig	s18_103	new_repo	repeated ask	-	cap-a	https://ex.test/a	LOW	2026-01-01T05:00:48+00:00	pc-1
+lsig	50	-
+lsig	50	u1
+lopp	-	3	1
+get	zz
+now	2026-01-01T05:00:53+00:00
+stage	zz	AWAITING_APPROVAL	p-2
+now	2026-01-01T05:01:12+00:00
+sig	s18_104	perf_gap	timeout x	-	cap-b	https://ex.test/a	CRITICAL	2026-01-01T05:01:12+00:00	-
+lsig	5	-
+lsig	5	-
+now	2026-01-01T05:01:19+00:00
+opp	o18_85	faster y	s18_103	https://ex.test/o	unknown	high	low	unknown	low	cap-a	p-2	GAP_SIGNAL	2026-01-01T05:01:19+00:00	2026-01-01T05:01:19+00:00
+now	2026-01-01T05:01:28+00:00
+stage	zz	PRACTICALITY_ANALYSIS	p-2
+get	zz
+lsig	50	-
+now	2026-01-01T05:01:33+00:00
+sig	s18_104	new_repo	timeout x	-	cap-a	https://ex.test/a	MEDIUM	2026-01-01T05:01:33+00:00	-
+now	2026-01-01T05:01:43+00:00
+stage	o18_85	REJECTED	-
+reset
+now	2026-01-01T05:16:40+00:00
+lopp	DISCOVERY	-1	0
+now	2026-01-01T05:16:49+00:00
+stage	zz	SOURCE_CHECK	p-1
+now	2026-01-01T05:17:00+00:00
+stage	zz	GAP_SIGNAL	p-2
+now	2026-01-01T05:17:05+00:00
+sig	s19_105	manual_workaround	d one	-	cap-a	https://ex.test/a	CRITICAL	2026-01-01T05:17:05+00:00	pc-1
+lsig	1	u1
+now	2026-01-01T05:17:17+00:00
+sig	s19_106	resource_limit	d one	u2	cap-b	-	LOW	2026-01-01T05:17:17+00:00	-
+lopp	SOURCE_CHECK	50	0
+now	2026-01-01T05:17:40+00:00
+stage	zz	RESEARCH	p-2
+now	2026-01-01T05:18:10+00:00
+stage	zz	AWAITING_APPROVAL	-
+now	2026-01-01T05:18:18+00:00
+opp	o19_86	api z	s19_105	-	unknown	unknown	unknown	medium	low	-	p-1	VALIDATING	2026-01-01T05:18:18+00:00	2026-01-01T05:18:18+00:00
+now	2026-01-01T05:18:47+00:00
+sig	s19_107	incident	timeout x	u2	-	https://ex.test/a	MEDIUM	2026-01-01T05:18:47+00:00	-
+now	2026-01-01T05:19:14+00:00
+stage	o19_86	BUILDING	p-2
+now	2026-01-01T05:19:17+00:00
+sig	s19_108	repeated_request	repeated ask	-	-	-	MEDIUM	2026-01-01T05:19:17+00:00	pc-2
+now	2026-01-01T05:19:20+00:00
+sig	s19_109	new_standard	d one	u2	cap-a	https://ex.test/a	LOW	2026-01-01T05:19:20+00:00	pc-2
+now	2026-01-01T05:19:23+00:00
+opp	o19_87	api z	s19_108	https://ex.test/o	low	medium	medium	unknown	low	cap-a	p-2	GAP_SIGNAL	2026-01-01T05:19:23+00:00	2026-01-01T05:19:23+00:00
+lsig	5	-
+now	2026-01-01T05:19:24+00:00
+opp	o19_88	need x	s19_107	https://ex.test/o	unknown	medium	low	medium	medium	cap-a	p-1	PRACTICALITY_ANALYSIS	2026-01-01T05:19:24+00:00	2026-01-01T05:19:24+00:00
+now	2026-01-01T05:19:29+00:00
+sig	s19_110	perf_gap	d one	u1	-	https://ex.test/a	HIGH	2026-01-01T05:19:29+00:00	pc-2
+lopp	KNOWLEDGE_RECORDED	50	1
+reset
+now	2026-01-01T05:33:20+00:00
+lopp	POLICY_GATE	1	0
+now	2026-01-01T05:33:31+00:00
+opp	o20_89	api z	-	https://ex.test/o	experimental	low	low	experimental	low	cap-b	p-1	ARCHIVED	2026-01-01T05:33:31+00:00	2026-01-01T05:33:31+00:00
+now	2026-01-01T05:33:35+00:00
+sig	s20_111	new_repo	repeated ask	u2	cap-a	-	CRITICAL	2026-01-01T05:33:35+00:00	-
+get	o20_89
+now	2026-01-01T05:33:49+00:00
+opp	o20_90	api z	-	https://ex.test/o	unknown	medium	experimental	experimental	high	cap-a	-	PROPOSAL	2026-01-01T05:33:49+00:00	2026-01-01T05:33:49+00:00
+now	2026-01-01T05:33:56+00:00
+opp	o20_91	faster y	-	https://ex.test/o	high	low	low	medium	medium	cap-b	p-1	KNOWLEDGE_RECORDED	2026-01-01T05:33:56+00:00	2026-01-01T05:33:56+00:00
+now	2026-01-01T05:33:58+00:00
+stage	o20_90	KNOWLEDGE_RECORDED	p-1
+now	2026-01-01T05:34:19+00:00
+stage	o20_89	REJECTED	p-2
+now	2026-01-01T05:34:22+00:00
+opp	o20_92	api z	s20_111	https://ex.test/o	unknown	low	unknown	high	high	cap-b	-	PRACTICALITY_ANALYSIS	2026-01-01T05:34:22+00:00	2026-01-01T05:34:22+00:00
+now	2026-01-01T05:34:32+00:00
+opp	o20_93	need x	s20_111	https://ex.test/o	high	low	high	experimental	high	cap-a	p-2	AWAITING_APPROVAL	2026-01-01T05:34:32+00:00	2026-01-01T05:34:32+00:00
+now	2026-01-01T05:34:53+00:00
+stage	o20_91	ARCHIVED	-
+lsig	50	u2
+lopp	ARCHIVED	3	1
+lsig	1	u1
+now	2026-01-01T05:35:05+00:00
+opp	o20_94	faster y	-	https://ex.test/o	unknown	experimental	experimental	experimental	low	-	p-1	REJECTED	2026-01-01T05:35:05+00:00	2026-01-01T05:35:05+00:00
+lsig	50	u1
+now	2026-01-01T05:35:35+00:00
+stage	o20_89	POLICY_GATE	p-2
+now	2026-01-01T05:36:01+00:00
+opp	o20_89	faster y	s20_111	https://ex.test/o	high	unknown	unknown	experimental	high	-	p-1	REJECTED	2026-01-01T05:36:01+00:00	2026-01-01T05:36:01+00:00
+now	2026-01-01T05:36:08+00:00
+opp	o20_95	faster y	s20_111	https://ex.test/o	low	low	medium	experimental	low	cap-a	-	BUILDING	2026-01-01T05:36:08+00:00	2026-01-01T05:36:08+00:00
+reset
+now	2026-01-01T05:50:00+00:00
+lopp	KNOWLEDGE_RECORDED	1	1
+now	2026-01-01T05:50:13+00:00
+stage	zz	REJECTED	p-1
+lsig	-1	-
+now	2026-01-01T05:50:24+00:00
+stage	zz	ARCHIVED	p-2
+now	2026-01-01T05:50:51+00:00
+sig	s21_112	new_repo	repeated ask	u1	-	-	MEDIUM	2026-01-01T05:50:51+00:00	pc-2
+now	2026-01-01T05:51:10+00:00
+opp	o21_96	faster y	s21_112	-	unknown	medium	high	unknown	medium	-	p-1	BUILDING	2026-01-01T05:51:10+00:00	2026-01-01T05:51:10+00:00
+now	2026-01-01T05:51:32+00:00
+stage	o21_96	KNOWLEDGE_RECORDED	p-1
+lsig	1	u2
+now	2026-01-01T05:51:36+00:00
+opp	o21_97	faster y	s21_112	https://ex.test/o	low	medium	unknown	unknown	low	-	p-2	gap_signal	2026-01-01T05:51:36+00:00	2026-01-01T05:51:36+00:00
+now	2026-01-01T05:51:38+00:00
+stage	o21_96	ARCHIVED	p-2
+now	2026-01-01T05:51:59+00:00
+stage	o21_96	POLICY_GATE	p-2
+now	2026-01-01T05:52:07+00:00
+stage	o21_96	PROPOSAL	p-1
+lsig	2	-
+lopp	-	3	0
+now	2026-01-01T05:52:36+00:00
+opp	o21_98	faster y	-	https://ex.test/o	unknown	unknown	medium	experimental	high	cap-a	-	BUILDING	2026-01-01T05:52:36+00:00	2026-01-01T05:52:36+00:00
+now	2026-01-01T05:52:47+00:00
+stage	o21_96	POLICY_GATE	p-2
+lopp	GAP_SIGNAL	0	0
+lsig	0	u2
+lsig	0	u1
+lsig	2	-
+now	2026-01-01T05:53:14+00:00
+stage	o21_98	PRACTICALITY_ANALYSIS	p-2
+reset
+now	2026-01-01T06:06:40+00:00
+now	2026-01-01T06:07:06+00:00
+sig	s22_113	new_standard	timeout x	-	-	-	LOW	2026-01-01T06:07:06+00:00	-
+now	2026-01-01T06:07:12+00:00
+stage	zz	PRACTICALITY_ANALYSIS	p-1
+lsig	-1	u2
+get	zz
+now	2026-01-01T06:07:13+00:00
+opp	o22_99	need x	-	https://ex.test/o	medium	high	unknown	high	high	cap-b	-	GAP_SIGNAL	2026-01-01T06:07:13+00:00	2026-01-01T06:07:13+00:00
+get	o22_99
+get	o22_99
+now	2026-01-01T06:07:30+00:00
+stage	o22_99	BUILDING	p-1
+now	2026-01-01T06:07:56+00:00
+sig	s22_114	incident	timeout x	u1	-	https://ex.test/a	MEDIUM	2026-01-01T06:07:56+00:00	pc-2
+lopp	RESEARCH	1	1
+now	2026-01-01T06:07:59+00:00
+stage	o22_99	REGISTERED	p-1
+now	2026-01-01T06:08:16+00:00
+opp	o22_100	api z	-	https://ex.test/o	medium	high	experimental	unknown	high	cap-a	-	AWAITING_APPROVAL	2026-01-01T06:08:16+00:00	2026-01-01T06:08:16+00:00
+now	2026-01-01T06:08:18+00:00
+opp	o22_101	api z	s22_114	https://ex.test/o	unknown	medium	low	experimental	medium	cap-b	p-1	BUILDING	2026-01-01T06:08:18+00:00	2026-01-01T06:08:18+00:00
+now	2026-01-01T06:08:45+00:00
+stage	zz	RESEARCH	-
+lopp	POLICY_GATE	3	0
+now	2026-01-01T06:08:46+00:00
+sig	s22_115	new_standard	repeated ask	-	-	https://ex.test/a	HIGH	2026-01-01T06:08:46+00:00	pc-1
+now	2026-01-01T06:09:04+00:00
+sig	s22_116	failed_task	repeated ask	u1	-	https://ex.test/a	CRITICAL	2026-01-01T06:09:04+00:00	pc-2
+lopp	-	3	1
+get	o22_100
+lsig	0	u2
+now	2026-01-01T06:09:27+00:00
+stage	o22_101	REJECTED	-
+now	2026-01-01T06:09:57+00:00
+sig	s22_116	repeated_request	timeout x	u1	cap-b	-	HIGH	2026-01-01T06:09:57+00:00	-
+now	2026-01-01T06:10:27+00:00
+sig	s22_115	new_repo	timeout x	-	cap-b	-	MEDIUM	2026-01-01T06:10:27+00:00	pc-1
+lopp	-	1	1
+lopp	-	3	1
+lsig	5	u2
+lsig	0	-
+get	zz
+reset
+now	2026-01-01T06:23:20+00:00
+lsig	2	u2
+now	2026-01-01T06:23:38+00:00
+stage	zz	KNOWLEDGE_RECORDED	p-2
+now	2026-01-01T06:24:06+00:00
+stage	zz	GAP_SIGNAL	p-1
+lsig	50	u2
+now	2026-01-01T06:24:36+00:00
+sig	s23_117	new_standard	timeout x	u2	cap-a	-	LOW	2026-01-01T06:24:36+00:00	-
+now	2026-01-01T06:24:55+00:00
+opp	o23_102	api z	s23_117	https://ex.test/o	medium	unknown	low	high	high	cap-b	p-2	KNOWLEDGE_RECORDED	2026-01-01T06:24:55+00:00	2026-01-01T06:24:55+00:00
+now	2026-01-01T06:25:14+00:00
+sig	s23_118	new_api	d one	u1	cap-a	-	LOW	2026-01-01T06:25:14+00:00	-
+now	2026-01-01T06:25:43+00:00
+sig	s23_119	failed_task	repeated ask	u2	cap-b	https://ex.test/a	HIGH	2026-01-01T06:25:43+00:00	pc-2
+now	2026-01-01T06:26:05+00:00
+stage	o23_102	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T06:26:11+00:00
+stage	o23_102	RESEARCH	-
+now	2026-01-01T06:26:36+00:00
+sig	s23_117	repeated_request	timeout x	-	cap-b	https://ex.test/a	HIGH	2026-01-01T06:26:36+00:00	-
+now	2026-01-01T06:26:55+00:00
+stage	o23_102	CAPABILITY_OPPORTUNITY	-
+now	2026-01-01T06:27:20+00:00
+stage	o23_102	KNOWLEDGE_RECORDED	p-1
+now	2026-01-01T06:27:48+00:00
+opp	o23_102	api z	-	-	high	experimental	experimental	experimental	high	cap-a	-	REGISTERED	2026-01-01T06:27:48+00:00	2026-01-01T06:27:48+00:00
+now	2026-01-01T06:28:17+00:00
+sig	s23_120	new_repo	repeated ask	u1	cap-a	https://ex.test/a	CRITICAL	2026-01-01T06:28:17+00:00	pc-1
+lsig	1	-
+lsig	0	-
+now	2026-01-01T06:28:32+00:00
+stage	zz	BUILDING	p-1
+now	2026-01-01T06:28:48+00:00
+opp	o23_103	need x	s23_118	https://ex.test/o	experimental	unknown	experimental	low	high	-	p-2	CAPABILITY_OPPORTUNITY	2026-01-01T06:28:48+00:00	2026-01-01T06:28:48+00:00
+now	2026-01-01T06:29:17+00:00
+opp	o23_104	api z	-	https://ex.test/o	low	low	medium	low	medium	-	p-2	REJECTED	2026-01-01T06:29:17+00:00	2026-01-01T06:29:17+00:00
+lopp	REUSED	0	0
+lsig	1	u1
+lsig	5	-
+now	2026-01-01T06:29:40+00:00
+sig	s23_121	failed_task	timeout x	u2	cap-a	https://ex.test/a	CRITICAL	2026-01-01T06:29:40+00:00	pc-2
+now	2026-01-01T06:29:56+00:00
+opp	o23_105	api z	-	https://ex.test/o	unknown	low	unknown	medium	low	-	p-1	GAP_SIGNAL	2026-01-01T06:29:56+00:00	2026-01-01T06:29:56+00:00
+now	2026-01-01T06:30:04+00:00
+opp	o23_106	faster y	s23_118	-	medium	medium	low	experimental	low	-	p-2	SOURCE_CHECK	2026-01-01T06:30:04+00:00	2026-01-01T06:30:04+00:00
+get	o23_102
+now	2026-01-01T06:30:19+00:00
+sig	s23_122	new_repo	d one	u2	-	-	HIGH	2026-01-01T06:30:19+00:00	pc-2
+reset
+now	2026-01-01T06:40:00+00:00
+now	2026-01-01T06:40:05+00:00
+stage	zz	GAP_SIGNAL	p-1
+now	2026-01-01T06:40:17+00:00
+stage	zz	KNOWLEDGE_RECORDED	-
+now	2026-01-01T06:40:42+00:00
+stage	zz	REJECTED	p-2
+now	2026-01-01T06:41:03+00:00
+opp	o24_107	faster y	-	https://ex.test/o	experimental	low	experimental	low	low	cap-a	-	REUSED	2026-01-01T06:41:03+00:00	2026-01-01T06:41:03+00:00
+now	2026-01-01T06:41:08+00:00
+stage	o24_107	CAPABILITY_OPPORTUNITY	p-1
+now	2026-01-01T06:41:38+00:00
+stage	o24_107	REJECTED	p-1
+lsig	0	-
+now	2026-01-01T06:41:57+00:00
+stage	o24_107	SOURCE_CHECK	p-1
+now	2026-01-01T06:42:06+00:00
+sig	s24_123	failed_task	repeated ask	u1	-	https://ex.test/a	CRITICAL	2026-01-01T06:42:06+00:00	pc-2
+now	2026-01-01T06:42:25+00:00
+sig	s24_124	incident	timeout x	u2	cap-b	-	LOW	2026-01-01T06:42:25+00:00	pc-2
+now	2026-01-01T06:42:37+00:00
+opp	o24_108	api z	s24_123	https://ex.test/o	medium	unknown	experimental	medium	low	-	p-1	REJECTED	2026-01-01T06:42:37+00:00	2026-01-01T06:42:37+00:00
+now	2026-01-01T06:42:58+00:00
+sig	s24_125	new_standard	timeout x	u1	cap-b	https://ex.test/a	HIGH	2026-01-01T06:42:58+00:00	pc-1
+lopp	POLICY_GATE	-1	1
+now	2026-01-01T06:43:24+00:00
+stage	o24_108	REGISTERED	-
+now	2026-01-01T06:43:25+00:00
+stage	o24_107	PROPOSAL	-
+now	2026-01-01T06:43:29+00:00
+stage	zz	BUILDING	p-2
+now	2026-01-01T06:43:48+00:00
+stage	zz	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T06:44:10+00:00
+sig	s24_126	manual_workaround	d one	u1	-	https://ex.test/a	CRITICAL	2026-01-01T06:44:10+00:00	pc-1
+now	2026-01-01T06:44:21+00:00
+sig	s24_127	new_api	d one	-	-	https://ex.test/a	HIGH	2026-01-01T06:44:21+00:00	pc-2
+now	2026-01-01T06:44:36+00:00
+stage	o24_108	REGISTERED	p-1
+reset
+now	2026-01-01T06:56:40+00:00
+now	2026-01-01T06:57:07+00:00
+sig	s25_128	new_api	repeated ask	u1	cap-b	-	CRITICAL	2026-01-01T06:57:07+00:00	pc-1
+lopp	REUSED	0	0
+now	2026-01-01T06:57:10+00:00
+stage	zz	POLICY_GATE	p-1
+now	2026-01-01T06:57:32+00:00
+stage	zz	ARCHIVED	p-1
+lsig	50	u1
+now	2026-01-01T06:57:50+00:00
+opp	o25_109	need x	-	-	high	low	medium	high	high	cap-b	p-2	REGISTERED	2026-01-01T06:57:50+00:00	2026-01-01T06:57:50+00:00
+lsig	50	-
+now	2026-01-01T06:58:20+00:00
+stage	o25_109	POLICY_GATE	p-2
+now	2026-01-01T06:58:47+00:00
+opp	o25_110	api z	s25_128	https://ex.test/o	high	medium	experimental	low	medium	cap-b	p-2	GAP_SIGNAL	2026-01-01T06:58:47+00:00	2026-01-01T06:58:47+00:00
+lopp	ARCHIVED	3	0
+lsig	5	u1
+now	2026-01-01T06:58:55+00:00
+sig	s25_129	failed_task	d one	u2	cap-b	https://ex.test/a	HIGH	2026-01-01T06:58:55+00:00	pc-1
+get	o25_110
+lsig	0	-
+now	2026-01-01T06:59:18+00:00
+sig	s25_130	new_api	repeated ask	u1	-	-	MEDIUM	2026-01-01T06:59:18+00:00	-
+now	2026-01-01T06:59:22+00:00
+sig	s25_131	perf_gap	timeout x	-	cap-a	https://ex.test/a	CRITICAL	2026-01-01T06:59:22+00:00	-
+now	2026-01-01T06:59:44+00:00
+stage	o25_109	SOURCE_CHECK	-
+get	o25_110
+now	2026-01-01T06:59:55+00:00
+opp	o25_111	api z	s25_129	https://ex.test/o	experimental	high	high	experimental	medium	-	p-2	BOGUS	2026-01-01T06:59:55+00:00	2026-01-01T06:59:55+00:00
+reset
+now	2026-01-01T07:13:20+00:00
+lsig	1	u2
+lopp	SOURCE_CHECK	0	0
+get	zz
+now	2026-01-01T07:13:32+00:00
+sig	s26_132	manual_workaround	d one	-	cap-b	https://ex.test/a	MEDIUM	2026-01-01T07:13:32+00:00	pc-2
+now	2026-01-01T07:13:35+00:00
+sig	s26_133	failed_task	d one	u2	cap-b	https://ex.test/a	HIGH	2026-01-01T07:13:35+00:00	pc-1
+now	2026-01-01T07:14:04+00:00
+stage	zz	PROPOSAL	p-1
+now	2026-01-01T07:14:08+00:00
+stage	zz	REJECTED	p-1
+now	2026-01-01T07:14:22+00:00
+opp	o26_112	need x	s26_132	-	medium	unknown	low	high	high	-	p-2	KNOWLEDGE_RECORDED	2026-01-01T07:14:22+00:00	2026-01-01T07:14:22+00:00
+now	2026-01-01T07:14:29+00:00
+opp	o26_113	api z	s26_132	https://ex.test/o	unknown	experimental	unknown	experimental	high	cap-b	p-1	GAP_SIGNAL	2026-01-01T07:14:29+00:00	2026-01-01T07:14:29+00:00
+lsig	0	-
+now	2026-01-01T07:14:51+00:00
+sig	s26_134	incident	timeout x	-	-	-	LOW	2026-01-01T07:14:51+00:00	-
+now	2026-01-01T07:14:54+00:00
+stage	o26_112	PRACTICALITY_ANALYSIS	-
+get	o26_112
+now	2026-01-01T07:15:14+00:00
+sig	s26_135	manual_workaround	timeout x	u1	cap-b	https://ex.test/a	MEDIUM	2026-01-01T07:15:14+00:00	pc-1
+now	2026-01-01T07:15:30+00:00
+stage	zz	VALIDATING	p-2
+lsig	50	-
+lsig	5	u2
+now	2026-01-01T07:15:32+00:00
+stage	o26_112	REJECTED	-
+lopp	DISCOVERY	0	1
+now	2026-01-01T07:15:50+00:00
+sig	s26_136	failed_task	timeout x	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T07:15:50+00:00	pc-2
+now	2026-01-01T07:16:07+00:00
+stage	o26_112	PROPOSAL	p-2
+now	2026-01-01T07:16:27+00:00
+opp	o26_114	api z	s26_136	https://ex.test/o	medium	experimental	medium	low	medium	cap-a	-	POLICY_GATE	2026-01-01T07:16:27+00:00	2026-01-01T07:16:27+00:00
+now	2026-01-01T07:16:30+00:00
+sig	s26_137	manual_workaround	d one	-	-	https://ex.test/a	LOW	2026-01-01T07:16:30+00:00	-
+reset
+now	2026-01-01T07:30:00+00:00
+now	2026-01-01T07:30:03+00:00
+opp	o27_115	need x	-	-	medium	medium	medium	high	low	-	p-2	REJECTED	2026-01-01T07:30:03+00:00	2026-01-01T07:30:03+00:00
+now	2026-01-01T07:30:08+00:00
+sig	s27_138	new_repo	d one	-	cap-a	-	HIGH	2026-01-01T07:30:08+00:00	pc-2
+lopp	-	50	0
+now	2026-01-01T07:30:14+00:00
+opp	o27_115	api z	-	https://ex.test/o	unknown	high	unknown	high	low	cap-b	p-1	POLICY_GATE	2026-01-01T07:30:14+00:00	2026-01-01T07:30:14+00:00
+get	o27_115
+now	2026-01-01T07:30:25+00:00
+opp	o27_116	faster y	s27_138	https://ex.test/o	low	medium	experimental	low	low	-	p-2	SOURCE_CHECK	2026-01-01T07:30:25+00:00	2026-01-01T07:30:25+00:00
+now	2026-01-01T07:30:26+00:00
+stage	zz	POLICY_GATE	p-2
+now	2026-01-01T07:30:53+00:00
+opp	o27_117	api z	-	https://ex.test/o	low	low	medium	unknown	low	cap-b	-	SOURCE_CHECK	2026-01-01T07:30:53+00:00	2026-01-01T07:30:53+00:00
+lopp	GAP_SIGNAL	0	0
+now	2026-01-01T07:31:21+00:00
+stage	o27_116	PROPOSAL	p-2
+now	2026-01-01T07:31:25+00:00
+opp	o27_118	need x	s27_138	https://ex.test/o	low	low	medium	high	medium	cap-a	p-2	DISCOVERY	2026-01-01T07:31:25+00:00	2026-01-01T07:31:25+00:00
+now	2026-01-01T07:31:33+00:00
+opp	o27_119	faster y	s27_138	-	high	low	high	medium	high	cap-b	p-2	PROPOSAL	2026-01-01T07:31:33+00:00	2026-01-01T07:31:33+00:00
+lopp	-	1	0
+now	2026-01-01T07:31:39+00:00
+sig	s27_138	new_standard	repeated ask	u2	cap-b	https://ex.test/a	CRITICAL	2026-01-01T07:31:39+00:00	pc-2
+now	2026-01-01T07:31:43+00:00
+opp	o27_120	need x	s27_138	https://ex.test/o	high	experimental	low	unknown	high	cap-a	p-1	KNOWLEDGE_RECORDED	2026-01-01T07:31:43+00:00	2026-01-01T07:31:43+00:00
+now	2026-01-01T07:31:47+00:00
+stage	o27_116	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T07:31:56+00:00
+stage	o27_115	DISCOVERY	-
+lopp	REUSED	0	1
+now	2026-01-01T07:32:20+00:00
+stage	o27_120	AWAITING_APPROVAL	p-1
+now	2026-01-01T07:32:33+00:00
+opp	o27_121	api z	s27_138	https://ex.test/o	high	experimental	low	medium	low	cap-b	p-2	VALIDATING	2026-01-01T07:32:33+00:00	2026-01-01T07:32:33+00:00
+now	2026-01-01T07:32:45+00:00
+stage	o27_117	SOURCE_CHECK	-
+reset
+now	2026-01-01T07:46:40+00:00
+now	2026-01-01T07:46:47+00:00
+opp	o28_122	api z	-	https://ex.test/o	unknown	low	low	high	high	cap-a	-	AWAITING_APPROVAL	2026-01-01T07:46:47+00:00	2026-01-01T07:46:47+00:00
+now	2026-01-01T07:46:55+00:00
+opp	o28_123	need x	-	https://ex.test/o	medium	experimental	high	experimental	low	cap-b	p-1	DISCOVERY	2026-01-01T07:46:55+00:00	2026-01-01T07:46:55+00:00
+now	2026-01-01T07:47:12+00:00
+stage	o28_123	KNOWLEDGE_RECORDED	-
+lsig	50	u2
+now	2026-01-01T07:47:42+00:00
+sig	s28_139	resource_limit	timeout x	u2	cap-b	-	HIGH	2026-01-01T07:47:42+00:00	-
+now	2026-01-01T07:48:07+00:00
+stage	o28_123	GAP_SIGNAL	p-2
+now	2026-01-01T07:48:22+00:00
+stage	o28_122	REGISTERED	-
+now	2026-01-01T07:48:51+00:00
+sig	s28_140	manual_workaround	repeated ask	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T07:48:51+00:00	-
+lopp	GAP_SIGNAL	0	0
+lopp	-	-1	1
+get	o28_122
+now	2026-01-01T07:49:06+00:00
+stage	o28_122	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T07:49:20+00:00
+stage	o28_122	PROPOSAL	p-1
+now	2026-01-01T07:49:26+00:00
+sig	s28_141	new_api	timeout x	-	-	https://ex.test/a	LOW	2026-01-01T07:49:26+00:00	pc-1
+now	2026-01-01T07:49:55+00:00
+opp	o28_124	faster y	s28_141	https://ex.test/o	experimental	high	unknown	medium	high	-	p-1	ARCHIVED	2026-01-01T07:49:55+00:00	2026-01-01T07:49:55+00:00
+lsig	2	u2
+now	2026-01-01T07:50:10+00:00
+sig	s28_142	resource_limit	repeated ask	u2	cap-b	https://ex.test/a	CRITICAL	2026-01-01T07:50:10+00:00	pc-2
+get	o28_122
+now	2026-01-01T07:50:34+00:00
+opp	o28_125	faster y	s28_141	https://ex.test/o	experimental	experimental	unknown	medium	high	-	-	PROPOSAL	2026-01-01T07:50:34+00:00	2026-01-01T07:50:34+00:00
+lsig	5	-
+lsig	0	-
+reset
+now	2026-01-01T08:03:20+00:00
+now	2026-01-01T08:03:40+00:00
+opp	o29_126	api z	-	https://ex.test/o	medium	low	low	experimental	medium	cap-a	p-1	BOGUS	2026-01-01T08:03:40+00:00	2026-01-01T08:03:40+00:00
+now	2026-01-01T08:04:06+00:00
+stage	zz	GAP_SIGNAL	p-1
+now	2026-01-01T08:04:10+00:00
+sig	s29_143	manual_workaround	d one	-	cap-b	-	LOW	2026-01-01T08:04:10+00:00	pc-2
+now	2026-01-01T08:04:11+00:00
+opp	o29_127	api z	s29_143	https://ex.test/o	medium	unknown	low	medium	medium	cap-a	-	GAP_SIGNAL	2026-01-01T08:04:11+00:00	2026-01-01T08:04:11+00:00
+lsig	1	u1
+now	2026-01-01T08:04:16+00:00
+stage	o29_127	KNOWLEDGE_RECORDED	-
+now	2026-01-01T08:04:42+00:00
+opp	o29_128	api z	s29_143	-	unknown	experimental	experimental	experimental	low	cap-b	-	PRACTICALITY_ANALYSIS	2026-01-01T08:04:42+00:00	2026-01-01T08:04:42+00:00
+get	zz
+now	2026-01-01T08:05:11+00:00
+stage	o29_128	REJECTED	-
+now	2026-01-01T08:05:29+00:00
+opp	o29_127	api z	s29_143	https://ex.test/o	medium	medium	high	medium	low	cap-a	p-2	VALIDATING	2026-01-01T08:05:29+00:00	2026-01-01T08:05:29+00:00
+lopp	SOURCE_CHECK	50	0
+now	2026-01-01T08:05:57+00:00
+sig	s29_144	failed_task	repeated ask	-	cap-a	-	CRITICAL	2026-01-01T08:05:57+00:00	-
+now	2026-01-01T08:06:09+00:00
+sig	s29_145	failed_task	timeout x	-	cap-b	https://ex.test/a	HIGH	2026-01-01T08:06:09+00:00	pc-2
+now	2026-01-01T08:06:16+00:00
+opp	o29_129	need x	s29_144	https://ex.test/o	experimental	medium	experimental	experimental	high	cap-b	p-1	REGISTERED	2026-01-01T08:06:16+00:00	2026-01-01T08:06:16+00:00
+now	2026-01-01T08:06:35+00:00
+stage	o29_127	POLICY_GATE	p-1
+get	o29_128
+lopp	SOURCE_CHECK	3	0
+now	2026-01-01T08:06:56+00:00
+opp	o29_130	need x	-	https://ex.test/o	unknown	medium	unknown	low	low	cap-a	p-2	RESEARCH	2026-01-01T08:06:56+00:00	2026-01-01T08:06:56+00:00
+lopp	RESEARCH	0	1
+now	2026-01-01T08:07:01+00:00
+opp	o29_131	api z	-	-	high	low	experimental	high	low	cap-b	p-2	PROPOSAL	2026-01-01T08:07:01+00:00	2026-01-01T08:07:01+00:00
+now	2026-01-01T08:07:17+00:00
+sig	s29_146	new_repo	d one	-	cap-a	-	LOW	2026-01-01T08:07:17+00:00	pc-2
+lsig	2	u1
+now	2026-01-01T08:07:20+00:00
+opp	o29_132	faster y	-	-	unknown	experimental	low	medium	low	cap-b	-	BUILDING	2026-01-01T08:07:20+00:00	2026-01-01T08:07:20+00:00
+now	2026-01-01T08:07:34+00:00
+sig	s29_147	resource_limit	d one	u1	cap-a	https://ex.test/a	CRITICAL	2026-01-01T08:07:34+00:00	-
+lsig	2	u1
+lopp	GAP_SIGNAL	50	1
+reset
+now	2026-01-01T08:20:00+00:00
+get	zz
+now	2026-01-01T08:20:27+00:00
+stage	zz	PRACTICALITY_ANALYSIS	-
+now	2026-01-01T08:20:54+00:00
+sig	s30_148	manual_workaround	timeout x	u2	cap-a	https://ex.test/a	HIGH	2026-01-01T08:20:54+00:00	-
+now	2026-01-01T08:21:00+00:00
+stage	zz	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T08:21:02+00:00
+sig	s30_149	repeated_request	repeated ask	u2	cap-a	https://ex.test/a	HIGH	2026-01-01T08:21:02+00:00	-
+now	2026-01-01T08:21:05+00:00
+opp	o30_133	need x	s30_148	-	medium	high	medium	experimental	high	-	p-2	REGISTERED	2026-01-01T08:21:05+00:00	2026-01-01T08:21:05+00:00
+now	2026-01-01T08:21:35+00:00
+stage	o30_133	KNOWLEDGE_RECORDED	p-1
+lopp	SOURCE_CHECK	50	0
+now	2026-01-01T08:21:54+00:00
+stage	o30_133	CAPABILITY_OPPORTUNITY	-
+get	o30_133
+now	2026-01-01T08:22:17+00:00
+stage	o30_133	ARCHIVED	-
+now	2026-01-01T08:22:20+00:00
+opp	o30_134	faster y	-	-	unknown	experimental	unknown	unknown	medium	cap-a	p-2	POLICY_GATE	2026-01-01T08:22:20+00:00	2026-01-01T08:22:20+00:00
+now	2026-01-01T08:22:28+00:00
+opp	o30_135	faster y	s30_149	https://ex.test/o	low	medium	experimental	high	medium	-	p-1	CAPABILITY_OPPORTUNITY	2026-01-01T08:22:28+00:00	2026-01-01T08:22:28+00:00
+get	o30_134
+lopp	POLICY_GATE	50	0
+now	2026-01-01T08:22:44+00:00
+sig	s30_150	failed_task	timeout x	-	cap-a	-	LOW	2026-01-01T08:22:44+00:00	-
+now	2026-01-01T08:23:11+00:00
+sig	s30_151	perf_gap	d one	u2	cap-a	https://ex.test/a	HIGH	2026-01-01T08:23:11+00:00	-
+now	2026-01-01T08:23:19+00:00
+stage	o30_133	DISCOVERY	-
+lopp	DISCOVERY	1	1
+now	2026-01-01T08:23:35+00:00
+stage	o30_135	BUILDING	p-1
+now	2026-01-01T08:23:42+00:00
+opp	o30_136	need x	-	https://ex.test/o	experimental	high	medium	medium	medium	-	-	PROPOSAL	2026-01-01T08:23:42+00:00	2026-01-01T08:23:42+00:00
+lsig	1	-
+now	2026-01-01T08:24:09+00:00
+stage	o30_133	CAPABILITY_OPPORTUNITY	p-2
+reset
+now	2026-01-01T08:36:40+00:00
+now	2026-01-01T08:37:02+00:00
+stage	zz	REGISTERED	-
+now	2026-01-01T08:37:28+00:00
+opp	o31_137	api z	-	https://ex.test/o	low	unknown	medium	high	high	-	p-1	REJECTED	2026-01-01T08:37:28+00:00	2026-01-01T08:37:28+00:00
+now	2026-01-01T08:37:47+00:00
+stage	o31_137	GAP_SIGNAL	p-2
+now	2026-01-01T08:37:59+00:00
+opp	o31_138	faster y	-	https://ex.test/o	low	experimental	high	low	low	cap-b	p-1	REUSED	2026-01-01T08:37:59+00:00	2026-01-01T08:37:59+00:00
+get	o31_138
+now	2026-01-01T08:38:13+00:00
+opp	o31_139	api z	-	-	medium	high	medium	high	high	-	-	REUSED	2026-01-01T08:38:13+00:00	2026-01-01T08:38:13+00:00
+lsig	5	-
+now	2026-01-01T08:38:26+00:00
+sig	s31_152	new_repo	timeout x	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T08:38:26+00:00	pc-2
+now	2026-01-01T08:38:55+00:00
+stage	o31_138	GAP_SIGNAL	-
+lsig	0	-
+now	2026-01-01T08:39:20+00:00
+stage	o31_139	SOURCE_CHECK	-
+lopp	RESEARCH	50	1
+now	2026-01-01T08:39:47+00:00
+opp	o31_140	need x	s31_152	-	high	experimental	high	medium	low	cap-b	p-2	REGISTERED	2026-01-01T08:39:47+00:00	2026-01-01T08:39:47+00:00
+lsig	0	u2
+now	2026-01-01T08:40:04+00:00
+opp	o31_141	api z	-	https://ex.test/o	medium	experimental	unknown	unknown	high	cap-a	-	REUSED	2026-01-01T08:40:04+00:00	2026-01-01T08:40:04+00:00
+now	2026-01-01T08:40:30+00:00
+sig	s31_153	failed_task	timeout x	-	cap-b	https://ex.test/a	LOW	2026-01-01T08:40:30+00:00	-
+now	2026-01-01T08:40:36+00:00
+opp	o31_142	need x	s31_153	-	low	low	high	low	high	cap-a	p-1	REJECTED	2026-01-01T08:40:36+00:00	2026-01-01T08:40:36+00:00
+now	2026-01-01T08:40:38+00:00
+stage	o31_140	PROPOSAL	p-2
+now	2026-01-01T08:40:49+00:00
+sig	s31_154	repeated_request	repeated ask	-	cap-b	-	HIGH	2026-01-01T08:40:49+00:00	pc-2
+now	2026-01-01T08:41:00+00:00
+stage	zz	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T08:41:17+00:00
+sig	s31_155	resource_limit	repeated ask	u1	cap-b	-	MEDIUM	2026-01-01T08:41:17+00:00	-
+reset
+now	2026-01-01T08:53:20+00:00
+now	2026-01-01T08:53:33+00:00
+stage	zz	BUILDING	p-1
+get	zz
+now	2026-01-01T08:53:38+00:00
+opp	o32_143	need x	-	https://ex.test/o	unknown	high	low	medium	low	-	p-2	BOGUS	2026-01-01T08:53:38+00:00	2026-01-01T08:53:38+00:00
+now	2026-01-01T08:54:00+00:00
+stage	zz	PROPOSAL	p-1
+now	2026-01-01T08:54:07+00:00
+stage	zz	PRACTICALITY_ANALYSIS	-
+now	2026-01-01T08:54:33+00:00
+sig	s32_156	failed_task	repeated ask	-	cap-a	-	MEDIUM	2026-01-01T08:54:33+00:00	pc-2
+lsig	2	-
+now	2026-01-01T08:54:48+00:00
+stage	zz	PRACTICALITY_ANALYSIS	-
+now	2026-01-01T08:54:49+00:00
+stage	zz	RESEARCH	-
+lopp	POLICY_GATE	-1	1
+now	2026-01-01T08:55:16+00:00
+stage	zz	REUSED	p-2
+get	zz
+now	2026-01-01T08:55:42+00:00
+stage	zz	RESEARCH	-
+get	zz
+now	2026-01-01T08:56:04+00:00
+stage	zz	PRACTICALITY_ANALYSIS	p-2
+now	2026-01-01T08:56:13+00:00
+opp	o32_144	need x	-	https://ex.test/o	high	experimental	high	experimental	low	-	p-1	RESEARCH	2026-01-01T08:56:13+00:00	2026-01-01T08:56:13+00:00
+now	2026-01-01T08:56:43+00:00
+stage	o32_144	POLICY_GATE	-
+now	2026-01-01T08:56:47+00:00
+opp	o32_145	need x	-	https://ex.test/o	experimental	experimental	medium	medium	high	cap-a	p-2	archived	2026-01-01T08:56:47+00:00	2026-01-01T08:56:47+00:00
+now	2026-01-01T08:57:01+00:00
+stage	o32_144	REJECTED	p-2
+reset
+now	2026-01-01T09:10:00+00:00
+now	2026-01-01T09:10:15+00:00
+sig	s33_157	resource_limit	timeout x	u1	cap-b	-	LOW	2026-01-01T09:10:15+00:00	pc-2
+now	2026-01-01T09:10:31+00:00
+sig	s33_158	manual_workaround	d one	u2	-	https://ex.test/a	CRITICAL	2026-01-01T09:10:31+00:00	-
+lopp	-	3	0
+now	2026-01-01T09:10:42+00:00
+stage	zz	REUSED	p-2
+now	2026-01-01T09:11:08+00:00
+sig	s33_159	repeated_request	repeated ask	-	cap-a	https://ex.test/a	CRITICAL	2026-01-01T09:11:08+00:00	pc-2
+get	zz
+now	2026-01-01T09:11:12+00:00
+sig	s33_160	new_standard	d one	u2	cap-a	https://ex.test/a	MEDIUM	2026-01-01T09:11:12+00:00	-
+now	2026-01-01T09:11:15+00:00
+stage	zz	SOURCE_CHECK	-
+now	2026-01-01T09:11:26+00:00
+opp	o33_146	need x	s33_158	https://ex.test/o	unknown	medium	low	high	medium	cap-b	-	PROPOSAL	2026-01-01T09:11:26+00:00	2026-01-01T09:11:26+00:00
+now	2026-01-01T09:11:56+00:00
+opp	o33_147	faster y	-	https://ex.test/o	low	experimental	unknown	experimental	high	cap-b	p-2	GAP_SIGNAL	2026-01-01T09:11:56+00:00	2026-01-01T09:11:56+00:00
+get	zz
+now	2026-01-01T09:12:01+00:00
+opp	o33_148	api z	s33_158	https://ex.test/o	high	medium	unknown	experimental	high	-	p-1	PROPOSAL	2026-01-01T09:12:01+00:00	2026-01-01T09:12:01+00:00
+now	2026-01-01T09:12:23+00:00
+sig	s33_161	manual_workaround	d one	u1	cap-b	https://ex.test/a	LOW	2026-01-01T09:12:23+00:00	-
+lopp	POLICY_GATE	50	1
+now	2026-01-01T09:12:36+00:00
+opp	o33_149	need x	-	https://ex.test/o	medium	unknown	medium	experimental	medium	cap-b	p-1	CAPABILITY_OPPORTUNITY	2026-01-01T09:12:36+00:00	2026-01-01T09:12:36+00:00
+now	2026-01-01T09:13:01+00:00
+opp	o33_150	need x	s33_161	-	unknown	unknown	low	experimental	medium	cap-a	p-1	archived	2026-01-01T09:13:01+00:00	2026-01-01T09:13:01+00:00
+get	o33_147
+now	2026-01-01T09:13:21+00:00
+opp	o33_146	need x	s33_160	-	low	high	unknown	low	low	cap-a	p-1	KNOWLEDGE_RECORDED	2026-01-01T09:13:21+00:00	2026-01-01T09:13:21+00:00
+now	2026-01-01T09:13:33+00:00
+opp	o33_151	api z	-	https://ex.test/o	high	medium	medium	unknown	medium	cap-b	p-2	PRACTICALITY_ANALYSIS	2026-01-01T09:13:33+00:00	2026-01-01T09:13:33+00:00
+now	2026-01-01T09:13:49+00:00
+opp	o33_152	api z	s33_159	https://ex.test/o	unknown	high	unknown	unknown	high	cap-b	p-1	archived	2026-01-01T09:13:49+00:00	2026-01-01T09:13:49+00:00
+now	2026-01-01T09:14:06+00:00
+sig	s33_162	perf_gap	d one	u2	cap-a	-	MEDIUM	2026-01-01T09:14:06+00:00	-
+reset
+now	2026-01-01T09:26:40+00:00
+now	2026-01-01T09:26:53+00:00
+sig	s34_163	new_standard	timeout x	-	cap-b	https://ex.test/a	MEDIUM	2026-01-01T09:26:53+00:00	-
+get	zz
+now	2026-01-01T09:27:12+00:00
+sig	s34_164	new_repo	d one	u1	-	https://ex.test/a	MEDIUM	2026-01-01T09:27:12+00:00	-
+now	2026-01-01T09:27:14+00:00
+stage	zz	REJECTED	p-1
+now	2026-01-01T09:27:15+00:00
+sig	s34_165	new_api	repeated ask	u1	cap-b	-	HIGH	2026-01-01T09:27:15+00:00	pc-2
+now	2026-01-01T09:27:22+00:00
+sig	s34_166	failed_task	d one	u1	-	https://ex.test/a	HIGH	2026-01-01T09:27:22+00:00	-
+now	2026-01-01T09:27:26+00:00
+opp	o34_153	faster y	s34_163	-	low	unknown	low	high	low	cap-b	-	DISCOVERY	2026-01-01T09:27:26+00:00	2026-01-01T09:27:26+00:00
+now	2026-01-01T09:27:29+00:00
+opp	o34_154	faster y	s34_164	-	medium	high	experimental	experimental	medium	cap-a	-	gap_signal	2026-01-01T09:27:29+00:00	2026-01-01T09:27:29+00:00
+now	2026-01-01T09:27:48+00:00
+stage	o34_153	REUSED	p-1
+lopp	DISCOVERY	50	1
+now	2026-01-01T09:28:02+00:00
+stage	o34_153	REUSED	p-1
+now	2026-01-01T09:28:06+00:00
+sig	s34_167	incident	timeout x	-	cap-b	https://ex.test/a	CRITICAL	2026-01-01T09:28:06+00:00	-
+lsig	50	u2
+now	2026-01-01T09:28:07+00:00
+stage	o34_153	REUSED	-
+now	2026-01-01T09:28:28+00:00
+sig	s34_168	manual_workaround	repeated ask	u2	cap-b	-	MEDIUM	2026-01-01T09:28:28+00:00	-
+now	2026-01-01T09:28:47+00:00
+sig	s34_169	new_standard	timeout x	u1	cap-b	https://ex.test/a	HIGH	2026-01-01T09:28:47+00:00	-
+now	2026-01-01T09:28:51+00:00
+sig	s34_170	repeated_request	repeated ask	u2	cap-a	https://ex.test/a	HIGH	2026-01-01T09:28:51+00:00	-
+now	2026-01-01T09:29:04+00:00
+sig	s34_171	manual_workaround	d one	u2	cap-a	https://ex.test/a	LOW	2026-01-01T09:29:04+00:00	pc-1
+lsig	2	u1
+lopp	ARCHIVED	1	0
+lopp	REUSED	0	1
+now	2026-01-01T09:29:26+00:00
+stage	o34_153	POLICY_GATE	p-1
+lopp	POLICY_GATE	-1	1
+now	2026-01-01T09:29:52+00:00
+stage	o34_153	POLICY_GATE	-
+reset
+now	2026-01-01T09:43:20+00:00
+get	zz
+now	2026-01-01T09:43:34+00:00
+stage	zz	SOURCE_CHECK	p-1
+now	2026-01-01T09:43:45+00:00
+opp	o35_155	api z	-	https://ex.test/o	experimental	medium	unknown	high	medium	-	p-2	SOURCE_CHECK	2026-01-01T09:43:45+00:00	2026-01-01T09:43:45+00:00
+now	2026-01-01T09:44:01+00:00
+stage	o35_155	BUILDING	p-2
+now	2026-01-01T09:44:21+00:00
+sig	s35_172	manual_workaround	d one	u1	-	-	LOW	2026-01-01T09:44:21+00:00	pc-2
+now	2026-01-01T09:44:25+00:00
+opp	o35_156	api z	s35_172	https://ex.test/o	experimental	unknown	experimental	high	high	-	p-2	PROPOSAL	2026-01-01T09:44:25+00:00	2026-01-01T09:44:25+00:00
+get	o35_156
+now	2026-01-01T09:44:27+00:00
+opp	o35_157	api z	s35_172	https://ex.test/o	high	high	experimental	experimental	medium	cap-a	p-1	ARCHIVED	2026-01-01T09:44:27+00:00	2026-01-01T09:44:27+00:00
+lsig	50	-
+lsig	2	-
+now	2026-01-01T09:44:32+00:00
+sig	s35_173	failed_task	timeout x	u2	cap-a	-	CRITICAL	2026-01-01T09:44:32+00:00	-
+now	2026-01-01T09:44:50+00:00
+sig	s35_174	manual_workaround	repeated ask	-	cap-a	https://ex.test/a	LOW	2026-01-01T09:44:50+00:00	pc-2
+lsig	0	u2
+lopp	-	-1	0
+now	2026-01-01T09:45:08+00:00
+opp	o35_158	faster y	s35_173	https://ex.test/o	medium	experimental	low	medium	low	cap-a	p-2	DISCOVERY	2026-01-01T09:45:08+00:00	2026-01-01T09:45:08+00:00
+get	o35_157
+now	2026-01-01T09:45:17+00:00
+sig	s35_175	new_repo	timeout x	u2	cap-a	-	HIGH	2026-01-01T09:45:17+00:00	pc-1
+lopp	ARCHIVED	0	0
+now	2026-01-01T09:45:25+00:00
+sig	s35_176	new_api	timeout x	-	cap-a	-	HIGH	2026-01-01T09:45:25+00:00	pc-1
+now	2026-01-01T09:45:27+00:00
+opp	o35_155	api z	s35_173	https://ex.test/o	low	high	medium	unknown	low	cap-a	p-2	AWAITING_APPROVAL	2026-01-01T09:45:27+00:00	2026-01-01T09:45:27+00:00
+now	2026-01-01T09:45:50+00:00
+opp	o35_156	need x	s35_173	-	high	unknown	experimental	unknown	high	cap-a	-	SOURCE_CHECK	2026-01-01T09:45:50+00:00	2026-01-01T09:45:50+00:00
+now	2026-01-01T09:46:07+00:00
+sig	s35_177	new_api	timeout x	-	cap-b	https://ex.test/a	MEDIUM	2026-01-01T09:46:07+00:00	-
+now	2026-01-01T09:46:32+00:00
+opp	o35_159	api z	s35_177	https://ex.test/o	experimental	unknown	high	experimental	low	-	p-1	AWAITING_APPROVAL	2026-01-01T09:46:32+00:00	2026-01-01T09:46:32+00:00
+reset
+now	2026-01-01T10:00:00+00:00
+now	2026-01-01T10:00:06+00:00
+sig	s36_178	repeated_request	repeated ask	-	cap-b	-	CRITICAL	2026-01-01T10:00:06+00:00	pc-1
+get	zz
+now	2026-01-01T10:00:23+00:00
+opp	o36_160	faster y	-	-	unknown	unknown	medium	unknown	low	cap-b	p-2	CAPABILITY_OPPORTUNITY	2026-01-01T10:00:23+00:00	2026-01-01T10:00:23+00:00
+lopp	RESEARCH	1	1
+get	o36_160
+now	2026-01-01T10:00:27+00:00
+opp	o36_161	need x	-	https://ex.test/o	medium	medium	unknown	low	low	cap-a	p-1	BOGUS	2026-01-01T10:00:27+00:00	2026-01-01T10:00:27+00:00
+lsig	1	u1
+now	2026-01-01T10:00:46+00:00
+stage	o36_160	REUSED	p-1
+lopp	ARCHIVED	50	0
+now	2026-01-01T10:01:15+00:00
+stage	o36_160	BUILDING	p-1
+now	2026-01-01T10:01:20+00:00
+sig	s36_179	new_repo	d one	u2	cap-b	https://ex.test/a	HIGH	2026-01-01T10:01:20+00:00	pc-1
+now	2026-01-01T10:01:36+00:00
+stage	zz	POLICY_GATE	p-1
+now	2026-01-01T10:01:47+00:00
+stage	o36_160	VALIDATING	p-2
+now	2026-01-01T10:02:06+00:00
+stage	o36_160	AWAITING_APPROVAL	p-1
+now	2026-01-01T10:02:28+00:00
+stage	o36_160	CAPABILITY_OPPORTUNITY	p-1
+now	2026-01-01T10:02:36+00:00
+sig	s36_180	new_standard	repeated ask	u2	cap-b	https://ex.test/a	MEDIUM	2026-01-01T10:02:36+00:00	pc-1
+now	2026-01-01T10:02:45+00:00
+sig	s36_181	new_standard	timeout x	u2	cap-a	https://ex.test/a	LOW	2026-01-01T10:02:45+00:00	-
+now	2026-01-01T10:03:10+00:00
+opp	o36_162	need x	s36_178	https://ex.test/o	low	experimental	unknown	medium	high	cap-a	p-1	VALIDATING	2026-01-01T10:03:10+00:00	2026-01-01T10:03:10+00:00
+lsig	50	-
+now	2026-01-01T10:03:22+00:00
+stage	o36_162	REUSED	-
+lopp	-	0	1
+reset
+now	2026-01-01T10:16:40+00:00
+get	zz
+lsig	1	u1
+now	2026-01-01T10:16:49+00:00
+stage	zz	SOURCE_CHECK	p-2
+now	2026-01-01T10:17:03+00:00
+stage	zz	PROPOSAL	p-1
+get	zz
+now	2026-01-01T10:17:27+00:00
+stage	zz	POLICY_GATE	p-2
+now	2026-01-01T10:17:51+00:00
+stage	zz	VALIDATING	p-2
+now	2026-01-01T10:18:13+00:00
+stage	zz	REJECTED	p-2
+now	2026-01-01T10:18:18+00:00
+stage	zz	gap_signal	p-1
+now	2026-01-01T10:18:34+00:00
+sig	s37_182	new_standard	timeout x	u2	cap-a	https://ex.test/a	HIGH	2026-01-01T10:18:34+00:00	-
+now	2026-01-01T10:18:46+00:00
+opp	o37_163	faster y	s37_182	-	low	high	medium	experimental	low	cap-b	p-1	PROPOSAL	2026-01-01T10:18:46+00:00	2026-01-01T10:18:46+00:00
+now	2026-01-01T10:18:48+00:00
+sig	s37_183	new_repo	timeout x	u1	cap-a	https://ex.test/a	HIGH	2026-01-01T10:18:48+00:00	pc-1
+now	2026-01-01T10:18:52+00:00
+sig	s37_184	repeated_request	d one	u1	cap-a	https://ex.test/a	CRITICAL	2026-01-01T10:18:52+00:00	pc-2
+now	2026-01-01T10:18:57+00:00
+stage	zz	REGISTERED	p-2
+lsig	5	u2
+now	2026-01-01T10:19:08+00:00
+stage	o37_163	DISCOVERY	-
+now	2026-01-01T10:19:14+00:00
+sig	s37_185	repeated_request	repeated ask	u2	cap-a	https://ex.test/a	HIGH	2026-01-01T10:19:14+00:00	-
+now	2026-01-01T10:19:39+00:00
+stage	o37_163	POLICY_GATE	p-2
+get	o37_163
+now	2026-01-01T10:19:46+00:00
+stage	o37_163	CAPABILITY_OPPORTUNITY	p-2
+now	2026-01-01T10:20:10+00:00
+sig	s37_186	new_standard	timeout x	u2	cap-a	https://ex.test/a	LOW	2026-01-01T10:20:10+00:00	pc-1
+lopp	DISCOVERY	-1	1
+now	2026-01-01T10:20:21+00:00
+sig	s37_187	incident	timeout x	-	cap-a	-	HIGH	2026-01-01T10:20:21+00:00	-
+now	2026-01-01T10:20:33+00:00
+stage	o37_163	RESEARCH	-
+get	o37_163
+now	2026-01-01T10:20:51+00:00
+sig	s37_188	new_standard	d one	-	-	-	HIGH	2026-01-01T10:20:51+00:00	pc-2
+now	2026-01-01T10:21:01+00:00
+sig	s37_189	new_api	timeout x	-	cap-a	https://ex.test/a	CRITICAL	2026-01-01T10:21:01+00:00	-
+now	2026-01-01T10:21:23+00:00
+opp	o37_163	api z	s37_185	https://ex.test/o	low	low	low	low	high	-	-	ARCHIVED	2026-01-01T10:21:23+00:00	2026-01-01T10:21:23+00:00
+now	2026-01-01T10:21:49+00:00
+opp	o37_164	need x	s37_189	https://ex.test/o	medium	high	experimental	medium	high	cap-b	p-2	BOGUS	2026-01-01T10:21:49+00:00	2026-01-01T10:21:49+00:00
+now	2026-01-01T10:22:13+00:00
+sig	s37_190	new_standard	repeated ask	u2	cap-b	https://ex.test/a	MEDIUM	2026-01-01T10:22:13+00:00	pc-1
+reset
+now	2026-01-01T10:33:20+00:00
+now	2026-01-01T10:33:34+00:00
+opp	o38_165	api z	-	-	experimental	low	medium	high	low	cap-a	-	PRACTICALITY_ANALYSIS	2026-01-01T10:33:34+00:00	2026-01-01T10:33:34+00:00
+now	2026-01-01T10:33:47+00:00
+sig	s38_191	incident	timeout x	u1	-	https://ex.test/a	MEDIUM	2026-01-01T10:33:47+00:00	pc-2
+get	o38_165
+now	2026-01-01T10:34:00+00:00
+stage	o38_165	AWAITING_APPROVAL	p-2
+get	o38_165
+now	2026-01-01T10:34:18+00:00
+stage	o38_165	POLICY_GATE	p-1
+lopp	RESEARCH	1	1
+now	2026-01-01T10:34:24+00:00
+sig	s38_192	failed_task	timeout x	-	-	https://ex.test/a	CRITICAL	2026-01-01T10:34:24+00:00	-
+lopp	DISCOVERY	0	1
+get	o38_165
+now	2026-01-01T10:34:45+00:00
+stage	o38_165	KNOWLEDGE_RECORDED	p-1
+lopp	KNOWLEDGE_RECORDED	3	0
+now	2026-01-01T10:34:59+00:00
+opp	o38_166	api z	-	https://ex.test/o	medium	medium	experimental	low	high	cap-a	p-1	DISCOVERY	2026-01-01T10:34:59+00:00	2026-01-01T10:34:59+00:00
+get	o38_165
+lopp	ARCHIVED	1	1
+now	2026-01-01T10:35:19+00:00
+opp	o38_165	api z	s38_192	-	medium	experimental	high	unknown	medium	cap-b	p-2	DISCOVERY	2026-01-01T10:35:19+00:00	2026-01-01T10:35:19+00:00
+get	o38_166
+now	2026-01-01T10:35:30+00:00
+stage	o38_165	REGISTERED	p-2
+lsig	1	u2
+now	2026-01-01T10:35:31+00:00
+sig	s38_193	resource_limit	d one	u2	cap-b	https://ex.test/a	MEDIUM	2026-01-01T10:35:31+00:00	-
+now	2026-01-01T10:35:48+00:00
+stage	o38_165	REGISTERED	p-1
+now	2026-01-01T10:36:05+00:00
+sig	s38_194	failed_task	d one	u1	-	https://ex.test/a	HIGH	2026-01-01T10:36:05+00:00	-
+get	zz
+get	zz
+now	2026-01-01T10:36:21+00:00
+stage	o38_166	VALIDATING	p-2
+lsig	5	-
+reset
+now	2026-01-01T10:50:00+00:00
+now	2026-01-01T10:50:11+00:00
+stage	zz	archived	-
+now	2026-01-01T10:50:41+00:00
+stage	zz	GAP_SIGNAL	p-2
+now	2026-01-01T10:51:09+00:00
+sig	s39_195	new_standard	timeout x	u1	cap-b	https://ex.test/a	CRITICAL	2026-01-01T10:51:09+00:00	pc-2
+lopp	DISCOVERY	1	1
+now	2026-01-01T10:51:23+00:00
+opp	o39_167	need x	s39_195	https://ex.test/o	experimental	medium	low	high	high	cap-b	-	AWAITING_APPROVAL	2026-01-01T10:51:23+00:00	2026-01-01T10:51:23+00:00
+lopp	REUSED	3	0
+now	2026-01-01T10:51:48+00:00
+opp	o39_168	faster y	s39_195	https://ex.test/o	low	medium	experimental	unknown	medium	cap-b	p-1	REGISTERED	2026-01-01T10:51:48+00:00	2026-01-01T10:51:48+00:00
+lopp	-	50	1
+now	2026-01-01T10:52:02+00:00
+sig	s39_196	failed_task	d one	u2	-	https://ex.test/a	HIGH	2026-01-01T10:52:02+00:00	pc-2
+get	o39_168
+now	2026-01-01T10:52:10+00:00
+opp	o39_169	need x	s39_196	https://ex.test/o	unknown	experimental	experimental	high	high	cap-b	-	KNOWLEDGE_RECORDED	2026-01-01T10:52:10+00:00	2026-01-01T10:52:10+00:00
+now	2026-01-01T10:52:21+00:00
+sig	s39_197	manual_workaround	repeated ask	u1	cap-b	https://ex.test/a	MEDIUM	2026-01-01T10:52:21+00:00	-
+lsig	-1	u1
+lsig	5	-
+now	2026-01-01T10:52:36+00:00
+stage	o39_168	VALIDATING	p-2
+now	2026-01-01T10:52:41+00:00
+stage	o39_168	POLICY_GATE	p-1
+now	2026-01-01T10:52:47+00:00
+stage	o39_169	REGISTERED	-
+now	2026-01-01T10:53:09+00:00
+sig	s39_198	repeated_request	repeated ask	-	cap-a	https://ex.test/a	HIGH	2026-01-01T10:53:09+00:00	-
+lopp	GAP_SIGNAL	3	0
+lopp	REUSED	1	0

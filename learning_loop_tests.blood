@@ -1,0 +1,104 @@
+/// Unit tests for the learning_loop port. Expected values come from the upstream Python reference.
+namespace learning_loop
+
+priv fn sig(move id: str, move user: Option<str>, move detected: str) -> EvolutionSignal {
+    EvolutionSignal {
+        signal_id: id,
+        kind: "repeated_request",
+        description: "d",
+        user_id: user,
+        capability_hint: .None,
+        source_url: .None,
+        priority: "MEDIUM",
+        detected_at: detected,
+        proposed_capability_id: .None,
+    }
+}
+
+priv fn opp(move id: str, move stage: LearningStage, move stamp: str) -> LearningOpportunity {
+    LearningOpportunity {
+        opportunity_id: id,
+        requirement: "need x",
+        signal_id: .None,
+        source_url: .None,
+        usefulness: "high",
+        feasibility: "high",
+        risk: "low",
+        cost: "low",
+        maintenance: "low",
+        reuse_existing_id: .None,
+        proposal_id: .None,
+        stage: stage,
+        created_at: stamp.clone(),
+        updated_at: stamp,
+    }
+}
+
+priv fn all_sigs() -> SignalQuery {
+    SignalQuery { use_user: false, user: "", limit: 50 }
+}
+
+priv fn all_opps() -> OppQuery {
+    OppQuery { use_stage: false, stage: .GAP_SIGNAL, include_archived: true, limit: 50 }
+}
+
+test "stage spellings are exact" {
+    assert LearningStage.parse("GAP_SIGNAL").is_some()
+    assert LearningStage.parse("gap_signal").is_none()
+    assert LearningStage.parse("ARCHIVED").is_some()
+    assert LearningStage.parse("BOGUS").is_none()
+}
+
+test "a duplicate signal id is refused, and the first record stays" {
+    let st = Store.empty()
+    assert Store.record_signal(mut st, sig("s1", .Some("u1"), "2026-01-01T00:00:01+00:00"))
+    assert !Store.record_signal(mut st, sig("s1", .None, "2026-01-01T00:00:02+00:00"))
+    assert Store.list_signals(st, all_sigs()).len() == 1
+}
+
+test "signals list newest first, filter by user, and a negative limit keeps every row" {
+    let st = Store.empty()
+    assert Store.record_signal(mut st, sig("a", .Some("u1"), "2026-01-01T00:00:01+00:00"))
+    assert Store.record_signal(mut st, sig("b", .Some("u2"), "2026-01-01T00:00:02+00:00"))
+    assert Store.record_signal(mut st, sig("c", .Some("u1"), "2026-01-01T00:00:03+00:00"))
+    let mine = SignalQuery { use_user: true, user: "u1", limit: 50 }
+    let ids = Store.list_signals(st, mine)
+    assert ids.len() == 2
+    assert ids[0] == "c"
+    assert ids[1] == "a"
+    assert Store.list_signals(st, SignalQuery { use_user: false, user: "", limit: -1 }).len() == 3
+    assert Store.list_signals(st, SignalQuery { use_user: false, user: "", limit: 0 }).len() == 0
+}
+
+test "a duplicate opportunity id is refused" {
+    let st = Store.empty()
+    assert Store.surface_opportunity(mut st, opp("o1", .GAP_SIGNAL, "2026-01-01T00:00:01+00:00"))
+    assert !Store.surface_opportunity(mut st, opp("o1", .BUILDING, "2026-01-01T00:00:02+00:00"))
+}
+
+test "an unknown id returns None; a known id moves to the new stage and takes the new stamp" {
+    let st = Store.empty()
+    assert Store.advance_stage(mut st, "zz", .REJECTED, false, "", "2026-01-01T00:00:03+00:00").is_none()
+    assert Store.surface_opportunity(mut st, opp("o1", .GAP_SIGNAL, "2026-01-01T00:00:01+00:00"))
+    match Store.advance_stage(mut st, "o1", .BUILDING, true, "p-1", "2026-01-01T00:00:05+00:00") {
+        .Some(r) => {
+            assert r.stage == .BUILDING
+            assert r.updated_at == "2026-01-01T00:00:05+00:00"
+            assert r.created_at == "2026-01-01T00:00:01+00:00"
+        },
+        .None => assert false,
+    }
+}
+
+test "archived opportunities are hidden only when asked; a stage can move back out of ARCHIVED" {
+    let st = Store.empty()
+    assert Store.surface_opportunity(mut st, opp("o1", .ARCHIVED, "2026-01-01T00:00:01+00:00"))
+    assert Store.surface_opportunity(mut st, opp("o2", .BUILDING, "2026-01-01T00:00:02+00:00"))
+    let hidden = OppQuery { use_stage: false, stage: .GAP_SIGNAL, include_archived: false, limit: 50 }
+    assert Store.list_opportunities(st, hidden).len() == 1
+    assert Store.list_opportunities(st, all_opps()).len() == 2
+    match Store.advance_stage(mut st, "o1", .GAP_SIGNAL, false, "", "2026-01-01T00:00:03+00:00") {
+        .Some(r) => assert r.stage == .GAP_SIGNAL,
+        .None => assert false,
+    }
+}

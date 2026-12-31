@@ -12,6 +12,7 @@ driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity
 
 - Agent A (after M3, order chosen by value): `adaptive_engine/capability_registry` lifecycle core green (in-memory store; JSON and float metrics, list/search still to port; UB-020, UB-021). `mcp_skeleton` dispatch core green (categories, manifest, ACT path raises TypeError per UB-016, pure analyze handlers). Its OBSERVE/ANALYZE handlers need resource, deployment, health and task ports first.
 - Agent A: `resource_registry` pure part green (in-memory CRUD with SQL-equivalent results, adapter table, `control()` over stub adapter kinds; UB-024, UB-025 probe-confirmed). Schema and JSON columns out of slice.
+- Agent A: `learning_loop` pure part (stage vocabulary, signals and opportunities in memory, `advance_stage` validation, list filters; UB-080..UB-083 probe-confirmed). SQLite schema, evidence JSON, uuid/datetime defaults and the EWC float stub out of slice. Blood port pending CI.
 - Agent A: `approval_workflow` pure part green (proposal dedup and cooldown, decide with expiry check, execute, pending and decision lists, `requires_approval`; 1471-op corpus; UB-026..029 probe-confirmed). SQLite schema and JSON columns out of slice.
 - Agent A: `health_model` pure part (normaliser, severity, composite, consumers, regression): Blood port pending CI; SQL aggregator and `record()` are out of slice. UB-022 probe-confirmed, UB-023 code-reading.
 - Agent B: M2 `memory_gate` (1,295 ops, UB-030..UB-033), M4 `dual_pool_priority_router` (693 ops, UB-034..UB-037) / `provider_chain` (606 ops, UB-038..UB-041) / `model_churn_gate` (422 ops, UB-042..UB-045), M5 `gateway_config` (453 ops, UB-046..UB-049), M6 `memory` (466 ops, UB-050..UB-053), M7 `user_memory_engine` (357 ops, UB-054..UB-057), M8 `memory_store` (336 real-SQLite ops, UB-058..UB-061), M9 `gateway_main` (`apps/gateway/main.py`, 388 ops, UB-062..UB-066), and M10 `gateway_service_app` (`apps/gateway/service/{app,status_publication,release_info,cors_guard,auth_verification}.py`, 443 ops, UB-067..UB-071) all green in CI. Remaining out-of-scope I/O & crypto modules (`service/storage`, `service/admin_auth`, `service/sync_hub`, `service/pool`, passkey/auth crypto) stay deferred until a Blood crypto package is chosen.
@@ -31,7 +32,7 @@ Files it may touch: `mcp_*.blood`, `correlation*`, `json_helpers*`, `text_helper
 3. `adaptive_engine/*` pure modules: `intent_parser` (281), `governance` (288), `health_model` (303),
    `resource_registry` (390), `capability_registry` (562), `approval_workflow` (472), `mcp_skeleton` (378), `learning_loop` (386).
    Order: smallest first; each one is a separate PR-sized commit.
-4. `utils/*` remaining files, then `fixed/` stays as-is.
+4. `utils/*` remaining files. Fixed variants stay as `fixed_*.blood` next to their ports.
 
 ### Agent B — gateway side (`apps/gateway/...`)
 Files it may touch: `gateway_*`, `memory*`, `provider*`, `model_churn*`, `dual_pool*`, `config*`, new `gateway_*` modules.
@@ -50,7 +51,7 @@ Plan: port pure decision logic only; crypto primitives stay as a documented gap 
 - `compare/run_parity.sh`: **Agent A** first splits it: `run_parity.sh` sources `compare/parity_core.sh` (A) and
   `compare/parity_gateway.sh` (B). After that each agent edits only its own file.
 - `README.md` table: each agent appends only its own rows; rebase before push.
-- `UPSTREAM_BUGS.md`: append-only rows; UB numbers reserved: A → UB-014..UB-029, B → UB-030..UB-079 (extended from UB-049 for M6–M10).
+- `UPSTREAM_BUGS.md`: append-only rows; UB numbers reserved: A → UB-014..UB-029 (full), then A continues at UB-080 onward (`learning_loop` onward); B → UB-030..UB-079 (extended from UB-049 for M6–M10).
 - `.github/workflows/blood.yml`: nobody edits it without telling the other agent.
 - `main` branch rules: both agents work on the PR branch only; `git pull --rebase` before each push.
 

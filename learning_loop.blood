@@ -1,0 +1,427 @@
+/// Port of the pure part of `apps/core/adaptive_engine/learning_loop.py` (supremeai @ 9d5065c).
+///
+/// In scope: the stage vocabulary, the signal and opportunity records, `record_signal` (duplicate id refused),
+/// `list_signals` (user filter, newest first, `LIMIT`), `surface_opportunity` (duplicate id refused), `advance_stage`
+/// (valid stage only; optional proposal link; `updated_at` from `now`), `get_opportunity`, and `list_opportunities`
+/// (stage filter, `include_archived`, newest `updated_at` first, `LIMIT`).
+/// Out of scope: the SQLite schema and statements, `evidence` (JSON), the `uuid` defaults (ids are explicit), the
+/// `datetime.now` defaults (timestamps are explicit), and `compute_ewc_loss_penalty` (float maths, test stub).
+///
+/// Rules, all upstream behaviour:
+/// - Timestamps are canonical UTC ISO strings `YYYY-MM-DDTHH:MM:SS+00:00`; comparisons are string comparisons,
+///   which equal datetime order for this format.
+/// - A duplicate id is refused for signals and opportunities (upstream raises sqlite3.IntegrityError, UB-080).
+/// - `advance_stage` refuses an invalid stage value (`LearningStageError`) before touching the store. A valid stage
+///   is accepted from any state, including ARCHIVED back to GAP_SIGNAL (UB-081). An unknown opportunity id returns
+///   `None` instead of an opportunity (UB-082).
+/// - `list` limits: a negative limit returns every row, `0` returns none (UB-083).
+namespace learning_loop
+
+@derive(Copy, Eq) pub enum LearningStage {
+    DISCOVERY,
+    SOURCE_CHECK,
+    POLICY_GATE,
+    RESEARCH,
+    KNOWLEDGE_RECORDED,
+    GAP_SIGNAL,
+    CAPABILITY_OPPORTUNITY,
+    PRACTICALITY_ANALYSIS,
+    PROPOSAL,
+    AWAITING_APPROVAL,
+    BUILDING,
+    VALIDATING,
+    REGISTERED,
+    REUSED,
+    REJECTED,
+    ARCHIVED,
+}
+
+pub fn LearningStage.wire(s: LearningStage) -> str {
+    match s {
+        .DISCOVERY => "DISCOVERY",
+        .SOURCE_CHECK => "SOURCE_CHECK",
+        .POLICY_GATE => "POLICY_GATE",
+        .RESEARCH => "RESEARCH",
+        .KNOWLEDGE_RECORDED => "KNOWLEDGE_RECORDED",
+        .GAP_SIGNAL => "GAP_SIGNAL",
+        .CAPABILITY_OPPORTUNITY => "CAPABILITY_OPPORTUNITY",
+        .PRACTICALITY_ANALYSIS => "PRACTICALITY_ANALYSIS",
+        .PROPOSAL => "PROPOSAL",
+        .AWAITING_APPROVAL => "AWAITING_APPROVAL",
+        .BUILDING => "BUILDING",
+        .VALIDATING => "VALIDATING",
+        .REGISTERED => "REGISTERED",
+        .REUSED => "REUSED",
+        .REJECTED => "REJECTED",
+        .ARCHIVED => "ARCHIVED",
+    }
+}
+
+/// `LearningStage(value)`: exact spellings only.
+pub fn LearningStage.parse(s: str) -> Option<LearningStage> {
+    if s == "DISCOVERY" {
+        .Some(.DISCOVERY)
+    } else if s == "SOURCE_CHECK" {
+        .Some(.SOURCE_CHECK)
+    } else if s == "POLICY_GATE" {
+        .Some(.POLICY_GATE)
+    } else if s == "RESEARCH" {
+        .Some(.RESEARCH)
+    } else if s == "KNOWLEDGE_RECORDED" {
+        .Some(.KNOWLEDGE_RECORDED)
+    } else if s == "GAP_SIGNAL" {
+        .Some(.GAP_SIGNAL)
+    } else if s == "CAPABILITY_OPPORTUNITY" {
+        .Some(.CAPABILITY_OPPORTUNITY)
+    } else if s == "PRACTICALITY_ANALYSIS" {
+        .Some(.PRACTICALITY_ANALYSIS)
+    } else if s == "PROPOSAL" {
+        .Some(.PROPOSAL)
+    } else if s == "AWAITING_APPROVAL" {
+        .Some(.AWAITING_APPROVAL)
+    } else if s == "BUILDING" {
+        .Some(.BUILDING)
+    } else if s == "VALIDATING" {
+        .Some(.VALIDATING)
+    } else if s == "REGISTERED" {
+        .Some(.REGISTERED)
+    } else if s == "REUSED" {
+        .Some(.REUSED)
+    } else if s == "REJECTED" {
+        .Some(.REJECTED)
+    } else if s == "ARCHIVED" {
+        .Some(.ARCHIVED)
+    } else {
+        .None
+    }
+}
+
+/// One row of `ecosystem_evolution_signals` (evidence JSON is out of slice).
+pub struct EvolutionSignal {
+    pub signal_id: str,
+    pub kind: str,
+    pub description: str,
+    pub user_id: Option<str>,
+    pub capability_hint: Option<str>,
+    pub source_url: Option<str>,
+    pub priority: str,
+    pub detected_at: str,
+    pub proposed_capability_id: Option<str>,
+}
+
+/// One row of `ecosystem_learning_opportunities`.
+pub struct LearningOpportunity {
+    pub opportunity_id: str,
+    pub requirement: str,
+    pub signal_id: Option<str>,
+    pub source_url: Option<str>,
+    pub usefulness: str,
+    pub feasibility: str,
+    pub risk: str,
+    pub cost: str,
+    pub maintenance: str,
+    pub reuse_existing_id: Option<str>,
+    pub proposal_id: Option<str>,
+    pub stage: LearningStage,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+pub struct Store {
+    pub signals: Vec<EvolutionSignal>,
+    pub opps: Vec<LearningOpportunity>,
+}
+
+/// `list_signals(limit, user_id)`. `use_user` false means `user_id=None` (no filter).
+pub struct SignalQuery {
+    pub use_user: bool,
+    pub user: str,
+    pub limit: i64,
+}
+
+/// `list_opportunities(stage, limit, include_archived)`. `use_stage` false means `stage=None`.
+pub struct OppQuery {
+    pub use_stage: bool,
+    pub stage: LearningStage,
+    pub include_archived: bool,
+    pub limit: i64,
+}
+
+pub fn Store.empty() -> Store {
+    let signals: Vec<EvolutionSignal> = []
+    let opps: Vec<LearningOpportunity> = []
+    Store { signals: signals, opps: opps }
+}
+
+/// `DELETE` from both tables.
+pub fn Store.clear(mut s: Store) {
+    while s.signals.len() > 0 {
+        let _gone = take_last_sig(mut s.signals)
+    }
+    while s.opps.len() > 0 {
+        let _gone2 = take_last_opp(mut s.opps)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Time and vector helpers
+// ---------------------------------------------------------------------------
+
+priv fn str_lt(a: str, b: str) -> bool {
+    let na = a.len()
+    let nb = b.len()
+    let i: u64 = 0
+    while i < na && i < nb {
+        let ca = std.text.byte(a, i).to_u64()
+        let cb = std.text.byte(b, i).to_u64()
+        if ca != cb {
+            return ca < cb
+        }
+        i = i + 1
+    }
+    na < nb
+}
+
+priv fn take_last_sig(mut v: Vec<EvolutionSignal>) -> Option<EvolutionSignal> {
+    try {
+        .Some(v.pop()?)
+    } catch {
+        NotFound { .. } => .None,
+    }
+}
+
+priv fn take_last_opp(mut v: Vec<LearningOpportunity>) -> Option<LearningOpportunity> {
+    try {
+        .Some(v.pop()?)
+    } catch {
+        NotFound { .. } => .None,
+    }
+}
+
+priv fn cut_tail_opp(mut v: Vec<LearningOpportunity>, i: u64, mut tail: Vec<LearningOpportunity>) {
+    while v.len() > i + 1 {
+        match take_last_opp(mut v) {
+            .Some(x) => tail.push(move x),
+            .None => {},
+        }
+    }
+}
+
+priv fn restore_tail_opp(mut v: Vec<LearningOpportunity>, mut tail: Vec<LearningOpportunity>) {
+    while tail.len() > 0 {
+        match take_last_opp(mut tail) {
+            .Some(x) => v.push(move x),
+            .None => {},
+        }
+    }
+}
+
+priv fn replace_opp_at(mut v: Vec<LearningOpportunity>, i: u64, move fresh: LearningOpportunity) {
+    let tail: Vec<LearningOpportunity> = []
+    cut_tail_opp(mut v, i, mut tail)
+    let _old = take_last_opp(mut v)
+    v.push(move fresh)
+    restore_tail_opp(mut v, mut tail)
+}
+
+priv fn sig_index(s: Store, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.signals.len() {
+        if s.signals[i].signal_id == id {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+priv fn opp_index(s: Store, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.opps.len() {
+        if s.opps[i].opportunity_id == id {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// How many of `n` rows a SQL `LIMIT limit` keeps (a negative limit keeps all).
+priv fn take_count(limit: i64, n0: u64) -> u64 {
+    let n = n0.to_i64()
+    let take = if limit < 0 {
+        n
+    } else if limit < n {
+        limit
+    } else {
+        n
+    }
+    take.to_u64()
+}
+
+/// Insert `idx` into `order` (signals by `detected_at` descending; ties keep insertion order).
+priv fn insert_sig_desc(move order: Vec<u64>, idx: u64, s: Store) -> Vec<u64> {
+    let pos = order.len()
+    let k: u64 = 0
+    let found = false
+    while k < order.len() && !found {
+        if str_lt(s.signals[order[k]].detected_at, s.signals[idx].detected_at) {
+            pos = k
+            found = true
+        }
+        k = k + 1
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    let placed = false
+    for x in move order {
+        if j == pos {
+            out.push(idx)
+            placed = true
+        }
+        out.push(x)
+        j = j + 1
+    }
+    if !placed {
+        out.push(idx)
+    }
+    out
+}
+
+/// Insert `idx` into `order` (opportunities by `updated_at` descending; ties keep insertion order).
+priv fn insert_opp_desc(move order: Vec<u64>, idx: u64, s: Store) -> Vec<u64> {
+    let pos = order.len()
+    let k: u64 = 0
+    let found = false
+    while k < order.len() && !found {
+        if str_lt(s.opps[order[k]].updated_at, s.opps[idx].updated_at) {
+            pos = k
+            found = true
+        }
+        k = k + 1
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    let placed = false
+    for x in move order {
+        if j == pos {
+            out.push(idx)
+            placed = true
+        }
+        out.push(x)
+        j = j + 1
+    }
+    if !placed {
+        out.push(idx)
+    }
+    out
+}
+
+priv fn user_matches(u: Option<str>, want: str) -> bool {
+    match u.clone() {
+        .Some(x) => x == want,
+        .None => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Operations
+// ---------------------------------------------------------------------------
+
+/// `record_signal`: false when the id is already stored (sqlite IntegrityError upstream, UB-027 family).
+pub fn Store.record_signal(mut s: Store, move sig: EvolutionSignal) -> bool {
+    match sig_index(s, sig.signal_id.clone()) {
+        .Some(_) => false,
+        .None => {
+            s.signals.push(move sig)
+            true
+        },
+    }
+}
+
+/// `list_signals(limit=..., user_id=...)`: newest first, then `LIMIT`.
+pub fn Store.list_signals(s: Store, q: SignalQuery) -> Vec<str> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < s.signals.len() {
+        let keep = true
+        if q.use_user && !user_matches(s.signals[i].user_id.clone(), q.user) {
+            keep = false
+        }
+        if keep {
+            order = insert_sig_desc(move order, i, s)
+        }
+        i = i + 1
+    }
+    let out: Vec<str> = []
+    let take = take_count(q.limit, order.len())
+    let j: u64 = 0
+    while j < take {
+        out.push(s.signals[order[j]].signal_id.clone())
+        j = j + 1
+    }
+    out
+}
+
+/// `surface_opportunity`: false when the id is already stored (sqlite IntegrityError upstream).
+pub fn Store.surface_opportunity(mut s: Store, move o: LearningOpportunity) -> bool {
+    match opp_index(s, o.opportunity_id.clone()) {
+        .Some(_) => false,
+        .None => {
+            s.opps.push(move o)
+            true
+        },
+    }
+}
+
+/// `advance_stage` for a valid stage (the harness refuses invalid values first). `None` for an unknown id.
+pub fn Store.advance_stage(mut s: Store, oid: str, to: LearningStage, use_prop: bool, prop: str, now: str) -> Option<LearningOpportunity> {
+    match opp_index(s, oid) {
+        .None => .None,
+        .Some(i) => {
+            let nr = s.opps[i].clone()
+            nr.stage = to
+            if use_prop {
+                nr.proposal_id = .Some(prop.clone())
+            }
+            nr.updated_at = now.clone()
+            let out = nr.clone()
+            replace_opp_at(mut s.opps, i, move nr)
+            .Some(out)
+        },
+    }
+}
+
+pub fn Store.get_opportunity(s: Store, oid: str) -> Option<LearningOpportunity> {
+    match opp_index(s, oid) {
+        .None => .None,
+        .Some(i) => .Some(s.opps[i].clone()),
+    }
+}
+
+/// `list_opportunities`: newest `updated_at` first, then `LIMIT`.
+pub fn Store.list_opportunities(s: Store, q: OppQuery) -> Vec<str> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < s.opps.len() {
+        let keep = true
+        if q.use_stage && s.opps[i].stage != q.stage {
+            keep = false
+        }
+        if !q.include_archived && s.opps[i].stage == .ARCHIVED {
+            keep = false
+        }
+        if keep {
+            order = insert_opp_desc(move order, i, s)
+        }
+        i = i + 1
+    }
+    let out: Vec<str> = []
+    let take = take_count(q.limit, order.len())
+    let j: u64 = 0
+    while j < take {
+        out.push(s.opps[order[j]].opportunity_id.clone())
+        j = j + 1
+    }
+    out
+}

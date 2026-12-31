@@ -1,0 +1,214 @@
+/// Parity harness for the learning_loop port. Script lines (TAB-separated), one output line each.
+/// Format matches `compare/run_learning_loop_python.py`. "-" is None. Blank lines are skipped.
+///   reset                                               -> reset
+///   now<TAB>TS                                          -> now (sets the clock)
+///   sig<TAB>ID<TAB>KIND<TAB>DESC<TAB>USER|-<TAB>CAP|-<TAB>SRC|-<TAB>PRIO<TAB>DETECTED<TAB>PCAP|-
+///                                                       -> ok|SIG | integrity_error
+///   lsig<TAB>LIMIT<TAB>USER|-                           -> sigs=ID,... | sigs=none
+///   opp<TAB>ID<TAB>REQ<TAB>SIG|-<TAB>SRC|-<TAB>USEF<TAB>FEAS<TAB>RISK<TAB>COST<TAB>MAINT<TAB>REUSE|-<TAB>PROP|-<TAB>STAGE<TAB>CREATED<TAB>UPDATED
+///                                                       -> ok|OPP | integrity_error | err (bad stage)
+///   stage<TAB>ID<TAB>TOSTAGE<TAB>PROP|-                 -> staged|OPP | none | err=invalid_stage
+///   get<TAB>ID                                          -> rec|OPP | none
+///   lopp<TAB>STAGE|-<TAB>LIMIT<TAB>INCLUDE_ARCHIVED(0|1) -> opps=ID,... | opps=none | err (bad stage)
+/// SIG: sig|ID|KIND|DESC|USER|CAP|SRC|PRIO|DETECTED|PCAP ; OPP: opp|ID|REQ|SIG|SRC|USEF|FEAS|RISK|COST|MAINT|REUSE|PROP|STAGE|CREATED|UPDATED
+namespace learning_loop_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+/// "-" is None.
+priv fn opt(v: str) -> Option<str> {
+    if v == "-" {
+        .None
+    } else {
+        .Some(v.clone())
+    }
+}
+
+priv fn dash(move v: Option<str>) -> str {
+    match v {
+        .Some(s) => s,
+        .None => "-",
+    }
+}
+
+priv fn sig_line(move s: learning_loop.EvolutionSignal) -> str {
+    let user = dash(s.user_id.clone())
+    let cap = dash(s.capability_hint.clone())
+    let src = dash(s.source_url.clone())
+    let pc = dash(s.proposed_capability_id.clone())
+    "sig|${s.signal_id}|${s.kind}|${s.description}|${user}|${cap}|${src}|${s.priority}|${s.detected_at}|${pc}"
+}
+
+priv fn opp_line(move o: learning_loop.LearningOpportunity) -> str {
+    let sg = dash(o.signal_id.clone())
+    let src = dash(o.source_url.clone())
+    let reuse = dash(o.reuse_existing_id.clone())
+    let prop = dash(o.proposal_id.clone())
+    let st = learning_loop.LearningStage.wire(o.stage)
+    "opp|${o.opportunity_id}|${o.requirement}|${sg}|${src}|${o.usefulness}|${o.feasibility}|${o.risk}|${o.cost}|${o.maintenance}|${reuse}|${prop}|${st}|${o.created_at}|${o.updated_at}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let st = learning_loop.Store.empty()
+    let clock = "2026-01-01T00:00:00+00:00"
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "reset" {
+                learning_loop.Store.clear(mut st)
+                out.push("reset")
+            } else if op == "now" {
+                clock = f[1].clone()
+                out.push("now")
+            } else if op == "sig" {
+                let s = learning_loop.EvolutionSignal {
+                    signal_id: f[1].clone(),
+                    kind: f[2].clone(),
+                    description: f[3].clone(),
+                    user_id: opt(f[4]),
+                    capability_hint: opt(f[5]),
+                    source_url: opt(f[6]),
+                    priority: f[7].clone(),
+                    detected_at: f[8].clone(),
+                    proposed_capability_id: opt(f[9]),
+                }
+                let line_out = sig_line(s.clone())
+                if learning_loop.Store.record_signal(mut st, move s) {
+                    out.push("ok|${line_out}")
+                } else {
+                    out.push("integrity_error")
+                }
+            } else if op == "lsig" {
+                let q = learning_loop.SignalQuery {
+                    use_user: false,
+                    user: "",
+                    limit: inum(f[1]),
+                }
+                if f[2] != "-" {
+                    q.use_user = true
+                    q.user = f[2].clone()
+                }
+                let ids = learning_loop.Store.list_signals(st, q)
+                if ids.len() == 0 {
+                    out.push("sigs=none")
+                } else {
+                    let body = ""
+                    let first = true
+                    for id in ids {
+                        if !first {
+                            body.push(",")
+                        }
+                        first = false
+                        body.push(id)
+                    }
+                    out.push("sigs=${body}")
+                }
+            } else if op == "opp" {
+                match learning_loop.LearningStage.parse(f[12]) {
+                    .None => out.push("err"),
+                    .Some(stg) => {
+                        let o = learning_loop.LearningOpportunity {
+                            opportunity_id: f[1].clone(),
+                            requirement: f[2].clone(),
+                            signal_id: opt(f[3]),
+                            source_url: opt(f[4]),
+                            usefulness: f[5].clone(),
+                            feasibility: f[6].clone(),
+                            risk: f[7].clone(),
+                            cost: f[8].clone(),
+                            maintenance: f[9].clone(),
+                            reuse_existing_id: opt(f[10]),
+                            proposal_id: opt(f[11]),
+                            stage: stg,
+                            created_at: f[13].clone(),
+                            updated_at: f[14].clone(),
+                        }
+                        let line_out = opp_line(o.clone())
+                        if learning_loop.Store.surface_opportunity(mut st, move o) {
+                            out.push("ok|${line_out}")
+                        } else {
+                            out.push("integrity_error")
+                        }
+                    },
+                }
+            } else if op == "stage" {
+                match learning_loop.LearningStage.parse(f[2]) {
+                    .None => out.push("err=invalid_stage"),
+                    .Some(to) => {
+                        let use_prop = f[3] != "-"
+                        match learning_loop.Store.advance_stage(mut st, f[1].clone(), to, use_prop, f[3].clone(), clock.clone()) {
+                            .None => out.push("none"),
+                            .Some(r) => out.push("staged|${opp_line(move r)}"),
+                        }
+                    },
+                }
+            } else if op == "get" {
+                match learning_loop.Store.get_opportunity(st, f[1].clone()) {
+                    .None => out.push("none"),
+                    .Some(r) => out.push("rec|${opp_line(move r)}"),
+                }
+            } else if op == "lopp" {
+                let q = learning_loop.OppQuery {
+                    use_stage: false,
+                    stage: .GAP_SIGNAL,
+                    include_archived: f[3] == "1",
+                    limit: inum(f[2]),
+                }
+                let good = true
+                if f[1] != "-" {
+                    match learning_loop.LearningStage.parse(f[1]) {
+                        .None => good = false,
+                        .Some(x) => {
+                            q.use_stage = true
+                            q.stage = x
+                        },
+                    }
+                }
+                if !good {
+                    out.push("err")
+                } else {
+                    let ids = learning_loop.Store.list_opportunities(st, q)
+                    if ids.len() == 0 {
+                        out.push("opps=none")
+                    } else {
+                        let body = ""
+                        let first = true
+                        for id in ids {
+                            if !first {
+                                body.push(",")
+                            }
+                            first = false
+                            body.push(id)
+                        }
+                        out.push("opps=${body}")
+                    }
+                }
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
