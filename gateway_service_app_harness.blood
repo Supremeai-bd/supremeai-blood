@@ -543,11 +543,11 @@ priv fn dispatch(line: str) -> str {
         let chat_reply = get_opt_str(req, "chat_reply")
         let res = gateway_service_app.decide_capability_alias(
             raw_body,
-            exec_id,
             core_enabled,
             core_status,
             core_body,
             chat_reply,
+            exec_id,
         )
         let w = std.json.Writer.new()
         w.begin_object()

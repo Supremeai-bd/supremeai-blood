@@ -280,11 +280,11 @@ test "capability alias and ui generate pin UB-070 null capability and falsy prom
     // UB-070: {"capability": null} yields None instead of "conversation.orchestrate".
     let d1 = gateway_service_app.decide_capability_alias(
         "{\"capability\":null}",
-        "exec-123",
         false,
         Option.None,
         Option.None,
         Option.None,
+        "exec-123",
     )
     let d1_cap_is_none = match d1 {
         .Passthrough { capability, .. } => capability is .None,
@@ -295,11 +295,11 @@ test "capability alias and ui generate pin UB-070 null capability and falsy prom
     // Core 403 rejection is mirrored, never bypassed into passthrough.
     let d2 = gateway_service_app.decide_capability_alias(
         "{\"capability\":\"browser.open\",\"prompt\":\"hi\"}",
-        "exec-456",
         true,
         Option.Some(403),
         Option.None,
         Option.Some("ignored"),
+        "exec-456",
     )
     let d2_status: i64 = match d2 {
         .HttpError { status, .. } => status,
