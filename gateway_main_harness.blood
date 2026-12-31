@@ -1,0 +1,865 @@
+/// Differential parity harness for `gateway_main.blood` vs `reference/python/gateway_pkg/main.py`.
+/// Reads one JSON object per line from stdin; emits one compact JSON line per op to stdout.
+namespace gateway_main_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => Option.Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_i64(),
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    match it {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn get_u64_list(v: std.json.Value, key: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    match it.as_u64() {
+                        .Some(n) => out.push(n),
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_env(v: std.json.Value, key: str) -> Vec<gateway_config.EnvEntry> {
+    let out: Vec<gateway_config.EnvEntry> = []
+    match obj_get(v, key) {
+        .Some(ev) => match ev {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    let k = keys.get(i).clone()
+                    let val = values.get(i).clone()
+                    match val {
+                        .Str { value } => out.push(gateway_config.EnvEntry { key: move k, value: value.clone() }),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_cfg(v: std.json.Value) -> Option<gateway_config.GatewayConfig> {
+    let env = parse_env(v, "env")
+    match obj_get(v, "policy") {
+        .Some(pv) => {
+            let res = gateway_config.parse_routing_policy(pv, env)
+            match move res {
+                .Ok { config } => Option.Some(move config),
+                .Err { message } => {
+                    let _m = message
+                    Option.None
+                },
+            }
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn write_err_obj(mut w: std.json.Writer, err: gateway_main.ErrorEnvelope) {
+    w.begin_object()
+    w.field_i64("status", err.status)
+    w.field_str("type", err.err_type)
+    w.field_str("code", err.code)
+    w.field_str("message", err.message)
+    match err.param {
+        .Some(p) => w.field_str("param", p),
+        .None => w.field_null("param"),
+    }
+    w.key("headers")
+    w.begin_object()
+    for h in err.headers {
+        w.field_str(h.name, h.value)
+    }
+    w.end_object()
+    w.end_object()
+}
+
+priv fn write_str_array(mut w: std.json.Writer, xs: [str]) {
+    w.begin_array()
+    for x in xs {
+        w.str(x)
+    }
+    w.end_array()
+}
+
+priv fn parse_ledger_entries(v: std.json.Value) -> Vec<gateway_main.LedgerEntryInput> {
+    let out: Vec<gateway_main.LedgerEntryInput> = []
+    match obj_get(v, "entries") {
+        .Some(ev) => match ev {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let item = items.get(i).clone()
+                    match item {
+                        .Object { keys, values } => {
+                            let fields: Vec<gateway_main.LedgerField> = []
+                            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                            let j: u64 = 0
+                            while j < n {
+                                fields.push(gateway_main.LedgerField {
+                                    key: keys.get(j).clone(),
+                                    value: values.get(j).clone(),
+                                })
+                                j = j + 1
+                            }
+                            out.push(gateway_main.LedgerEntryInput { fields: move fields })
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_endpoints(v: std.json.Value, key: str) -> Vec<gateway_config.Endpoint> {
+    let out: Vec<gateway_config.Endpoint> = []
+    match obj_get(v, key) {
+        .Some(ev) => match ev {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let item = items.get(i).clone()
+                    out.push(gateway_config.Endpoint {
+                        provider: get_str(item, "provider", ""),
+                        model: get_str(item, "model", ""),
+                    })
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_one_stream(ep_ev_val: std.json.Value) -> gateway_main.EndpointStream {
+    let evs: Vec<gateway_main.StreamEvent> = []
+    match ep_ev_val {
+        .List { items } => {
+            let j: u64 = 0
+            while j < items.len() {
+                let ev = items.get(j).clone()
+                let kind = get_str(ev, "kind", "")
+                if kind == "chunk" {
+                    let dj = match obj_get(ev, "delta") {
+                        .Some(dv) => dv.encode(),
+                        .None => "null",
+                    }
+                    let fr = get_opt_str(ev, "finish_reason")
+                    evs.push(gateway_main.StreamEvent.Chunk {
+                        delta_json: move dj,
+                        finish_reason: move fr,
+                    })
+                } else if kind == "error" {
+                    evs.push(gateway_main.StreamEvent.ProviderError {
+                        message: get_str(ev, "message", ""),
+                    })
+                } else if kind == "exc" {
+                    evs.push(gateway_main.StreamEvent.TransportException {
+                        message: get_str(ev, "message", ""),
+                    })
+                }
+                j = j + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    gateway_main.EndpointStream { events: move evs }
+}
+
+priv fn parse_streams(v: std.json.Value) -> Vec<gateway_main.EndpointStream> {
+    let out: Vec<gateway_main.EndpointStream> = []
+    match obj_get(v, "streams") {
+        .Some(sv) => match sv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let ep_ev_val = items.get(i).clone()
+                    out.push(parse_one_stream(ep_ev_val))
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_capabilities(v: std.json.Value) -> Vec<gateway_main.CapabilitySlot> {
+    let out: Vec<gateway_main.CapabilitySlot> = []
+    match obj_get(v, "capabilities") {
+        .Some(cv) => match cv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    out.push(gateway_main.CapabilitySlot {
+                        name: get_str(it, "name", ""),
+                        provider: get_str(it, "provider", ""),
+                        model: get_str(it, "model", ""),
+                        alias: get_str(it, "alias", ""),
+                    })
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_consensus_slots(v: std.json.Value) -> Vec<gateway_main.ConsensusSlotOutcome> {
+    let out: Vec<gateway_main.ConsensusSlotOutcome> = []
+    match obj_get(v, "slots") {
+        .Some(sv) => match sv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    out.push(gateway_main.ConsensusSlotOutcome {
+                        provider: get_str(it, "provider", ""),
+                        status: get_opt_i64(it, "status"),
+                        slot: get_opt_str(it, "slot"),
+                        error: get_opt_str(it, "error"),
+                    })
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_input\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w: std.json.Writer = std.json.Writer.new()
+
+    if op == "parse_limit" {
+        let val = gateway_main.parse_limit(get_opt_str(req, "raw"), get_i64(req, "default", 100))
+        w.begin_object()
+        w.field_i64("value", val)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "check_body_size" {
+        let cl = get_opt_str(req, "content_length")
+        let chunks = get_u64_list(req, "chunks")
+        let limit = get_i64(req, "limit", 1024)
+        let res = r.check_body_size(cl, chunks, limit)
+        w.begin_object()
+        match res {
+            .Ok { total_bytes } => {
+                w.field_bool("ok", true)
+                w.field_u64("total", total_bytes)
+            },
+            .Err { error } => {
+                w.field_bool("ok", false)
+                w.key("err")
+                write_err_obj(mut w, error)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "make_error" {
+        let hs: Vec<gateway_main.HeaderPair> = []
+        let env = r.make_error(
+            get_i64(req, "status", 400),
+            get_str(req, "err_type", "invalid_request_error"),
+            get_str(req, "code", "err"),
+            get_str(req, "message", ""),
+            get_opt_str(req, "param"),
+            hs,
+        )
+        w.begin_object()
+        w.key("err")
+        write_err_obj(mut w, env)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "redact_ledger" {
+        let entries = parse_ledger_entries(req)
+        let red = r.redact_ledger(entries)
+        w.begin_object()
+        w.key("entries")
+        w.begin_array()
+        for ent in red {
+            w.begin_object()
+            for f in ent.fields {
+                w.field(f.key, f.value)
+            }
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "authenticate" {
+        let cfg_opt = parse_cfg(req)
+        match move cfg_opt {
+            .Some(cfg) => {
+                let res = r.authenticate(get_opt_str(req, "key_header"), cfg)
+                w.begin_object()
+                match res {
+                    .Ok { identity } => {
+                        w.field_bool("ok", true)
+                        w.field_str("owner", identity.owner)
+                        w.key("scopes")
+                        let sc: Vec<str> = []
+                        for s in identity.scopes { sc.push(s.clone()) }
+                        let i: u64 = 1
+                        while i < sc.len() {
+                            let j: u64 = i
+                            while j > 0 && (std.text.cmp(sc[j], sc[j - 1]) is std.Ordering.Less) {
+                                sc.swap(j, j - 1)
+                                j = j - 1
+                            }
+                            i = i + 1
+                        }
+                        write_str_array(mut w, sc)
+                        w.field_bool("is_guest", identity.is_guest)
+                        match identity.max_requests {
+                            .Some(mr) => w.field_i64("max_requests", mr),
+                            .None => w.field_null("max_requests"),
+                        }
+                        match identity.window_seconds {
+                            .Some(ws) => w.field_i64("window_seconds", ws),
+                            .None => w.field_null("window_seconds"),
+                        }
+                    },
+                    .Err { error } => {
+                        w.field_bool("ok", false)
+                        w.key("err")
+                        write_err_obj(mut w, error)
+                    },
+                }
+                w.end_object()
+                return w.finish()
+            },
+            .None => return "{\"error\":\"bad_policy\"}",
+        }
+    }
+    if op == "require_scope" {
+        let has_id = get_bool(req, "has_identity", true)
+        let id_opt: Option<gateway_main.AuthIdentity> = if has_id {
+            Option.Some(gateway_main.AuthIdentity {
+                owner: get_str(req, "owner", "u"),
+                scopes: get_str_list(req, "scopes"),
+                is_guest: false,
+                max_requests: Option.None,
+                window_seconds: Option.None,
+            })
+        } else {
+            Option.None
+        }
+        let res = r.require_scope(move id_opt, get_str(req, "scope", "chat"))
+        w.begin_object()
+        match res {
+            .None => w.field_bool("ok", true),
+            .Some(err) => {
+                w.field_bool("ok", false)
+                w.key("err")
+                write_err_obj(mut w, err)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "client_ip" {
+        let ip = gateway_main.client_ip(get_opt_str(req, "xff"), get_opt_str(req, "peer_host"))
+        w.begin_object()
+        w.field_str("ip", ip)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "rate_limit_bucket" {
+        let ov = get_str_list(req, "override_owners")
+        let choice = gateway_main.rate_limit_bucket(
+            get_opt_str(req, "owner"),
+            get_opt_str(req, "xff"),
+            get_opt_str(req, "peer_host"),
+            ov,
+        )
+        w.begin_object()
+        w.field_str("key_id", choice.key_id)
+        w.field_bool("enforced_override", choice.enforced_owner_limiter)
+        w.field_bool("reported_override", choice.reported_owner_limiter)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "rate_limit_headers" {
+        let hs = gateway_main.rate_limit_headers(
+            get_i64(req, "max_requests", 10),
+            get_i64(req, "remaining", 9),
+            get_i64(req, "reset_epoch", 1000),
+        )
+        w.begin_object()
+        w.key("headers")
+        w.begin_object()
+        for h in hs {
+            w.field_str(h.name, h.value)
+        }
+        w.end_object()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "build_429" {
+        let err = r.build_429(
+            get_i64(req, "max_requests", 10),
+            get_i64(req, "window_s", 60),
+            get_opt_i64(req, "retry_after_s"),
+            get_i64(req, "reset_epoch", 1000),
+        )
+        w.begin_object()
+        w.key("err")
+        write_err_obj(mut w, err)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "build_guest_daily_429" {
+        let err = r.build_guest_daily_429(
+            get_i64(req, "max_requests", 10),
+            get_opt_i64(req, "retry_after_s"),
+            get_i64(req, "reset_epoch", 1000),
+        )
+        w.begin_object()
+        w.key("err")
+        write_err_obj(mut w, err)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "build_cors_origins" {
+        let origins = gateway_main.build_cors_origins(
+            get_str(req, "studio_url", ""),
+            get_str(req, "extra_csv", ""),
+        )
+        w.begin_object()
+        w.key("origins")
+        write_str_array(mut w, origins)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "check_metrics_access" {
+        let ok = gateway_main.check_metrics_access(
+            get_str(req, "expected", ""),
+            get_opt_str(req, "supplied"),
+        )
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "health_and_models" {
+        let cfg_opt = parse_cfg(req)
+        match move cfg_opt {
+            .Some(cfg) => {
+                let chains = gateway_main.sorted_chain_names(cfg)
+                let ready = gateway_main.decide_health_ready(cfg, get_bool(req, "memory_degraded", false))
+                let models = gateway_main.list_models(cfg)
+                w.begin_object()
+                w.key("chains")
+                write_str_array(mut w, chains)
+                w.field_i64("ready_status", ready.status)
+                w.field_str("readiness", ready.readiness)
+                w.field_bool("degraded", ready.degraded)
+                w.key("models")
+                write_str_array(mut w, models)
+                w.end_object()
+                return w.finish()
+            },
+            .None => return "{\"error\":\"bad_policy\"}",
+        }
+    }
+    if op == "sse_frame" {
+        let f = gateway_main.sse_frame(get_str(req, "event", ""), get_str(req, "data", ""))
+        w.begin_object()
+        w.field_str("frame", f)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "openai_chunk" {
+        let dj = match obj_get(req, "delta") {
+            .Some(dv) => dv.encode(),
+            .None => "null",
+        }
+        let chunk_str = gateway_main.openai_chunk_json(
+            get_str(req, "completion_id", "chatcmpl-1"),
+            get_i64(req, "created", 1700000000),
+            get_str(req, "model", "openai/gpt-4o"),
+            dj,
+            get_opt_str(req, "finish_reason"),
+        )
+        w.begin_object()
+        w.field_str("chunk", chunk_str)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "relay_stream" {
+        let chain = parse_endpoints(req, "chain")
+        let streams = parse_streams(req)
+        let frames = r.relay_stream(
+            chain,
+            streams,
+            get_str(req, "completion_id", "chatcmpl-1"),
+            get_i64(req, "created", 1700000000),
+        )
+        w.begin_object()
+        w.key("frames")
+        w.begin_array()
+        for fr in frames {
+            w.begin_object()
+            w.field_str("event", fr.event)
+            w.field_str("data", fr.data)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "parse_completion" {
+        let res = gateway_main.parse_completion_response(get_str(req, "body", ""))
+        w.begin_object()
+        match res {
+            .Ok { choices_json, usage_json, first_content } => {
+                w.field_bool("ok", true)
+                w.field_str("choices", choices_json)
+                match usage_json {
+                    .Some(u) => w.field_str("usage", u),
+                    .None => w.field_null("usage"),
+                }
+                w.field_str("first_content", first_content)
+            },
+            .ValueErr { msg } => {
+                w.field_bool("ok", false)
+                w.field_str("kind", "ValueError")
+                w.field_str("msg", msg)
+            },
+            .TypeErr { msg } => {
+                w.field_bool("ok", false)
+                w.field_str("kind", "TypeError")
+                w.field_str("msg", msg)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "chat_route" {
+        let cfg_opt = parse_cfg(req)
+        match move cfg_opt {
+            .Some(cfg) => {
+                let caps = parse_capabilities(req)
+                let res = r.decide_chat_request(
+                    cfg,
+                    get_opt_str(req, "key_header"),
+                    get_opt_str(req, "content_length"),
+                    get_str(req, "body", ""),
+                    get_i64(req, "max_request_bytes", 1048576),
+                    get_i64(req, "max_messages", 200),
+                    caps,
+                )
+                w.begin_object()
+                match res {
+                    .Ok { chain, wants_stream, forwarded_keys, capability_name, capability_alias, message_count } => {
+                        w.field_bool("ok", true)
+                        w.key("chain")
+                        w.begin_array()
+                        for ep in chain {
+                            w.str("${ep.provider}/${ep.model}")
+                        }
+                        w.end_array()
+                        w.field_bool("stream", wants_stream)
+                        w.key("forwarded")
+                        write_str_array(mut w, forwarded_keys)
+                        match capability_name {
+                            .Some(cn) => w.field_str("cap", cn),
+                            .None => w.field_null("cap"),
+                        }
+                        match capability_alias {
+                            .Some(ca) => w.field_str("alias", ca),
+                            .None => w.field_null("alias"),
+                        }
+                        w.field_u64("msg_count", message_count)
+                    },
+                    .Err { error } => {
+                        w.field_bool("ok", false)
+                        w.key("err")
+                        write_err_obj(mut w, error)
+                    },
+                }
+                w.end_object()
+                return w.finish()
+            },
+            .None => return "{\"error\":\"bad_policy\"}",
+        }
+    }
+    if op == "memory_store_req" {
+        let res = r.validate_memory_store_request(get_str(req, "body", ""))
+        w.begin_object()
+        match res {
+            .Ok { text, ns_name, item_id, metadata_json } => {
+                w.field_bool("ok", true)
+                w.field_str("text", text)
+                w.field_str("namespace", ns_name)
+                match item_id {
+                    .Some(id) => w.field_str("id", id),
+                    .None => w.field_null("id"),
+                }
+                w.field_str("metadata", metadata_json)
+            },
+            .Err { error } => {
+                w.field_bool("ok", false)
+                w.key("err")
+                write_err_obj(mut w, error)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "memory_search_post" {
+        let res = r.validate_memory_search_post(get_str(req, "body", ""))
+        w.begin_object()
+        match res {
+            .Ok { query, top_k, ns_name, score_threshold } => {
+                w.field_bool("ok", true)
+                w.field_str("query", query)
+                w.field_i64("top_k", top_k)
+                match ns_name {
+                    .Some(ns) => w.field_str("namespace", ns),
+                    .None => w.field_null("namespace"),
+                }
+                w.field_f64("score_threshold", score_threshold)
+            },
+            .Err { error } => {
+                w.field_bool("ok", false)
+                w.key("err")
+                write_err_obj(mut w, error)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "memory_search_get" {
+        let res = r.validate_memory_search_get(
+            get_opt_str(req, "q"),
+            get_opt_str(req, "query"),
+            get_opt_str(req, "top_k"),
+            get_opt_str(req, "namespace"),
+        )
+        w.begin_object()
+        match res {
+            .Ok { query, top_k, ns_name } => {
+                w.field_bool("ok", true)
+                w.field_str("query", query)
+                w.field_i64("top_k", top_k)
+                match ns_name {
+                    .Some(ns) => w.field_str("namespace", ns),
+                    .None => w.field_null("namespace"),
+                }
+            },
+            .Err { error } => {
+                w.field_bool("ok", false)
+                w.key("err")
+                write_err_obj(mut w, error)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "consensus_plan" {
+        let cfg_opt = parse_cfg(req)
+        match move cfg_opt {
+            .Some(cfg) => {
+                let provs = get_str_list(req, "providers")
+                w.begin_object()
+                w.key("picks")
+                w.begin_array()
+                for p in provs {
+                    match gateway_main.pick_consensus_endpoint(cfg, p) {
+                        .Some(ep) => w.str("${ep.provider}/${ep.model}"),
+                        .None => w.null(),
+                    }
+                }
+                w.end_array()
+                w.end_object()
+                return w.finish()
+            },
+            .None => return "{\"error\":\"bad_policy\"}",
+        }
+    }
+    if op == "consensus_summary" {
+        let slots = parse_consensus_slots(req)
+        let sum = r.summarize_consensus(slots)
+        w.begin_object()
+        w.field_u64("consensus_count", sum.consensus_count)
+        w.key("responses")
+        w.begin_array()
+        for resp in sum.responses {
+            w.begin_object()
+            w.field_str("provider", resp.provider)
+            match resp.status {
+                .Some(st) => w.field_i64("status", st),
+                .None => w.field_null("status"),
+            }
+            match resp.slot {
+                .Some(sl) => w.field_str("slot", sl),
+                .None => w.field_null("slot"),
+            }
+            match resp.error {
+                .Some(e) => w.field_str("error", e),
+                .None => w.field_null("error"),
+            }
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let router = gateway_main.GatewayRouter.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(router, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}
