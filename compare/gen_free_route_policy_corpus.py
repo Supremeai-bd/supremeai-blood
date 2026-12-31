@@ -19,7 +19,7 @@ def _tag(provider: str, base_url: str, api_key: str, key_hex: str = HMAC_KEY) ->
 def main() -> None:
     ops: list[dict] = []
 
-    # 1. https_base cases (including UB-086(a) uppercase scheme)
+    # 1. https_base cases (including UB-106(a) uppercase scheme)
     urls = [
         "https://openrouter.ai/api/v1",
         "https://openrouter.ai/api/v1/",
@@ -125,7 +125,7 @@ def main() -> None:
         json.dumps([valid_or, valid_groq, valid_cw]),
         # Partial drop: bad web evidence drops ONLY that entry, keeps valid_or!
         json.dumps([valid_or, bad_ev_cw, expired_ev_gw, naive_ev_gw]),
-        # UB-086(c): dropped bad_ev_cw first, then valid_cw with SAME identity -> accepted!
+        # UB-106(c): dropped bad_ev_cw first, then valid_cw with SAME identity -> accepted!
         json.dumps([bad_ev_cw, valid_cw]),
         # Duplicate valid identity -> entire policy rejected (0)!
         json.dumps([valid_or, valid_or]),
@@ -176,7 +176,7 @@ def main() -> None:
         (full_policy, HMAC_KEY, 1767225599.0, "groq", "https://api.groq.com/openai/v1", "gsk-1", True),
         (full_policy, HMAC_KEY, 1767225600.0, "groq", "https://api.groq.com/openai/v1", "gsk-1", False),
         # Web slot `claude_web`: observed_at = 1767225600.0, expires = 1767312000.0
-        # UB-086(b): exact 6h boundary 1767247200.0 -> APPROVED; +1s -> REJECTED; future observed_at -> APPROVED!
+        # UB-106(b): exact 6h boundary 1767247200.0 -> APPROVED; +1s -> REJECTED; future observed_at -> APPROVED!
         (full_policy, HMAC_KEY, 1767225600.0, "claude_web", "https://relay.example.com", "cookie-cw", False),
         (full_policy, HMAC_KEY, 1767247200.0, "claude_web", "https://relay.example.com", "cookie-cw", False),
         (full_policy, HMAC_KEY, 1767247201.0, "claude_web", "https://relay.example.com", "cookie-cw", False),
@@ -186,7 +186,7 @@ def main() -> None:
         # Empty policy / bad hmac key
         ("", HMAC_KEY, 1767225599.0, "openrouter", "https://openrouter.ai/api/v1", "sk-or-1", False),
         (full_policy, "bad", 1767225599.0, "openrouter", "https://openrouter.ai/api/v1", "sk-or-1", False),
-        # UB-086(c): dropped entry followed by valid entry with same identity
+        # UB-106(c): dropped entry followed by valid entry with same identity
         (json.dumps([bad_ev_cw, valid_cw]), HMAC_KEY, 1767225600.0, "claude_web", "https://relay.example.com", "cookie-cw", False),
     ]
     for raw_p, hk, now, prov, base, key, vis in route_cases:

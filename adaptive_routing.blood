@@ -4,7 +4,7 @@
 /// stateful EWMA/failure `RouteState`.
 ///
 /// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
-/// - UB-091:
+/// - UB-111:
 ///   (a) `is_valid_secret` rejects `len(value) < 8` before checking `"dummy"`, `"unset"`,
 ///       `"none"`, `"null"` (4 dead branches), and rejects any string starting with `"x*"`
 ///       (case-insensitive) or consisting solely of `'x'`/`'X'`.
@@ -180,7 +180,7 @@ priv fn lex_gt(a: str, b: str) -> bool {
     ab.len() > bb.len()
 }
 
-/// Port of `choose_route(routes)` (UB-091(b): max `(score, name)` tie-break).
+/// Port of `choose_route(routes)` (UB-111(b): max `(score, name)` tie-break).
 pub fn choose_route(routes: [RouteSnapshot]) -> Option<str> {
     let has_best = false
     let best_score: f64 = 0.0

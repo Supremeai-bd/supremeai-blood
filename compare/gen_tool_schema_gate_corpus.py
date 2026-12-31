@@ -50,7 +50,7 @@ def main() -> None:
         },
     }
     _add(ops, base_schema, {"query": "hello", "limit": 10})
-    # Note: valid boolean `"strict": true/false` crashes upstream with TypeError (UB-089),
+    # Note: valid boolean `"strict": true/false` crashes upstream with TypeError (UB-109),
     # so parity corpus omits valid bool args and exercises invalid `"strict": 1` below.
     _add(ops, base_schema, {"query": "বাংলা", "limit": 1, "score": 0, "tags": ["a", "b"], "meta": {"lang": "bn", "retries": 2}})
     _add(ops, base_schema, {"query": "x", "limit": 50, "score": 1.5, "tags": [], "meta": {}})
@@ -96,15 +96,15 @@ def main() -> None:
     p17 = {f"k{i}": {"type": "integer"} for i in range(17)}
     _add(ops, {"type": "object", "properties": {"o": {"type": "object", "properties": p16}}}, {"o": {f"k{i}": i for i in range(16)}})
     _add(ops, {"type": "object", "properties": {"o": {"type": "object", "properties": p17}}}, {"o": {f"k{i}": i for i in range(17)}})
-    # Nested object WITHOUT `properties`: accepts arbitrary keys up to 16 (UB-090(d))
+    # Nested object WITHOUT `properties`: accepts arbitrary keys up to 16 (UB-110(d))
     _add(ops, {"type": "object", "properties": {"o": {"type": "object"}}}, {"o": {"anything": 1, "goes": [1, 2]}})
-    # Top-level WITHOUT `properties`: rejects any key (UB-090(d))
+    # Top-level WITHOUT `properties`: rejects any key (UB-110(d))
     _add(ops, {"type": "object"}, {"anything": 1})
-    # Top-level > 16 properties ALLOWED (UB-090(b))
+    # Top-level > 16 properties ALLOWED (UB-110(b))
     p20 = {f"k{i}": {"type": "integer"} for i in range(20)}
     _add(ops, {"type": "object", "properties": p20}, {f"k{i}": i for i in range(20)})
 
-    # Payload byte boundary around 16,000 bytes (UB-090(c): includes `", "` and `": "` spaces!)
+    # Payload byte boundary around 16,000 bytes (UB-110(c): includes `", "` and `": "` spaces!)
     # `{"a": "...", "b": "...", "c": "...", "d": "...", "e": "..."}`
     s5 = {"type": "object", "properties": {k: {"type": "string"} for k in ["a", "b", "c", "d", "e"]}}
     # Check exact serialized length for 16,000 vs 16,001 bytes
@@ -122,12 +122,12 @@ def main() -> None:
     arr_obj_schema = {"type": "object", "properties": {"a": {"type": "array", "items": {"type": "object", "properties": {"b": {"type": "object", "properties": {"c": {"type": "integer"}}}}}}}}
     _add(ops, arr_obj_schema, {"a": [{"b": {"c": 1}}]})
 
-    # UB-089: bool bounds
+    # UB-109: bool bounds
     _add(ops, {"type": "object", "properties": {"x": {"type": "integer", "minimum": True}}}, {"x": 0})
     _add(ops, {"type": "object", "properties": {"x": {"type": "integer", "minimum": True}}}, {"x": 1})
     _add(ops, {"type": "object", "properties": {"x": {"type": "integer", "maximum": False}}}, {"x": 1})
 
-    # UB-090(a): nested object ignores `required`
+    # UB-110(a): nested object ignores `required`
     _add(ops, {"type": "object", "properties": {"obj": {"type": "object", "required": ["must_have"], "properties": {"must_have": {"type": "string"}}}}}, {"obj": {}})
 
     OUT.parent.mkdir(parents=True, exist_ok=True)

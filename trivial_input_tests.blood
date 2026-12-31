@@ -1,5 +1,5 @@
 /// Unit tests for `trivial_input.blood`, pinning Bengali/English classification,
-/// locale precedence, and UB-082 parity.
+/// locale precedence, and UB-102 parity.
 namespace trivial_input_tests
 
 test "normalise and classify cover greetings, wellbeing, salam, thanks in en and bn" {
@@ -14,7 +14,7 @@ test "normalise and classify cover greetings, wellbeing, salam, thanks in en and
     assert trivial_input.classify("hi, what is our deploy status?") is .None
 }
 
-test "trivial_reply locale precedence and UB-082 quirks" {
+test "trivial_reply locale precedence and UB-102 quirks" {
     let r_bn = trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"হাই\"}]}")
     let bn_ok = match r_bn {
         .Some(s) => s.contains("হ্যালো! কীভাবে সাহায্য করতে পারি?"),
@@ -29,12 +29,12 @@ test "trivial_reply locale precedence and UB-082 quirks" {
     }
     assert forced_ok
 
-    // UB-082(a): source_search=false still blocks, tools=[] does NOT block
+    // UB-102(a): source_search=false still blocks, tools=[] does NOT block
     assert trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"source_search\":false}") is .None
     assert trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[]}") is .Some(_)
     assert trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[{\"type\":\"function\"}]}") is .None
 
-    // UB-082(b): explicit heavy model still hijacked and echoed back
+    // UB-102(b): explicit heavy model still hijacked and echoed back
     let r_opus = trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":\"claude-opus-4.6\"}")
     let opus_ok = match r_opus {
         .Some(s) => s.contains("\"model\":\"claude-opus-4.6\""),

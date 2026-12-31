@@ -5,7 +5,7 @@
 /// independent stable ranking, and stealth fallback rules.
 ///
 /// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
-/// - UB-092:
+/// - UB-112:
 ///   (a) `choose_best_route` accepts `adaptive_routes` and completely ignores it.
 ///   (b) `MODEL_LATENCY_THRESHOLDS_MS` defines `"supremeai-fast"`, `"supremeai-reasoning"`,
 ///       and `"supremeai-deep-research"`, which are missing from `MODEL_PROVIDER_CASCADES`
@@ -115,7 +115,7 @@ priv fn model_provider_cascade(model_clean: str) -> Vec<str> {
         out.push("mistral")
         out.push("openai")
     } else {
-        // Default cascade (UB-092(b): supremeai-fast/reasoning/deep-research fall through here)
+        // Default cascade (UB-112(b): supremeai-fast/reasoning/deep-research fall through here)
         out.push("groq")
         out.push("gemini")
         out.push("openrouter")
@@ -254,7 +254,7 @@ pub fn choose_best_route(
     }
     let has_specific_pref = !pref.is_empty() && pref != "auto" && pref != "stealth"
 
-    // 2. API-only models (UB-092(c): no `route_score` sorting!)
+    // 2. API-only models (UB-112(c): no `route_score` sorting!)
     if is_api_only(model_clean) {
         let candidates: Vec<CandidateSlot> = []
         let seen: Vec<str> = []

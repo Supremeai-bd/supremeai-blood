@@ -4,9 +4,9 @@
 /// and UTF-8 scalar-boundary prefix windowing).
 ///
 /// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
-/// - UB-087: `sanitize_phase1` discards the distinct `(stripped_cushion, stripped_apology)`
+/// - UB-107: `sanitize_phase1` discards the distinct `(stripped_cushion, stripped_apology)`
 ///   booleans from `_strip_leading` and sets BOTH flags to `new_text != text`.
-/// - UB-088:
+/// - UB-108:
 ///   (a) `sanitize_phase1` applies `_strip_leading` to every non-CoT segment (including text
 ///       immediately following `</think>` / `</thinking>`), not only the start of the stream.
 ///   (b) `sanitize_stream` applies `_CAPITULATION_RE.sub(_CORRECTIVE_PIVOT, r1.text)` over the
@@ -189,7 +189,7 @@ priv fn lstrip_unicode(s: str) -> str {
 }
 
 /// Finds byte offset right after the first `[.!?]\s|\n` starting at `start` in `s`,
-/// or `s.len` if not found (matching UB-088(c)).
+/// or `s.len` if not found (matching UB-108(c)).
 priv fn find_sentence_end_after(s: str, start: u64) -> u64 {
     let sb: [u8] = s
     let n = sb.len()
@@ -298,7 +298,7 @@ pub fn StreamSanitizer.sanitize_phase1(s: StreamSanitizer, text: str) -> Sanitiz
         regex.MatchLimitExceeded { .. } => (text.clone(), false),
     }
     let changed = new_text != text
-    // Preserves UB-087: both `stripped_cushion` and `stripped_apology` are set to `changed`.
+    // Preserves UB-107: both `stripped_cushion` and `stripped_apology` are set to `changed`.
     SanitizeResult {
         text: move new_text,
         stripped_cushion: changed,
@@ -357,7 +357,7 @@ priv fn sub_all_pivot(cap_re: regex.PcreMatcher, text: str) -> (str, bool) fails
     (std.bytes.Bytes.into_str_lossy(move out), true)
 }
 
-/// Port of `sanitize_stream(text)`. Preserves UB-088(b) (Phase 2 runs over full `r1.text`).
+/// Port of `sanitize_stream(text)`. Preserves UB-108(b) (Phase 2 runs over full `r1.text`).
 pub fn StreamSanitizer.sanitize_stream(s: StreamSanitizer, text: str) -> SanitizeResult {
     let r1 = s.sanitize_phase1(text)
     let (new_text, applied) = try {

@@ -3,7 +3,7 @@
 /// salam, and acknowledgements without invoking the upstream LLM pipeline.
 ///
 /// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
-/// - UB-082:
+/// - UB-102:
 ///   (a) `"source_search" in body` short-circuits to `None` even when `source_search` is
 ///       explicitly `false` or `null`, whereas `tools`/`tool_choice`/`functions`/`function_call`
 ///       use truthiness (`body.get(key)`), allowing `tools: []`.
@@ -324,7 +324,7 @@ pub fn trivial_reply(raw_body: str) -> Option<str> {
         return Option.None
     }
 
-    // UB-082(a): presence check for `source_search`, truthiness check for tool keys.
+    // UB-102(a): presence check for `source_search`, truthiness check for tool keys.
     if obj_has_key(body, "source_search") {
         return Option.None
     }

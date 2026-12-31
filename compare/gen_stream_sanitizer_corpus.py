@@ -23,7 +23,7 @@ def main() -> None:
             ops.append({"op": "floor_char_boundary", "s": s, "max_bytes": mb})
             ops.append({"op": "safe_prefix_window", "buf": s, "max_bytes": mb})
 
-    # 2. Phase 1 tests (every cushion, every apology, chained strips, CoT preservation, UB-087/088)
+    # 2. Phase 1 tests (every cushion, every apology, chained strips, CoT preservation, UB-107/088)
     phase1_texts = [
         "",
         "Direct factual answer with no fluff.",
@@ -47,9 +47,9 @@ def main() -> None:
         "I'm sorry? Let's retry.",
         "I am sorry for the confusion\nActual answer.",
         "Sorry about that. Fixed.",
-        "My apologies, no punctuation here",  # UB-088(c): wipes entire text!
-        "I'm sorry, let me fix that",         # UB-088(c): wipes entire text!
-        # CoT blocks (UB-088(a): segment AFTER </think> also stripped!)
+        "My apologies, no punctuation here",  # UB-108(c): wipes entire text!
+        "I'm sorry, let me fix that",         # UB-108(c): wipes entire text!
+        # CoT blocks (UB-108(a): segment AFTER </think> also stripped!)
         "<think>Certainly! I'm sorry. Internal reasoning.</think>Certainly! Public answer.",
         "<THINKING>Sure! Thinking\nmultiline.</THINKING>I apologize. Final output.",
         "Sure! <think>Of course! Keep me verbatim.</think>   Absolutely! After CoT.",
@@ -78,11 +78,11 @@ def main() -> None:
     for ch in phase2_chunks:
         ops.append({"op": "sanitize_phase2", "chunk": ch})
 
-    # 4. Full sanitize_stream tests (including UB-088(b) CoT capitulation mutation + multi-match)
+    # 4. Full sanitize_stream tests (including UB-108(b) CoT capitulation mutation + multi-match)
     stream_texts = [
         "Certainly! The answer is 42.",
         "Certainly! I was wrong earlier, and I made a mistake.",
-        "<think>I was wrong</think>Certainly! Final answer.",  # UB-088(b)!
+        "<think>I was wrong</think>Certainly! Final answer.",  # UB-108(b)!
         "<thinking>You are completely right\nmultiline</thinking>Of course! Disregard my previous note.",
         "I'm sorry. Everything is fine now.",
         "No changes needed here.",

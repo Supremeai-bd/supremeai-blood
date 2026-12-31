@@ -2,9 +2,9 @@
 /// fail-closed, bounded draft-07-subset JSON-Schema validator for server & MCP tool arguments.
 ///
 /// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
-/// - UB-089: `_check_bounds` checks `isinstance(bound, (int, float))` without excluding `bool`,
+/// - UB-109: `_check_bounds` checks `isinstance(bound, (int, float))` without excluding `bool`,
 ///   so `minimum: true` / `maximum: false` acts as a `1` / `0` bound and formats `True` / `False`.
-/// - UB-090:
+/// - UB-110:
 ///   (a) Nested objects (`declared == "object"`) never enforce `required` (only top-level does).
 ///   (b) Top-level objects never enforce `MAX_PROPERTIES` (only nested objects check `> 16`).
 ///   (c) Payload size budget (`MAX_ARG_BYTES = 16_000`) is measured on Python's default
@@ -179,7 +179,7 @@ priv struct BoundSpec {
 
 priv fn bound_as_f64_and_str(v: std.json.Value) -> Option<BoundSpec> {
     match v {
-        // Preserves UB-089: Python `isinstance(True, (int, float))` is True!
+        // Preserves UB-109: Python `isinstance(True, (int, float))` is True!
         .Bool { value } => if value {
             Option.Some(BoundSpec { val: 1.0, text: "True" })
         } else {
@@ -291,7 +291,7 @@ priv fn validate_value(name: str, schema: std.json.Value, value: std.json.Value,
         return Option.Some("'${name}' must be of type ${declared}")
     }
     if declared == "boolean" {
-        // NOTE (UB-089): upstream `tool_schema_gate.py` forgets this early return and falls
+        // NOTE (UB-109): upstream `tool_schema_gate.py` forgets this early return and falls
         // through to `if len(value) > MAX_PROPERTIES:`, crashing with `TypeError` on every valid
         // boolean argument! Blood returns `Option.None` safely instead of crashing.
         return Option.None

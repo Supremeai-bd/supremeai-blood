@@ -22,7 +22,7 @@ def main() -> None:
     ]:
         ops.append({"op": "split_key_members", "raw": raw})
 
-    # 2. is_valid_secret (including UB-091 dead short placeholders + x* + all-x)
+    # 2. is_valid_secret (including UB-111 dead short placeholders + x* + all-x)
     for v in [
         "", "short77", "dummy", "unset", "none", "null",
         "placeholder", "PLACEHOLDER", "changeme", "undefined",
@@ -55,7 +55,7 @@ def main() -> None:
     for sc in score_cases:
         ops.append({"op": "route_score", **sc})
 
-    # 5. choose_route (empty, all down, clear winner, UB-091(b) tie-break)
+    # 5. choose_route (empty, all down, clear winner, UB-111(b) tie-break)
     ops.append({"op": "choose_route", "routes": []})
     ops.append({"op": "choose_route", "routes": [{"name": "a", "available": False}, {"name": "b", "available": False}]})
     ops.append({"op": "choose_route", "routes": [

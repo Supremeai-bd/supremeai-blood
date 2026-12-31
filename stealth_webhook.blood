@@ -11,10 +11,10 @@
 ///   but only strips a single path segment via `base.rsplit("/", 1)[0]`, turning
 ///   `https://host/api/chat` into `https://host/api/v1/chat/completions` instead of
 ///   `https://host/v1/chat/completions`.
-/// - UB-080: `_forward_pooled` sends BOTH `X-Stealth-Secret` and `Authorization: Bearer <secret>`,
+/// - UB-100: `_forward_pooled` sends BOTH `X-Stealth-Secret` and `Authorization: Bearer <secret>`,
 ///   whereas `_forward_stdlib` sends ONLY `X-Stealth-Secret` (silently dropping Bearer auth on
 ///   pooled->stdlib fallback).
-/// - UB-081: `assemble_sse_completion` treats empty `{}` chunks as falsy (`not meta`), stringifies
+/// - UB-101: `assemble_sse_completion` treats empty `{}` chunks as falsy (`not meta`), stringifies
 ///   truthy non-string `delta.content` (`123`, `true`) while skipping falsy `0`/`false`;
 ///   `_forward_stdlib` checks `full.startswith("https")` (matching `httpsx://`) and partitions
 ///   `host:port` on the first `:` (breaking IPv6 literals).
@@ -278,7 +278,7 @@ pub fn assemble_sse_completion(text: str) -> Option<str> {
             .Some(v) => move v,
             .None => continue,
         }
-        // UB-081: `if not meta and isinstance(chunk, dict): meta = chunk` treats `{}` as falsy.
+        // UB-101: `if not meta and isinstance(chunk, dict): meta = chunk` treats `{}` as falsy.
         if !has_meta && chunk.is_object() && is_py_truthy(chunk) {
             meta = chunk.clone()
             has_meta = true
@@ -411,7 +411,7 @@ priv fn split_after_byte(s: str, b: u8) -> str {
 }
 
 /// Port of URL/host/port/path extraction in `_forward_stdlib`.
-/// Preserves UB-081 (`full.startswith("https")`, partition on first `:`).
+/// Preserves UB-101 (`full.startswith("https")`, partition on first `:`).
 pub fn parse_stdlib_endpoint(url: str) -> Option<StdlibEndpoint> {
     if url.is_empty() {
         return Option.None
@@ -449,7 +449,7 @@ pub fn parse_stdlib_endpoint(url: str) -> Option<StdlibEndpoint> {
 }
 
 /// Port of `_forward_stdlib` HTTP/1.1 request wire builder.
-/// Preserves UB-080: sends `X-Stealth-Secret` only (no `Authorization: Bearer`).
+/// Preserves UB-100: sends `X-Stealth-Secret` only (no `Authorization: Bearer`).
 pub fn build_stdlib_http_request(url: str, secret: Option<str>, body: str) -> Option<str> {
     let ep_opt = parse_stdlib_endpoint(url)
     let ep = match move ep_opt {
@@ -470,7 +470,7 @@ pub fn build_stdlib_http_request(url: str, secret: Option<str>, body: str) -> Op
 }
 
 /// Port of `_forward_pooled` HTTP header builder.
-/// Preserves UB-080 contrast: sends BOTH `X-Stealth-Secret` and `Authorization: Bearer`.
+/// Preserves UB-100 contrast: sends BOTH `X-Stealth-Secret` and `Authorization: Bearer`.
 pub fn build_pooled_headers(secret: Option<str>) -> Vec<HeaderEntry> {
     let out: Vec<HeaderEntry> = [HeaderEntry { key: "Content-Type", value: "application/json" }]
     match secret {

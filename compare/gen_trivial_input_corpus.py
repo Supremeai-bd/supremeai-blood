@@ -35,7 +35,7 @@ def main() -> None:
         ops.append({"op": "normalise", "text": p})
         ops.append({"op": "classify", "prompt": p})
 
-    # 2. trivial_reply full body matrix (locale precedence, UB-082 quirks, negatives, malformed JSON)
+    # 2. trivial_reply full body matrix (locale precedence, UB-102 quirks, negatives, malformed JSON)
     bodies: list[object] = [
         {"messages": [{"role": "user", "content": "hi"}]},
         {"messages": [{"role": "user", "content": "Hi!"}]},
@@ -55,14 +55,14 @@ def main() -> None:
         {"messages": [{"role": "user", "content": "hi"}], "language_pref": "fr", "language": "bn"},
         {"messages": [{"role": "user", "content": "হাই"}], "language_pref": "fr"},
         {"messages": [{"role": "user", "content": "hi"}], "language_pref": 123},
-        # Model handling (UB-082(b,c))
+        # Model handling (UB-102(b,c))
         {"messages": [{"role": "user", "content": "hi"}], "model": "claude-opus-4.6"},
         {"messages": [{"role": "user", "content": "hi"}], "model": ""},
         {"messages": [{"role": "user", "content": "hi"}], "model": None},
         {"messages": [{"role": "user", "content": "hi"}], "model": 0},
         {"messages": [{"role": "user", "content": "hi"}], "model": False},
         {"messages": [{"role": "user", "content": "hi"}], "model": 42},
-        # UB-082(a): source_search presence vs tool truthiness
+        # UB-102(a): source_search presence vs tool truthiness
         {"messages": [{"role": "user", "content": "hi"}], "source_search": True},
         {"messages": [{"role": "user", "content": "hi"}], "source_search": False},
         {"messages": [{"role": "user", "content": "hi"}], "source_search": None},

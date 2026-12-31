@@ -36,13 +36,13 @@ def main() -> None:
     for m in ["supremeai-web", "supremeai/web", "supremeai-webhook", "supremeai/stealth", "SUPREMEAI/GHOST_GEMINI"]:
         ops.append({"op": "choose_best_route", "has_squad": True, "slots": rich_slots, "requested_model": m, "preferred_provider": "groq", "stealth_available": False, "has_image": False})
 
-    # 2. API-only models (UB-092(c): insertion order preserved, no route_score sort, stealth forbidden)
+    # 2. API-only models (UB-112(c): insertion order preserved, no route_score sort, stealth forbidden)
     for pref in [None, "auto", "stealth", "openrouter", "groq"]:
         for img in [False, True]:
             ops.append({"op": "choose_best_route", "has_squad": True, "slots": rich_slots, "requested_model": "supremeai-api", "preferred_provider": pref, "stealth_available": True, "has_image": img})
     ops.append({"op": "choose_best_route", "has_squad": False, "slots": [], "requested_model": "supremeai/api", "preferred_provider": None, "stealth_available": True, "has_image": False})
 
-    # 3. Every model cascade + latency target + UB-092(b) alias fallthroughs
+    # 3. Every model cascade + latency target + UB-112(b) alias fallthroughs
     models = [
         "", "auto", "supreme-spark", "supremeai-spark", "supremeai-fast",
         "supreme-core", "supreme-reason", "supremeai-reasoning",

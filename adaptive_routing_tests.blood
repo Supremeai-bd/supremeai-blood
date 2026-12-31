@@ -1,5 +1,5 @@
 /// Unit tests for `adaptive_routing.blood`, pinning quota+latency scoring,
-/// secret/env filtering, EWMA `RouteState`, and UB-091 tie-breaking parity.
+/// secret/env filtering, EWMA `RouteState`, and UB-111 tie-breaking parity.
 namespace adaptive_routing_tests
 
 test "split_key_members, is_valid_secret, and is_shared_pool_key_env" {
@@ -15,7 +15,7 @@ test "split_key_members, is_valid_secret, and is_shared_pool_key_env" {
     assert !adaptive_routing.is_shared_pool_key_env("groq_base_url")
 }
 
-test "UB-091 choose_route breaks ties by largest name and RouteState EWMA + remaining" {
+test "UB-111 choose_route breaks ties by largest name and RouteState EWMA + remaining" {
     let r1 = adaptive_routing.RouteSnapshot {
         name: "alpha", available: true, latency_ms: 0.0, remaining: Option.None, limit: Option.None, failures: 0,
     }

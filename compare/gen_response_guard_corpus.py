@@ -28,7 +28,7 @@ def main() -> None:
     for s in purge_cases:
         ops.append({"op": "purge_identity_bleed", "text": s})
 
-    # 2. is_stub_content (including UB-083 marker false positives & Bengali codepoint counts)
+    # 2. is_stub_content (including UB-103 marker false positives & Bengali codepoint counts)
     stub_cases = [
         None, "", "   ", "\t\n",
         "ok", "OK", "  Hello ", "hi", "test", "...", "n/a", "N/A", "none", "None",
@@ -44,7 +44,7 @@ def main() -> None:
     for s in stub_cases:
         ops.append({"op": "is_stub_content", "text": s})
 
-    # 3. is_degenerate_repetition (Signal 1 run, Signal 2 top-share, Signal 3 phrase loop, tail_chars, UB-084)
+    # 3. is_degenerate_repetition (Signal 1 run, Signal 2 top-share, Signal 3 phrase loop, tail_chars, UB-104)
     degen_cases: list[tuple[str | None, int | None]] = [
         (None, None),
         ("", None),
@@ -56,7 +56,7 @@ def main() -> None:
         # Bengali loop
         ("গরু " * 12, None),
         ("গরু " * 8 + "এটি একটি স্বাভাবিক বাক্য যা যথেষ্ট দীর্ঘ।", None),
-        # UB-084: underscores ARE \w
+        # UB-104: underscores ARE \w
         ("_ " * 25, None),
         # Case sensitivity: Hello/hello alternating is NOT a run nor >=60% single token
         ("Hello hello " * 25, None),
@@ -94,7 +94,7 @@ def main() -> None:
     for s in md_cases:
         ops.append({"op": "repair_markdown", "text": s})
 
-    # 5. sanitize_response (dict forms, tool_calls, UB-085, string/scalar forms)
+    # 5. sanitize_response (dict forms, tool_calls, UB-105, string/scalar forms)
     san_vals: list[object] = [
         None,
         "",
@@ -131,11 +131,11 @@ def main() -> None:
         {"choices": [{"message": {"content": None, "tool_calls": [{"id": "c1", "type": "other", "function": {"name": "a", "arguments": "{}"}}]}}]},
         {"choices": [{"message": {"content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "", "arguments": "{}"}}]}}]},
         {"choices": [{"message": {"content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "a", "arguments": 123}}]}}]},
-        # UB-085 trap: top-level "content":"ok" bypasses tool_calls check and fails as stub!
+        # UB-105 trap: top-level "content":"ok" bypasses tool_calls check and fails as stub!
         {"content": "ok", "choices": [{"message": {"content": "", "tool_calls": [
             {"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": "{}"}}
         ]}}]},
-        # UB-083 inside dict: legitimate text mentioning health=200 rejected
+        # UB-103 inside dict: legitimate text mentioning health=200 rejected
         {"choices": [{"message": {"content": "Diagnostics show upstream health=200 across all 5 regions."}}]},
         {},
         {"choices": []},

@@ -1,10 +1,10 @@
 /// Unit tests for `free_route_policy.blood`, pinning native HMAC-SHA256 fingerprinting,
-/// HTTPS validation, ISO-8601 aware timestamps, web-slot session evidence, and UB-086 parity.
+/// HTTPS validation, ISO-8601 aware timestamps, web-slot session evidence, and UB-106 parity.
 namespace free_route_policy_tests
 
 priv const TEST_HMAC: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-test "https_base validates scheme/host/userinfo/query/fragment and UB-086 uppercase scheme" {
+test "https_base validates scheme/host/userinfo/query/fragment and UB-106 uppercase scheme" {
     assert free_route_policy.https_base("https://openrouter.ai/api/v1/") is .Some(b) && b == "https://openrouter.ai/api/v1"
     assert free_route_policy.https_base("HTTPS://API.Example.com/v1/") is .Some(b) && b == "HTTPS://API.Example.com/v1"
     assert free_route_policy.https_base("http://openrouter.ai/api/v1") is .None
@@ -39,7 +39,7 @@ test "approved_route enforces expiry, catalog :free suffix, vision subset, and w
     assert free_route_policy.approved_route(policy, TEST_HMAC, 1767225599.0, "openrouter", "https://openrouter.ai/api/v1", "sk-or-1", true) is .Some(_)
 }
 
-test "UB-086 web-slot evidence exact 6h boundary and future observed_at" {
+test "UB-106 web-slot evidence exact 6h boundary and future observed_at" {
     let web_id = free_route_policy.credential_identity("claude_web", "https://relay.example.com", "cookie-1", TEST_HMAC)
     let tag = match web_id {
         .Some(r) => r.key_hmac_sha256.clone(),

@@ -1,5 +1,5 @@
 /// Unit tests for `stream_sanitizer.blood`, pinning CoT handling, UTF-8 boundaries,
-/// and UB-087 / UB-088 upstream parity.
+/// and UB-107 / UB-108 upstream parity.
 namespace stream_sanitizer_tests
 
 priv fn make_san() -> stream_sanitizer.StreamSanitizer fails { regex.Refused } {
@@ -16,7 +16,7 @@ test "floor_char_boundary and safe_prefix_window never split multi-byte UTF-8" {
     assert stream_sanitizer.safe_prefix_window("a🚀b", 5) == "a🚀"
 }
 
-test "UB-087 sanitize_phase1 sets both stripped flags to changed" {
+test "UB-107 sanitize_phase1 sets both stripped flags to changed" {
     try {
         let s = make_san()?
         let r = s.sanitize_phase1("Certainly! Here is the answer.")
@@ -27,7 +27,7 @@ test "UB-087 sanitize_phase1 sets both stripped flags to changed" {
     }
 }
 
-test "UB-088 CoT capitulation mutated in sanitize_stream and apology without punctuation wipes text" {
+test "UB-108 CoT capitulation mutated in sanitize_stream and apology without punctuation wipes text" {
     try {
         let s = make_san()?
         let r = s.sanitize_stream("<think>I was wrong</think>Certainly! Final answer.")

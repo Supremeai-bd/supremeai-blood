@@ -1,5 +1,5 @@
 /// Unit tests for `stealth_webhook.blood`, pinning `_normalize_target` (UB-079),
-/// pooled-vs-stdlib auth header drift (UB-080), and SSE/endpoint quirks (UB-081).
+/// pooled-vs-stdlib auth header drift (UB-100), and SSE/endpoint quirks (UB-101).
 namespace stealth_webhook_tests
 
 test "UB-079 normalize_target strips only last segment of /api/chat leaving /api" {
@@ -10,7 +10,7 @@ test "UB-079 normalize_target strips only last segment of /api/chat leaving /api
     assert stealth_webhook.normalize_target("relay.local:8080/dispatch?k=1") == "http://relay.local:8080/v1/chat/completions?k=1"
 }
 
-test "assemble_sse_completion joins delta/message chunks and UB-081 quirks" {
+test "assemble_sse_completion joins delta/message chunks and UB-101 quirks" {
     let sse = "data: {}\n\ndata: {\"id\":\"cmpl-1\",\"created\":99,\"model\":\"m1\",\"supremeai\":{\"via\":\"relay\"},\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":123}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":0}}]}\ndata: {\"choices\":[{\"message\":{\"content\":\"!\"}}]}\ndata: [DONE]\n"
     let assembled = stealth_webhook.assemble_sse_completion(sse)
     let matched = match assembled {
@@ -22,7 +22,7 @@ test "assemble_sse_completion joins delta/message chunks and UB-081 quirks" {
     assert stealth_webhook.assemble_sse_completion("data: [DONE]\n") is .None
 }
 
-test "UB-080 pooled sends Authorization Bearer while stdlib sends X-Stealth-Secret only" {
+test "UB-100 pooled sends Authorization Bearer while stdlib sends X-Stealth-Secret only" {
     let pooled = stealth_webhook.build_pooled_headers(Option.Some("sec-123"))
     assert pooled.len() == 3
     assert pooled[1].key == "X-Stealth-Secret"
@@ -37,7 +37,7 @@ test "UB-080 pooled sends Authorization Bearer while stdlib sends X-Stealth-Secr
     assert stdlib_ok
 }
 
-test "UB-081 parse_stdlib_endpoint https prefix & IPv6 colon split" {
+test "UB-101 parse_stdlib_endpoint https prefix & IPv6 colon split" {
     let ep1 = stealth_webhook.parse_stdlib_endpoint("httpsx://relay.test/chat")
     let sec_match = match ep1 {
         .Some(e) => e.secure && e.port == 443 && e.host == "relay.test",

@@ -1,5 +1,5 @@
 /// Unit tests for `route_arbiter.blood`, pinning relay-only / API-only boundaries,
-/// vision isolation, independent primary+fallback scoring, and UB-092 parity.
+/// vision isolation, independent primary+fallback scoring, and UB-112 parity.
 namespace route_arbiter_tests
 
 priv fn sample_slots() -> Vec<route_arbiter.ArbiterSlot> {
@@ -22,14 +22,14 @@ priv fn sample_slots() -> Vec<route_arbiter.ArbiterSlot> {
     out
 }
 
-test "relay-only and API-only boundary contracts (including UB-092 no-sort on api-only)" {
+test "relay-only and API-only boundary contracts (including UB-112 no-sort on api-only)" {
     let slots = sample_slots()
     let d_web = route_arbiter.choose_best_route(slots, true, "supremeai-web", Option.None, false, false)
     assert d_web.route_type == "stealth-webhook" && d_web.allow_stealth_fallback && d_web.candidate_slots.len() == 0
 
     let d_api = route_arbiter.choose_best_route(slots, true, "supremeai-api", Option.None, true, false)
     assert d_api.route_type == "api-pool" && !d_api.allow_stealth_fallback
-    // UB-092(c): API_ONLY_MODELS does NOT sort by score, so `groq-slow` stays first!
+    // UB-112(c): API_ONLY_MODELS does NOT sort by score, so `groq-slow` stays first!
     assert d_api.candidate_slots.len() == 3 && d_api.candidate_slots[0].name == "groq-slow"
 }
 

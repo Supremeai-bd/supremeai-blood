@@ -3,15 +3,15 @@
 /// detector, markdown fence/newline repairer, and completion envelope validator.
 ///
 /// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
-/// - UB-083: `is_stub_content` performs case-insensitive substring matching for
+/// - UB-103: `is_stub_content` performs case-insensitive substring matching for
 ///   `"web session active"`, `"health="`, `"authenticated via"`, `"health=200"` anywhere
 ///   in a response, rejecting legitimate long answers that quote e.g. `health=200` or
 ///   `Authenticated via OAuth2`.
-/// - UB-084: `is_degenerate_repetition` claims underscores are excluded from tokens, but
+/// - UB-104: `is_degenerate_repetition` claims underscores are excluded from tokens, but
 ///   Python's `re.findall(r"\w+", s, re.UNICODE)` includes `_` (flagging 10+ space-separated
 ///   underscores as a loop) while splitting Bengali words at every combining vowel sign
 ///   (`া`, `ি`, `ু`, `ে`, `ো`, `্`); token comparison is also case-sensitive.
-/// - UB-085: `validate_and_sanitize` checks `if not content and calls is not None:` AFTER
+/// - UB-105: `validate_and_sanitize` checks `if not content and calls is not None:` AFTER
 ///   falling back to top-level `resp["content"]`/`resp["reply"]`, so a valid tool-only
 ///   completion with top-level `"content": "ok"` bypasses the tool_calls branch and is
 ///   rejected as a stub; it also mutates `choices[0]["message"]` in place when overwriting
@@ -194,7 +194,7 @@ priv fn slice_tail_scalars(s: str, tail_count: u64) -> str {
 }
 
 /// Exact Python `re.UNICODE` `\w` for ASCII, Latin-1, and the entire Bengali block U+0980..U+09FF.
-/// Preserves UB-084: includes `_` (`0x5F`) and excludes Bengali combining marks (`া`, `ি`, `ু`, `ে`, `ো`, `্`).
+/// Preserves UB-104: includes `_` (`0x5F`) and excludes Bengali combining marks (`া`, `ি`, `ু`, `ে`, `ো`, `্`).
 priv fn is_py_word_scalar(cp: u32) -> bool {
     if cp < 128u32 {
         return (cp >= 48u32 && cp <= 57u32)
@@ -255,7 +255,7 @@ priv fn extract_word_tokens(s: str) -> Vec<str> {
 // ---------------------------------------------------------------------------
 
 /// Port of `is_stub_content(text)` for string inputs (pass `Option.None` for Python `None`).
-/// Preserves UB-083: substring match for `STUB_MARKERS` anywhere in long responses.
+/// Preserves UB-103: substring match for `STUB_MARKERS` anywhere in long responses.
 pub fn is_stub_content(text: Option<str>) -> bool {
     let s = match text {
         .Some(v) => v.clone(),
@@ -291,7 +291,7 @@ pub fn is_stub_content(text: Option<str>) -> bool {
 // ---------------------------------------------------------------------------
 
 /// Port of `is_degenerate_repetition(text, tail_chars=...)`.
-/// Preserves UB-084 (`\w+` includes `_`, splits Bengali vowel signs, case-sensitive).
+/// Preserves UB-104 (`\w+` includes `_`, splits Bengali vowel signs, case-sensitive).
 pub fn is_degenerate_repetition(text: Option<str>, tail_chars: Option<i64>) -> bool {
     let s0 = match text {
         .Some(v) => v.clone(),
@@ -734,7 +734,7 @@ pub fn sanitize_response(raw_json: str) -> Option<str> {
         }
     }
 
-    // UB-085: tool_calls branch only runs when `not content` AFTER top-level fallbacks.
+    // UB-105: tool_calls branch only runs when `not content` AFTER top-level fallbacks.
     if !is_py_truthy(content) && has_non_null_calls {
         if !is_valid_tool_calls(calls_val) {
             return Option.None
