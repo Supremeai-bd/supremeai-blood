@@ -274,7 +274,7 @@ priv fn has_sig(r: Registry, sig: str) -> bool {
 
 /// Python `_get_or_raise`: the index of a known id; the caller has already checked it exists.
 priv fn index_or_fail(r: Registry, id: str) -> u64 fails { CapabilityError } {
-    if idx_of(r.clone(), id) is .None {
+    if idx_of(r, id) is .None {
         fail CapabilityError { why: "capability not found" }
     }
     match idx_of(r, id) {
@@ -337,10 +337,10 @@ pub fn Registry.empty() -> Registry {
 /// Python `CapabilityRegistry.register`: rejects a duplicate signature (explosion guard) and a duplicate id
 /// (the SQLite primary key). Nothing is stored on rejection.
 pub fn Registry.register(mut r: Registry, move c: Capability) fails { CapabilityError } {
-    if has_sig(r.clone(), c.signature.clone()) {
+    if has_sig(r, c.signature) {
         fail CapabilityError { why: "signature already exists" }
     }
-    if has_id(r.clone(), c.capability_id.clone()) {
+    if has_id(r, c.capability_id) {
         fail CapabilityError { why: "capability id already exists" }
     }
     r.items.push(move c)
@@ -348,7 +348,7 @@ pub fn Registry.register(mut r: Registry, move c: Capability) fails { Capability
 
 /// Python `CapabilityRegistry.get`.
 pub fn Registry.get(r: Registry, id: str) -> Option<Capability> {
-    match idx_of(r.clone(), id) {
+    match idx_of(r, id) {
         .Some(i) => .Some(r.items[i].clone()),
         .None => .None,
     }
@@ -356,7 +356,7 @@ pub fn Registry.get(r: Registry, id: str) -> Option<Capability> {
 
 /// Python `CapabilityRegistry.find_by_signature`.
 pub fn Registry.find_by_signature(r: Registry, sig: str) -> Option<Capability> {
-    match idx_of_sig(r.clone(), sig) {
+    match idx_of_sig(r, sig) {
         .Some(i) => .Some(r.items[i].clone()),
         .None => .None,
     }
@@ -365,7 +365,7 @@ pub fn Registry.find_by_signature(r: Registry, sig: str) -> Option<Capability> {
 /// Python `CapabilityRegistry.transition`. `now` is the timestamp for `updated_at` (and for `promoted_at` on
 /// MEASURED, `archived_at` on ARCHIVED). Returns the updated capability.
 pub fn Registry.transition(mut r: Registry, id: str, to: LifecycleState, now: str) -> Capability fails { CapabilityError } {
-    let i = index_or_fail(r.clone(), id)?
+    let i = index_or_fail(r, id)?
     let c = r.items[i].clone()
     if !allowed(c.lifecycle_state, to) {
         fail CapabilityError { why: "illegal lifecycle transition" }
@@ -386,7 +386,7 @@ pub fn Registry.transition(mut r: Registry, id: str, to: LifecycleState, now: st
 
 /// Python `CapabilityRegistry.promote`: a MEASURED or ACTIVE capability moves to the HOT runtime tier.
 pub fn Registry.promote(mut r: Registry, id: str, now: str) -> Capability fails { CapabilityError } {
-    let i = index_or_fail(r.clone(), id)?
+    let i = index_or_fail(r, id)?
     let c = r.items[i].clone()
     if !promotable(c.lifecycle_state) {
         fail CapabilityError { why: "must be MEASURED or ACTIVE" }
@@ -406,10 +406,10 @@ pub fn Registry.archive(mut r: Registry, id: str, now: str) -> Capability fails 
 
 /// Python `CapabilityRegistry.delete`: false for an unknown id; only an ARCHIVED capability may be removed.
 pub fn Registry.delete(mut r: Registry, id: str) -> bool fails { CapabilityError } {
-    if idx_of(r.clone(), id) is .None {
+    if idx_of(r, id) is .None {
         return false
     }
-    let i = index_or_fail(r.clone(), id)?
+    let i = index_or_fail(r, id)?
     if !is_archived(r.items[i].lifecycle_state) {
         fail CapabilityError { why: "capability must be ARCHIVED before delete" }
     }
