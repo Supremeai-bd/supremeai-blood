@@ -1,7 +1,7 @@
 /// Unit tests for the capability_registry port. Expected values come from the upstream Python reference.
 namespace capability_registry
 
-priv fn mk(id: str, sig: str, st: LifecycleState) -> Capability {
+priv fn mk(move id: str, move sig: str, st: LifecycleState) -> Capability {
     Capability {
         capability_id: id,
         name: "name-${id}",
