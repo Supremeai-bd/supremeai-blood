@@ -1,0 +1,20 @@
+/// Port of `apps/core/adaptive_engine/governed_executor.py` (supremeai @ 9d5065c): `GovernedCapabilityExecutor.execute`.
+/// The event sink is a Python callable upstream; here each emitted event is appended to `events` as
+/// `TYPE/CAPABILITY/CORRELATION_ID/ERROR_CODE` (`-` when the payload has no error code, which covers `execution.started`).
+/// Out of slice: the async sink protocol (`await` on the sink result) and the bridge's own metric side effects.
+namespace governed_executor
+
+pub fn execute(reg: capability_registry.Registry, handlers: Vec<capability_node.HandlerEntry>, mut trace: Vec<str>, mut events: Vec<str>, sig: str, ctx: capability_node.NodeContext) -> capability_node.NodeResult {
+    events.push("execution.started/${sig}/${ctx.correlation_id}/-")
+    let result = capability_node.dispatch(reg, handlers, mut trace, sig.clone(), ctx.clone())
+    let code = match result.error_code.clone() {
+        .Some(c) => c,
+        .None => "-",
+    }
+    if result.ok {
+        events.push("execution.succeeded/${sig}/${ctx.correlation_id}/-")
+    } else {
+        events.push("execution.failed/${sig}/${ctx.correlation_id}/${code}")
+    }
+    result
+}

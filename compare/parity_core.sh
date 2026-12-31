@@ -26,6 +26,8 @@ suite tower_authz compare/corpus/tower_authz.txt compare/run_tower_authz_python.
 
 # capability_registry (lifecycle core, in-memory; JSON and float fields out of this slice).
 suite capability_registry compare/corpus/capability_registry.txt compare/run_capability_registry_python.py capability_registry_harness.main
+# capability_node (CapabilityNodeBridge + GovernedCapabilityExecutor; registry in-memory SQLite; record_usage traced).
+suite capability_node compare/corpus/capability_node.txt compare/run_capability_node_python.py capability_node_harness.main
 
 # mcp_skeleton (dispatch core: categories, manifest, ACT TypeError per UB-016, pure analyze handlers).
 suite mcp_skeleton compare/corpus/mcp_skeleton.txt compare/run_mcp_skeleton_python.py mcp_skeleton_harness.main

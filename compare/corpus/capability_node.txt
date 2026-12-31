@@ -1,0 +1,909 @@
+dispatch	sig.a	sig.a	t1
+reg	c0	sig.a	t1	ok	first
+reg	c0x	sig.a	t1	ok	dup-handler
+creg	c0c	sig.b	-
+creg	c0d	sig.b	t1
+dispatch	sig.b	sig.b	t1
+exec	sig.b	sig.b	t1
+exec	sig.a	sig.a	t2
+dispatch	sig.a	sig.b	t1
+exec	sig.e	sig.e	t1
+dispatch	sig.e	sig.e	t1
+dispatch	sig.d	sig.c	t1
+reg	c1	sig.d	t2	ok	42
+reg	c2	sig.h	t1	ok	42
+reg	c3	sig.d	t2	raise	boom
+exec	sig.e	sig.e	t1
+reg	c4	sig.e	t2	ok	42
+exec	sig.a	sig.a	t1
+reg	c5	sig.c	t1	raise	out 2
+reg	c6	sig.c	t2	raise	out-1
+dispatch	sig.c	sig.c	t2
+creg	c7	sig.c	-
+dispatch	sig.b	sig.b	t1
+exec	sig.h	sig.h	t1
+reg	c8	sig.h	t2	ok	bad input
+reg	c9	sig.c	t1	ok	bad input
+dispatch	sig.a	sig.d	t1
+reg	c10	sig.h	t1	raise	boom
+creg	c11	sig.f	t1
+reg	c12	sig.h	t1	ok	42
+dispatch	sig.b	sig.b	t2
+dispatch	sig.g	sig.h	t1
+dispatch	sig.c	sig.b	t2
+reg	c13	sig.a	-	raise	bad input
+exec	sig.c	sig.c	t2
+exec	sig.b	sig.b	t1
+creg	c14	sig.g	-
+dispatch	sig.c	sig.c	t1
+exec	sig.d	sig.d	t2
+dispatch	sig.b	sig.b	t1
+dispatch	sig.b	sig.b	t2
+dispatch	sig.g	sig.g	t2
+exec	sig.c	sig.c	t2
+reg	c15	sig.f	t1	ok	out-1
+dispatch	sig.h	sig.h	t2
+creg	c16	sig.g	t1
+exec	sig.h	sig.h	t1
+exec	sig.d	sig.d	t1
+dispatch	sig.e	sig.c	t2
+creg	c17	sig.c	t2
+exec	sig.b	sig.b	t2
+reg	c18	sig.a	t1	raise	out-1
+dispatch	sig.a	sig.a	t2
+exec	sig.g	sig.g	t1
+exec	sig.c	sig.c	t1
+exec	sig.a	sig.a	t1
+dispatch	sig.a	sig.a	t1
+reg	c11	sig.d	-	raise	boom
+exec	sig.h	sig.h	t2
+exec	sig.f	sig.f	t1
+dispatch	sig.h	sig.h	t2
+dispatch	sig.g	sig.x	t1
+dispatch	sig.f	sig.f	t2
+dispatch	sig.c	sig.c	t2
+reg	c19	sig.e	-	ok	out-1
+dispatch	sig.a	sig.a	t2
+dispatch	sig.h	sig.h	t1
+exec	sig.f	sig.a	t2
+exec	sig.f	sig.f	t1
+dispatch	sig.d	sig.d	t2
+dispatch	sig.c	sig.b	t1
+reg	c20	sig.a	t1	raise	out 2
+reg	c21	sig.e	-	ok	bad input
+dispatch	sig.a	sig.f	t1
+dispatch	sig.g	sig.g	t2
+exec	sig.b	sig.b	t1
+dispatch	sig.h	sig.h	t1
+dispatch	sig.a	sig.x	t1
+dispatch	sig.f	sig.f	t2
+dispatch	sig.c	sig.c	t1
+exec	sig.h	sig.h	t1
+creg	c22	sig.g	-
+exec	sig.g	sig.g	t2
+dispatch	sig.g	sig.g	t2
+dispatch	sig.c	sig.c	t1
+dispatch	sig.a	sig.a	t2
+exec	sig.a	sig.a	t2
+dispatch	sig.a	sig.f	t2
+creg	c23	sig.h	t1
+dispatch	sig.b	sig.b	t2
+exec	sig.g	sig.g	t2
+dispatch	sig.e	sig.d	t2
+creg	c24	sig.d	t1
+dispatch	sig.d	sig.d	t2
+creg	c25	sig.h	t1
+dispatch	sig.h	sig.h	t2
+dispatch	sig.b	sig.b	t2
+dispatch	sig.c	sig.x	t2
+reg	c26	sig.e	-	ok	42
+exec	sig.h	sig.e	t2
+reg	c27	sig.c	t2	ok	out-1
+reg	c28	sig.a	-	ok	out-1
+reg	c29	sig.h	t1	ok	boom
+dispatch	sig.f	sig.f	t1
+exec	sig.a	sig.a	t1
+dispatch	sig.e	sig.e	t2
+reg	c30	sig.c	t1	ok	out-1
+dispatch	sig.e	sig.d	t2
+reg	c31	sig.c	-	ok	out 2
+exec	sig.h	sig.h	t2
+creg	c32	sig.a	t1
+exec	sig.h	sig.h	t2
+dispatch	sig.c	sig.c	t2
+exec	sig.c	sig.c	t2
+reg	c33	sig.b	t1	raise	42
+reg	c34	sig.h	t2	ok	out-1
+reg	c35	sig.h	-	raise	42
+exec	sig.d	sig.f	t1
+exec	sig.f	sig.f	t2
+creg	c36	sig.e	t2
+dispatch	sig.b	sig.b	t2
+exec	sig.c	sig.c	t2
+exec	sig.d	sig.d	t2
+dispatch	sig.h	sig.h	t1
+exec	sig.c	sig.c	t1
+exec	sig.d	sig.d	t1
+creg	c37	sig.f	t2
+reg	c38	sig.a	-	raise	out-1
+creg	c39	sig.a	t2
+exec	sig.g	sig.g	t2
+reg	c40	sig.h	t1	ok	42
+exec	sig.e	sig.e	t1
+exec	sig.f	sig.f	t1
+dispatch	sig.d	sig.d	t2
+creg	c41	sig.h	-
+dispatch	sig.e	sig.e	t2
+dispatch	sig.a	sig.a	t2
+dispatch	sig.b	sig.g	t2
+exec	sig.e	sig.e	t2
+exec	sig.e	sig.e	t1
+dispatch	sig.b	sig.c	t2
+exec	sig.f	sig.f	t1
+creg	c42	sig.a	-
+dispatch	sig.b	sig.b	t1
+dispatch	sig.g	sig.c	t1
+dispatch	sig.h	sig.h	t2
+exec	sig.f	sig.f	t2
+exec	sig.h	sig.h	t1
+reg	c43	sig.f	t1	raise	out 2
+reg	c44	sig.b	t2	raise	out-1
+exec	sig.d	sig.d	t2
+dispatch	sig.c	sig.c	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.e	sig.e	t1
+reg	c45	sig.f	t1	raise	boom
+exec	sig.e	sig.g	t1
+reg	c46	sig.c	t2	ok	bad input
+creg	c47	sig.f	-
+dispatch	sig.d	sig.d	t2
+exec	sig.d	sig.d	t2
+reg	c48	sig.a	t1	ok	out-1
+reg	c49	sig.h	t2	raise	42
+reg	c50	sig.e	-	ok	out-1
+dispatch	sig.f	sig.f	t2
+dispatch	sig.g	sig.g	t1
+reg	c26	sig.a	t2	raise	out 2
+reg	c51	sig.h	-	raise	boom
+reg	c52	sig.b	-	raise	42
+exec	sig.d	sig.d	t2
+reg	c53	sig.b	-	raise	out-1
+creg	c54	sig.g	t2
+dispatch	sig.b	sig.b	t2
+exec	sig.f	sig.f	t2
+creg	c55	sig.h	t2
+exec	sig.a	sig.a	t2
+dispatch	sig.b	sig.b	t1
+exec	sig.g	sig.g	t2
+exec	sig.d	sig.d	t2
+exec	sig.c	sig.c	t2
+exec	sig.a	sig.a	t2
+dispatch	sig.e	sig.e	t2
+reg	c56	sig.g	-	ok	out 2
+dispatch	sig.b	sig.c	t1
+dispatch	sig.a	sig.b	t2
+reg	c57	sig.f	-	ok	bad input
+dispatch	sig.f	sig.f	t2
+exec	sig.g	sig.g	t1
+dispatch	sig.d	sig.d	t2
+reg	c58	sig.c	t2	ok	out-1
+dispatch	sig.a	sig.a	t2
+dispatch	sig.f	sig.b	t1
+dispatch	sig.c	sig.c	t2
+reg	c59	sig.d	t1	raise	42
+dispatch	sig.b	sig.b	t1
+creg	c60	sig.e	t1
+reg	c61	sig.g	t1	ok	out-1
+creg	c62	sig.b	t1
+exec	sig.e	sig.f	t1
+reg	c63	sig.h	t1	ok	boom
+reg	c64	sig.a	-	ok	boom
+exec	sig.g	sig.g	t1
+reg	c65	sig.g	-	ok	boom
+exec	sig.c	sig.c	t1
+dispatch	sig.f	sig.f	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.e	sig.e	t1
+dispatch	sig.h	sig.d	t1
+exec	sig.e	sig.f	t1
+dispatch	sig.d	sig.d	t2
+reg	c66	sig.h	t1	ok	bad input
+dispatch	sig.b	sig.b	t2
+dispatch	sig.g	sig.f	t2
+exec	sig.c	sig.c	t1
+reg	c67	sig.f	-	raise	bad input
+reg	c68	sig.f	-	ok	42
+dispatch	sig.f	sig.f	t2
+dispatch	sig.f	sig.f	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.h	sig.h	t1
+dispatch	sig.d	sig.d	t2
+exec	sig.a	sig.b	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.g	sig.g	t2
+reg	c69	sig.g	t1	ok	boom
+exec	sig.b	sig.b	t1
+reg	c70	sig.a	t1	raise	out 2
+reg	c71	sig.e	t1	raise	bad input
+reg	c72	sig.a	t1	raise	bad input
+reg	c73	sig.d	-	raise	out-1
+reg	c74	sig.h	-	ok	out-1
+exec	sig.d	sig.d	t2
+dispatch	sig.e	sig.e	t1
+dispatch	sig.f	sig.f	t1
+reg	c75	sig.d	t2	ok	out 2
+dispatch	sig.g	sig.g	t1
+reg	c76	sig.e	t2	ok	bad input
+reg	c77	sig.f	t2	ok	42
+creg	c78	sig.d	-
+reg	c79	sig.d	-	ok	out-1
+dispatch	sig.d	sig.d	t1
+dispatch	sig.f	sig.f	t1
+reg	c80	sig.a	t2	ok	boom
+reg	c81	sig.c	t2	raise	42
+reg	c82	sig.c	t1	ok	42
+exec	sig.h	sig.h	t1
+dispatch	sig.a	sig.c	t1
+creg	c83	sig.d	t1
+reg	c84	sig.a	-	raise	out 2
+dispatch	sig.e	sig.g	t2
+dispatch	sig.d	sig.d	t2
+exec	sig.a	sig.a	t1
+exec	sig.e	sig.g	t1
+dispatch	sig.f	sig.f	t1
+dispatch	sig.b	sig.b	t2
+exec	sig.h	sig.h	t2
+dispatch	sig.a	sig.a	t2
+creg	c85	sig.a	t2
+dispatch	sig.a	sig.f	t1
+dispatch	sig.e	sig.e	t1
+reg	c86	sig.b	t2	ok	out 2
+creg	c87	sig.b	-
+reg	c88	sig.h	t2	ok	42
+dispatch	sig.c	sig.c	t2
+exec	sig.d	sig.d	t1
+reg	c89	sig.d	-	raise	bad input
+reg	c90	sig.g	t1	ok	42
+dispatch	sig.c	sig.c	t1
+dispatch	sig.c	sig.c	t2
+exec	sig.c	sig.c	t1
+dispatch	sig.b	sig.g	t2
+exec	sig.e	sig.e	t1
+reg	c91	sig.f	t2	raise	out-1
+dispatch	sig.a	sig.a	t2
+dispatch	sig.e	sig.e	t1
+dispatch	sig.f	sig.f	t2
+exec	sig.e	sig.h	t2
+creg	c92	sig.d	t1
+creg	c93	sig.b	t1
+reg	c94	sig.h	t2	ok	boom
+dispatch	sig.f	sig.f	t2
+exec	sig.d	sig.a	t1
+dispatch	sig.h	sig.h	t2
+dispatch	sig.g	sig.g	t2
+exec	sig.b	sig.b	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.e	sig.e	t2
+dispatch	sig.f	sig.f	t1
+dispatch	sig.g	sig.g	t2
+dispatch	sig.a	sig.a	t1
+exec	sig.e	sig.e	t2
+dispatch	sig.c	sig.c	t2
+dispatch	sig.e	sig.e	t2
+exec	sig.d	sig.d	t2
+creg	c95	sig.g	-
+reg	c96	sig.e	t2	ok	out 2
+dispatch	sig.a	sig.a	t1
+dispatch	sig.g	sig.g	t2
+creg	c97	sig.f	t1
+reg	c98	sig.f	-	raise	out 2
+dispatch	sig.b	sig.b	t2
+reg	c99	sig.d	t2	ok	boom
+dispatch	sig.b	sig.g	t2
+dispatch	sig.b	sig.b	t1
+dispatch	sig.g	sig.g	t2
+creg	c100	sig.d	-
+dispatch	sig.e	sig.e	t1
+reg	c101	sig.g	t2	ok	out-1
+dispatch	sig.h	sig.h	t1
+dispatch	sig.a	sig.x	t1
+exec	sig.c	sig.x	t2
+dispatch	sig.a	sig.a	t1
+dispatch	sig.g	sig.g	t2
+reg	c102	sig.g	-	ok	bad input
+exec	sig.a	sig.a	t2
+creg	c103	sig.b	-
+reg	c104	sig.f	t1	raise	boom
+creg	c105	sig.d	t2
+exec	sig.e	sig.e	t1
+dispatch	sig.g	sig.g	t1
+dispatch	sig.d	sig.h	t2
+reg	c106	sig.e	t1	raise	bad input
+exec	sig.c	sig.c	t1
+reg	c107	sig.b	-	raise	bad input
+exec	sig.h	sig.h	t1
+dispatch	sig.h	sig.h	t1
+reg	c108	sig.e	t2	ok	out 2
+creg	c109	sig.c	t1
+reg	c110	sig.d	-	ok	42
+dispatch	sig.c	sig.c	t2
+dispatch	sig.b	sig.b	t1
+dispatch	sig.c	sig.c	t1
+dispatch	sig.h	sig.h	t1
+exec	sig.g	sig.f	t1
+exec	sig.a	sig.a	t2
+exec	sig.a	sig.a	t1
+reg	c111	sig.c	t1	ok	out 2
+reg	c112	sig.d	-	ok	boom
+dispatch	sig.c	sig.c	t1
+dispatch	sig.h	sig.h	t1
+dispatch	sig.g	sig.g	t2
+dispatch	sig.c	sig.c	t1
+creg	c113	sig.e	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.b	sig.b	t1
+creg	c114	sig.a	t1
+dispatch	sig.h	sig.h	t2
+reg	c115	sig.f	t2	raise	boom
+dispatch	sig.f	sig.f	t2
+dispatch	sig.h	sig.h	t1
+reg	c116	sig.b	t1	raise	out-1
+exec	sig.d	sig.d	t1
+exec	sig.f	sig.f	t1
+exec	sig.c	sig.d	t1
+reg	c117	sig.a	t1	ok	boom
+exec	sig.e	sig.e	t2
+reg	c118	sig.h	t1	ok	out-1
+exec	sig.f	sig.f	t2
+reg	c119	sig.d	t1	ok	out 2
+exec	sig.d	sig.d	t1
+reg	c120	sig.g	t1	raise	42
+dispatch	sig.b	sig.b	t2
+reg	c121	sig.h	-	ok	bad input
+creg	c122	sig.d	t2
+dispatch	sig.e	sig.e	t2
+exec	sig.b	sig.b	t2
+dispatch	sig.a	sig.a	t2
+reg	c123	sig.a	-	raise	out-1
+dispatch	sig.a	sig.e	t1
+reg	c124	sig.g	t2	raise	bad input
+creg	c125	sig.f	t1
+dispatch	sig.a	sig.g	t2
+dispatch	sig.d	sig.d	t2
+reg	c126	sig.d	t2	ok	42
+reg	c127	sig.d	t2	ok	out-1
+exec	sig.h	sig.h	t2
+exec	sig.e	sig.e	t2
+reg	c128	sig.f	t2	ok	out-1
+reg	c129	sig.f	t1	raise	bad input
+reg	c130	sig.e	t1	raise	out-1
+dispatch	sig.f	sig.f	t2
+dispatch	sig.h	sig.h	t2
+dispatch	sig.g	sig.g	t2
+dispatch	sig.g	sig.c	t2
+reg	c106	sig.b	-	ok	42
+exec	sig.g	sig.g	t2
+dispatch	sig.c	sig.c	t2
+exec	sig.d	sig.d	t1
+dispatch	sig.c	sig.h	t1
+exec	sig.a	sig.a	t1
+exec	sig.f	sig.f	t1
+dispatch	sig.h	sig.h	t2
+dispatch	sig.e	sig.e	t2
+reg	c131	sig.g	t1	ok	out 2
+dispatch	sig.g	sig.g	t2
+exec	sig.f	sig.f	t2
+reg	c132	sig.b	-	ok	boom
+dispatch	sig.g	sig.g	t2
+reg	c133	sig.g	-	raise	boom
+dispatch	sig.c	sig.c	t2
+dispatch	sig.h	sig.b	t2
+exec	sig.g	sig.g	t2
+exec	sig.d	sig.d	t2
+reg	c134	sig.h	t1	raise	42
+creg	c135	sig.g	t2
+dispatch	sig.d	sig.d	t1
+dispatch	sig.e	sig.e	t2
+exec	sig.b	sig.b	t1
+dispatch	sig.d	sig.d	t1
+creg	c136	sig.h	-
+dispatch	sig.h	sig.h	t2
+dispatch	sig.g	sig.g	t1
+exec	sig.g	sig.g	t1
+exec	sig.a	sig.a	t1
+reg	c137	sig.g	t2	raise	42
+dispatch	sig.b	sig.b	t1
+exec	sig.g	sig.g	t1
+dispatch	sig.a	sig.a	t2
+dispatch	sig.g	sig.f	t1
+exec	sig.b	sig.b	t1
+exec	sig.c	sig.d	t1
+dispatch	sig.d	sig.d	t2
+exec	sig.e	sig.e	t1
+dispatch	sig.a	sig.a	t2
+exec	sig.b	sig.b	t1
+exec	sig.a	sig.a	t2
+reg	c138	sig.f	t2	raise	out-1
+reg	c139	sig.h	-	ok	out 2
+dispatch	sig.c	sig.c	t1
+reg	c140	sig.b	-	raise	bad input
+reg	c141	sig.e	-	raise	out 2
+reg	c142	sig.a	t2	ok	boom
+dispatch	sig.a	sig.a	t2
+dispatch	sig.f	sig.f	t2
+dispatch	sig.f	sig.f	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.c	sig.c	t1
+dispatch	sig.f	sig.f	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.d	sig.d	t1
+exec	sig.a	sig.a	t1
+dispatch	sig.a	sig.a	t2
+dispatch	sig.h	sig.h	t1
+exec	sig.a	sig.a	t2
+dispatch	sig.d	sig.d	t1
+exec	sig.f	sig.h	t2
+reg	c143	sig.a	t2	ok	42
+reg	c144	sig.g	-	raise	bad input
+dispatch	sig.c	sig.c	t1
+exec	sig.c	sig.c	t1
+dispatch	sig.d	sig.c	t1
+dispatch	sig.f	sig.f	t2
+dispatch	sig.c	sig.c	t2
+reg	c145	sig.h	t1	ok	out-1
+reg	c146	sig.c	t1	ok	out-1
+exec	sig.b	sig.e	t2
+dispatch	sig.f	sig.f	t1
+exec	sig.c	sig.c	t1
+reg	c147	sig.d	t1	ok	out 2
+creg	c148	sig.c	t2
+dispatch	sig.d	sig.d	t2
+exec	sig.a	sig.a	t2
+dispatch	sig.a	sig.a	t1
+dispatch	sig.f	sig.f	t1
+creg	c149	sig.f	t1
+exec	sig.b	sig.b	t1
+reg	c150	sig.d	t2	ok	out-1
+exec	sig.f	sig.a	t2
+reg	c151	sig.d	t2	raise	bad input
+reg	c51	sig.h	t2	ok	42
+reg	c152	sig.a	t1	raise	boom
+exec	sig.d	sig.d	t2
+exec	sig.h	sig.h	t2
+dispatch	sig.d	sig.d	t1
+dispatch	sig.b	sig.b	t1
+exec	sig.d	sig.d	t1
+exec	sig.g	sig.g	t1
+exec	sig.c	sig.c	t2
+dispatch	sig.g	sig.g	t1
+reg	c153	sig.c	t1	ok	out-1
+dispatch	sig.c	sig.c	t1
+dispatch	sig.h	sig.h	t1
+exec	sig.a	sig.a	t2
+dispatch	sig.f	sig.f	t2
+dispatch	sig.g	sig.g	t1
+exec	sig.g	sig.g	t1
+dispatch	sig.g	sig.g	t2
+reg	c154	sig.f	t2	raise	out 2
+reg	c155	sig.a	t1	raise	boom
+exec	sig.g	sig.g	t1
+dispatch	sig.b	sig.d	t2
+dispatch	sig.e	sig.e	t1
+exec	sig.b	sig.g	t2
+reg	c156	sig.h	-	raise	out-1
+dispatch	sig.a	sig.a	t1
+exec	sig.c	sig.c	t2
+dispatch	sig.e	sig.e	t1
+creg	c157	sig.d	-
+dispatch	sig.f	sig.f	t1
+dispatch	sig.g	sig.f	t2
+creg	c158	sig.b	t1
+dispatch	sig.g	sig.g	t2
+dispatch	sig.a	sig.a	t2
+creg	c159	sig.a	t1
+reg	c160	sig.e	t2	ok	out-1
+reg	c161	sig.h	t1	ok	out-1
+creg	c162	sig.g	t1
+reg	c163	sig.a	t1	ok	out-1
+reg	c164	sig.e	t1	ok	bad input
+creg	c165	sig.d	t2
+dispatch	sig.g	sig.g	t2
+dispatch	sig.d	sig.d	t1
+reg	c166	sig.b	-	ok	out-1
+exec	sig.b	sig.b	t1
+reg	c167	sig.f	t1	ok	out-1
+exec	sig.d	sig.d	t2
+reg	c168	sig.d	t1	ok	out-1
+exec	sig.e	sig.e	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.g	sig.g	t2
+dispatch	sig.b	sig.b	t2
+creg	c169	sig.h	t1
+exec	sig.g	sig.g	t1
+reg	c170	sig.c	-	ok	boom
+dispatch	sig.g	sig.g	t1
+reg	c171	sig.d	-	ok	out 2
+exec	sig.a	sig.a	t1
+dispatch	sig.d	sig.d	t2
+dispatch	sig.h	sig.h	t2
+exec	sig.d	sig.e	t1
+reg	c172	sig.f	t2	raise	bad input
+exec	sig.a	sig.a	t2
+exec	sig.f	sig.f	t1
+dispatch	sig.d	sig.d	t1
+dispatch	sig.a	sig.a	t2
+reg	c173	sig.g	t1	raise	out 2
+reg	c174	sig.e	t2	raise	42
+creg	c175	sig.e	t1
+exec	sig.g	sig.g	t1
+dispatch	sig.d	sig.d	t2
+dispatch	sig.f	sig.f	t1
+exec	sig.h	sig.h	t1
+dispatch	sig.e	sig.h	t2
+dispatch	sig.h	sig.h	t2
+exec	sig.a	sig.b	t2
+exec	sig.b	sig.b	t1
+dispatch	sig.b	sig.e	t2
+reg	c176	sig.c	-	raise	out 2
+dispatch	sig.g	sig.g	t1
+exec	sig.g	sig.g	t2
+exec	sig.a	sig.a	t2
+exec	sig.b	sig.g	t2
+exec	sig.h	sig.h	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.f	sig.f	t1
+exec	sig.f	sig.f	t2
+exec	sig.d	sig.d	t2
+reg	c177	sig.a	-	ok	bad input
+dispatch	sig.d	sig.d	t2
+dispatch	sig.e	sig.e	t2
+reg	c178	sig.d	t1	ok	out-1
+exec	sig.h	sig.h	t2
+reg	c101	sig.a	t2	ok	bad input
+dispatch	sig.g	sig.g	t2
+dispatch	sig.f	sig.e	t2
+dispatch	sig.f	sig.f	t2
+dispatch	sig.f	sig.f	t1
+reg	c179	sig.f	t2	ok	42
+dispatch	sig.b	sig.b	t2
+exec	sig.e	sig.e	t2
+dispatch	sig.a	sig.a	t1
+creg	c180	sig.b	t1
+reg	c181	sig.c	-	raise	out 2
+dispatch	sig.h	sig.c	t2
+reg	c182	sig.f	t2	raise	out 2
+dispatch	sig.f	sig.f	t1
+reg	c183	sig.e	t1	ok	42
+creg	c184	sig.d	t1
+dispatch	sig.e	sig.e	t1
+reg	c185	sig.c	t1	ok	out-1
+dispatch	sig.d	sig.d	t1
+reg	c186	sig.a	t1	ok	bad input
+dispatch	sig.c	sig.c	t2
+exec	sig.a	sig.a	t1
+dispatch	sig.g	sig.g	t2
+exec	sig.b	sig.b	t2
+dispatch	sig.c	sig.c	t1
+dispatch	sig.d	sig.d	t2
+dispatch	sig.g	sig.a	t2
+creg	c187	sig.f	t1
+reg	c188	sig.e	t2	raise	42
+exec	sig.f	sig.f	t1
+dispatch	sig.a	sig.a	t2
+dispatch	sig.g	sig.d	t2
+dispatch	sig.f	sig.f	t2
+reg	c189	sig.h	t1	raise	out-1
+reg	c190	sig.f	t1	raise	out 2
+creg	c191	sig.b	t2
+dispatch	sig.c	sig.c	t2
+exec	sig.e	sig.f	t2
+exec	sig.f	sig.f	t2
+exec	sig.a	sig.a	t1
+reg	c192	sig.h	t2	raise	bad input
+creg	c193	sig.f	t1
+dispatch	sig.h	sig.h	t1
+reg	c194	sig.f	-	ok	boom
+exec	sig.g	sig.g	t2
+reg	c195	sig.a	t2	raise	42
+dispatch	sig.g	sig.g	t1
+exec	sig.d	sig.d	t2
+reg	c196	sig.h	t1	ok	out 2
+exec	sig.e	sig.a	t2
+dispatch	sig.f	sig.f	t1
+dispatch	sig.b	sig.b	t1
+reg	c197	sig.c	-	ok	bad input
+exec	sig.h	sig.h	t1
+dispatch	sig.g	sig.g	t2
+dispatch	sig.e	sig.e	t1
+dispatch	sig.d	sig.d	t1
+dispatch	sig.d	sig.d	t1
+creg	c198	sig.d	-
+dispatch	sig.c	sig.c	t2
+reg	c199	sig.a	-	raise	42
+exec	sig.f	sig.f	t2
+dispatch	sig.h	sig.h	t1
+exec	sig.b	sig.b	t1
+exec	sig.f	sig.f	t1
+dispatch	sig.e	sig.h	t2
+exec	sig.h	sig.h	t2
+reg	c200	sig.e	t2	ok	bad input
+reg	c201	sig.g	t1	ok	42
+dispatch	sig.g	sig.g	t1
+dispatch	sig.b	sig.b	t1
+exec	sig.g	sig.g	t1
+dispatch	sig.c	sig.h	t1
+reg	c202	sig.g	-	ok	bad input
+exec	sig.b	sig.b	t1
+exec	sig.h	sig.h	t2
+dispatch	sig.g	sig.g	t2
+exec	sig.e	sig.e	t1
+reg	c203	sig.g	t1	raise	bad input
+dispatch	sig.d	sig.d	t1
+dispatch	sig.b	sig.b	t2
+exec	sig.b	sig.b	t2
+dispatch	sig.f	sig.f	t2
+exec	sig.g	sig.h	t1
+reg	c204	sig.f	t2	raise	out-1
+exec	sig.g	sig.g	t1
+dispatch	sig.e	sig.d	t2
+dispatch	sig.f	sig.f	t1
+exec	sig.c	sig.c	t1
+dispatch	sig.e	sig.e	t1
+exec	sig.f	sig.f	t2
+creg	c205	sig.b	t2
+creg	c206	sig.g	t1
+dispatch	sig.h	sig.h	t1
+dispatch	sig.c	sig.a	t1
+dispatch	sig.h	sig.h	t2
+dispatch	sig.a	sig.a	t2
+dispatch	sig.d	sig.d	t1
+exec	sig.c	sig.c	t1
+dispatch	sig.h	sig.h	t2
+exec	sig.h	sig.h	t1
+reg	c207	sig.f	t2	raise	42
+dispatch	sig.a	sig.a	t2
+exec	sig.c	sig.c	t1
+creg	c208	sig.d	t1
+exec	sig.b	sig.b	t1
+reg	c209	sig.c	t1	raise	bad input
+reg	c210	sig.c	t1	raise	out-1
+dispatch	sig.e	sig.e	t2
+exec	sig.c	sig.e	t2
+exec	sig.b	sig.b	t2
+dispatch	sig.d	sig.d	t1
+exec	sig.e	sig.e	t1
+dispatch	sig.d	sig.d	t1
+reg	c211	sig.h	t2	ok	42
+exec	sig.a	sig.a	t1
+dispatch	sig.c	sig.c	t2
+dispatch	sig.e	sig.e	t1
+dispatch	sig.d	sig.d	t2
+dispatch	sig.d	sig.d	t2
+exec	sig.b	sig.b	t1
+dispatch	sig.d	sig.d	t2
+dispatch	sig.d	sig.d	t1
+creg	c212	sig.a	t1
+reg	c213	sig.g	-	ok	bad input
+exec	sig.h	sig.c	t1
+exec	sig.h	sig.h	t2
+exec	sig.a	sig.a	t1
+dispatch	sig.c	sig.c	t1
+dispatch	sig.h	sig.h	t2
+exec	sig.e	sig.b	t1
+exec	sig.f	sig.f	t2
+reg	c214	sig.f	t1	raise	bad input
+dispatch	sig.a	sig.d	t1
+exec	sig.g	sig.g	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.h	sig.h	t2
+creg	c215	sig.d	-
+creg	c216	sig.d	-
+dispatch	sig.a	sig.a	t2
+dispatch	sig.g	sig.g	t1
+creg	c217	sig.f	t2
+dispatch	sig.d	sig.d	t2
+exec	sig.b	sig.c	t2
+reg	c218	sig.e	-	raise	boom
+dispatch	sig.b	sig.b	t1
+reg	c219	sig.b	t2	raise	bad input
+dispatch	sig.g	sig.g	t1
+dispatch	sig.b	sig.b	t2
+dispatch	sig.h	sig.h	t1
+dispatch	sig.h	sig.h	t2
+dispatch	sig.f	sig.f	t2
+dispatch	sig.b	sig.b	t2
+dispatch	sig.f	sig.f	t1
+reg	c220	sig.g	t2	raise	out 2
+dispatch	sig.b	sig.h	t2
+dispatch	sig.c	sig.c	t1
+dispatch	sig.a	sig.a	t2
+exec	sig.c	sig.c	t2
+exec	sig.d	sig.d	t1
+exec	sig.e	sig.e	t1
+reg	c221	sig.f	t1	raise	boom
+reg	c222	sig.a	t2	raise	out-1
+exec	sig.a	sig.a	t1
+exec	sig.a	sig.b	t1
+dispatch	sig.f	sig.f	t2
+reg	c223	sig.d	-	ok	boom
+reg	c224	sig.h	t2	raise	out-1
+dispatch	sig.b	sig.b	t2
+dispatch	sig.e	sig.e	t1
+reg	c225	sig.e	-	ok	out-1
+exec	sig.b	sig.a	t2
+exec	sig.d	sig.d	t1
+dispatch	sig.b	sig.b	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.h	sig.h	t1
+exec	sig.e	sig.f	t1
+dispatch	sig.b	sig.b	t1
+reg	c226	sig.d	-	raise	out 2
+exec	sig.h	sig.e	t2
+exec	sig.a	sig.a	t2
+dispatch	sig.a	sig.a	t2
+dispatch	sig.f	sig.f	t1
+dispatch	sig.e	sig.e	t2
+reg	c227	sig.d	t2	raise	42
+exec	sig.g	sig.g	t1
+dispatch	sig.g	sig.g	t1
+exec	sig.e	sig.e	t1
+dispatch	sig.b	sig.b	t2
+exec	sig.c	sig.c	t2
+dispatch	sig.c	sig.e	t1
+reg	c228	sig.g	t1	raise	boom
+exec	sig.b	sig.b	t2
+creg	c229	sig.e	-
+reg	c230	sig.g	-	ok	out-1
+reg	c231	sig.c	t2	ok	bad input
+dispatch	sig.b	sig.a	t2
+dispatch	sig.h	sig.h	t2
+reg	c232	sig.h	t2	raise	42
+reg	c233	sig.a	t2	raise	out 2
+exec	sig.g	sig.g	t1
+dispatch	sig.d	sig.d	t1
+exec	sig.f	sig.f	t2
+reg	c234	sig.g	t2	ok	42
+dispatch	sig.e	sig.d	t1
+dispatch	sig.d	sig.d	t1
+reg	c235	sig.c	t2	ok	bad input
+exec	sig.e	sig.e	t1
+dispatch	sig.h	sig.h	t2
+exec	sig.g	sig.g	t1
+dispatch	sig.c	sig.c	t2
+reg	c236	sig.c	t2	ok	out 2
+dispatch	sig.d	sig.f	t1
+exec	sig.e	sig.e	t1
+exec	sig.g	sig.g	t1
+exec	sig.e	sig.e	t2
+reg	c237	sig.e	t1	ok	boom
+reg	c238	sig.g	-	raise	42
+exec	sig.c	sig.c	t1
+dispatch	sig.d	sig.d	t1
+dispatch	sig.a	sig.a	t2
+exec	sig.f	sig.f	t2
+exec	sig.d	sig.d	t1
+reg	c239	sig.g	-	ok	boom
+dispatch	sig.d	sig.d	t2
+dispatch	sig.d	sig.d	t2
+creg	c240	sig.c	t2
+reg	c241	sig.d	t2	raise	out 2
+dispatch	sig.h	sig.h	t2
+exec	sig.g	sig.g	t1
+creg	c242	sig.a	t2
+exec	sig.d	sig.d	t1
+reg	c243	sig.c	t1	raise	boom
+exec	sig.a	sig.a	t1
+exec	sig.f	sig.f	t2
+dispatch	sig.c	sig.e	t2
+dispatch	sig.e	sig.e	t2
+dispatch	sig.h	sig.h	t1
+reg	c244	sig.d	t2	raise	42
+exec	sig.d	sig.d	t2
+reg	c245	sig.f	t1	raise	out 2
+exec	sig.a	sig.g	t1
+reg	c246	sig.e	t1	raise	out 2
+exec	sig.d	sig.d	t2
+exec	sig.g	sig.g	t1
+reg	c247	sig.d	t1	raise	out 2
+exec	sig.e	sig.e	t1
+exec	sig.g	sig.g	t2
+dispatch	sig.h	sig.h	t2
+dispatch	sig.e	sig.e	t2
+exec	sig.c	sig.g	t2
+dispatch	sig.f	sig.f	t2
+dispatch	sig.h	sig.h	t1
+creg	c248	sig.e	t1
+exec	sig.h	sig.h	t1
+dispatch	sig.a	sig.a	t1
+creg	c249	sig.g	t1
+exec	sig.h	sig.h	t2
+exec	sig.h	sig.h	t2
+dispatch	sig.g	sig.g	t2
+reg	c250	sig.c	t1	raise	boom
+dispatch	sig.b	sig.b	t2
+dispatch	sig.e	sig.e	t1
+dispatch	sig.g	sig.g	t1
+dispatch	sig.h	sig.h	t2
+reg	c251	sig.e	t2	ok	bad input
+reg	c252	sig.d	t1	ok	boom
+reg	c253	sig.a	t1	ok	42
+reg	c254	sig.d	-	ok	out 2
+exec	sig.f	sig.f	t1
+dispatch	sig.e	sig.e	t1
+exec	sig.d	sig.d	t2
+dispatch	sig.h	sig.h	t1
+exec	sig.g	sig.g	t2
+exec	sig.d	sig.f	t1
+dispatch	sig.b	sig.x	t2
+dispatch	sig.e	sig.e	t1
+dispatch	sig.b	sig.b	t2
+exec	sig.g	sig.g	t1
+exec	sig.f	sig.f	t2
+exec	sig.e	sig.f	t2
+reg	c255	sig.e	t2	ok	boom
+dispatch	sig.c	sig.c	t2
+dispatch	sig.f	sig.f	t2
+exec	sig.e	sig.e	t1
+dispatch	sig.a	sig.a	t1
+dispatch	sig.e	sig.e	t2
+exec	sig.a	sig.d	t1
+reg	c256	sig.g	t2	raise	out 2
+dispatch	sig.e	sig.e	t2
+reg	c257	sig.c	t2	raise	out-1
+exec	sig.f	sig.f	t1
+dispatch	sig.c	sig.c	t2
+reg	c258	sig.c	t1	ok	boom
+dispatch	sig.b	sig.b	t2
+dispatch	sig.g	sig.g	t2
+exec	sig.b	sig.b	t2
+reg	c259	sig.d	t1	raise	bad input
+reg	c260	sig.d	-	raise	boom
+dispatch	sig.b	sig.b	t1
+dispatch	sig.g	sig.g	t1
+dispatch	sig.e	sig.e	t1
+exec	sig.d	sig.d	t2
+dispatch	sig.g	sig.g	t2
+reg	c261	sig.d	t1	ok	boom
+reg	c262	sig.e	t1	raise	boom
+exec	sig.f	sig.f	t2
+creg	c263	sig.f	t2
+exec	sig.d	sig.d	t2
+dispatch	sig.a	sig.a	t2
+creg	c264	sig.f	t1
+exec	sig.g	sig.g	t2
+exec	sig.g	sig.g	t1
+dispatch	sig.d	sig.d	t1
+reg	c265	sig.e	t1	raise	boom
+exec	sig.g	sig.h	t2
+dispatch	sig.e	sig.e	t2
+reg	c266	sig.b	t1	raise	boom
+exec	sig.b	sig.f	t1
+creg	c267	sig.h	-
+exec	sig.g	sig.g	t2
+exec	sig.b	sig.b	t1
+dispatch	sig.d	sig.b	t1
+exec	sig.f	sig.f	t2
+exec	sig.e	sig.e	t2
+exec	sig.b	sig.b	t1
+reg	c268	sig.b	t2	ok	boom
+reg	c269	sig.f	-	raise	out-1
+exec	sig.c	sig.c	t2
+exec	sig.h	sig.c	t2
+exec	sig.c	sig.g	t2
+reg	c270	sig.g	t2	ok	boom
+exec	sig.f	sig.b	t1
+dispatch	sig.h	sig.h	t1
+reg	c271	sig.f	-	ok	out 2
+dispatch	sig.c	sig.c	t1
+exec	sig.d	sig.d	t2
+creg	c272	sig.h	-
+dispatch	sig.e	sig.e	t1
+reg	c273	sig.d	t2	ok	bad input
+dispatch	sig.f	sig.f	t1
+exec	sig.b	sig.b	t1
+exec	sig.h	sig.h	t1
+reg	c274	sig.g	-	ok	42
+reg	c275	sig.e	t1	ok	out 2
