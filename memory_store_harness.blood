@@ -243,7 +243,7 @@ pub fn run(input: str) -> str fails { regex.Refused } {
         let f = line.split("\t")
         let op = f[0]
         if op == "reset" {
-            store = memory_store.CanonicalMemoryStore.new()?
+            store.reset()
             out.push("ok\n")
         } else if op == "save_conv" {
             let cid = parse_json_str(f[1])
@@ -254,7 +254,8 @@ pub fn run(input: str) -> str fails { regex.Refused } {
             let style = parse_json_opt_str(f[6])
             let meta = parse_json_opt_meta(f[7])
             let now = parse_f64_or(f[8], 0.0)
-            match store.save_conversation(cid, uid, title, summary, lang, style, meta, now) {
+            let res = store.save_conversation(cid, uid, title, summary, lang, style, meta, now)
+            match res {
                 .Ok { receipt } => {
                     let u = fmt_f64(receipt.updated_at, 2u64)
                     out.push("ok|${receipt.id}|${u}\n")
@@ -267,15 +268,16 @@ pub fn run(input: str) -> str fails { regex.Refused } {
         } else if op == "get_conv" {
             let cid = parse_json_str(f[1])
             let uid = parse_json_opt_str(f[2])
-            match store.get_conversation(cid, uid) {
+            let res = store.get_conversation(cid, uid)
+            match res {
                 .None => out.push("none\n"),
-                .Some(view) => {
-                    let tj = jstr(view.conv.title)
-                    let sj = jstr(view.conv.summary)
-                    let cr = fmt_f64(view.conv.created_at, 2u64)
-                    let up = fmt_f64(view.conv.updated_at, 2u64)
-                    let ms = fmt_msgs(view.messages)
-                    out.push("${view.conv.id}|${view.conv.user_id}|${tj}|${sj}|${view.conv.language_pref}|${view.conv.response_style}|${cr}|${up}|${ms}\n")
+                .Some(cv) => {
+                    let tj = jstr(cv.conv.title)
+                    let sj = jstr(cv.conv.summary)
+                    let cr = fmt_f64(cv.conv.created_at, 2u64)
+                    let up = fmt_f64(cv.conv.updated_at, 2u64)
+                    let ms = fmt_msgs(cv.messages)
+                    out.push("${cv.conv.id}|${cv.conv.user_id}|${tj}|${sj}|${cv.conv.language_pref}|${cv.conv.response_style}|${cr}|${up}|${ms}\n")
                 },
             }
         } else if op == "recent" {
@@ -305,7 +307,8 @@ pub fn run(input: str) -> str fails { regex.Refused } {
             let mid = f[10]
             let cnow = parse_f64_or(f[11], 0.0)
             let mnow = parse_f64_or(f[12], 0.0)
-            match store.append_canonical_message(cid, role, content, uid, prov, model, seq, meta, title, mid, cnow, mnow) {
+            let res = store.append_canonical_message(cid, role, content, uid, prov, model, seq, meta, title, mid, cnow, mnow)
+            match res {
                 .Ok { message } => {
                     let cr = fmt_f64(message.created_at, 2u64)
                     out.push("ok|${message.id}|${message.sequence_no}|${message.role}|${cr}\n")
@@ -319,7 +322,8 @@ pub fn run(input: str) -> str fails { regex.Refused } {
             let uid = parse_json_str(f[1])
             let en = f[2] == "1"
             let now = parse_f64_or(f[3], 0.0)
-            match store.set_personal_memory_consent(uid, en, now) {
+            let res = store.set_personal_memory_consent(uid, en, now)
+            match res {
                 .Ok { enabled, updated_at } => {
                     let eb = if enabled { "1" } else { "0" }
                     let u = fmt_f64(updated_at, 2u64)
@@ -333,7 +337,8 @@ pub fn run(input: str) -> str fails { regex.Refused } {
         } else if op == "get_pstate" {
             let uid = parse_json_str(f[1])
             let inc = f[2] == "1"
-            match store.get_personal_memory_state(uid, inc) {
+            let res = store.get_personal_memory_state(uid, inc)
+            match res {
                 .Ok { state } => {
                     let eb = if state.enabled { "1" } else { "0" }
                     let u = match state.updated_at {
@@ -367,7 +372,8 @@ pub fn run(input: str) -> str fails { regex.Refused } {
         } else if op == "clear_personal" {
             let uid = parse_json_str(f[1])
             let mk = parse_json_opt_str(f[2])
-            match store.clear_personal_memory(uid, mk) {
+            let res = store.clear_personal_memory(uid, mk)
+            match res {
                 .Ok { deleted } => out.push("ok|${deleted}\n"),
                 .Err { err } => {
                     let es = fmt_err(err)
@@ -382,7 +388,8 @@ pub fn run(input: str) -> str fails { regex.Refused } {
             let scid = parse_json_opt_str(f[5])
             let fid = f[6]
             let now = parse_f64_or(f[7], 0.0)
-            match store.upsert_user_memory(uid, mk, mv, conf, scid, fid, now) {
+            let res = store.upsert_user_memory(uid, mk, mv, conf, scid, fid, now)
+            match res {
                 .None => out.push("blocked\n"),
                 .Some(rec) => {
                     let u = fmt_f64(rec.updated_at, 2u64)
