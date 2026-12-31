@@ -345,7 +345,7 @@ pub fn Store.list_signals(s: Store, q: SignalQuery) -> Vec<str> {
     let i: u64 = 0
     while i < s.signals.len() {
         let keep = true
-        if q.use_user && !user_matches(s.signals[i].user_id.clone(), q.user.clone()) {
+        if q.use_user && !user_matches(s.signals[i].user_id.clone(), q.user) {
             keep = false
         }
         if keep {
