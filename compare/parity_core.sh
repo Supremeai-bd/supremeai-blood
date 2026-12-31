@@ -32,3 +32,6 @@ suite mcp_skeleton compare/corpus/mcp_skeleton.txt compare/run_mcp_skeleton_pyth
 
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main
 suite mcp_allowlist compare/corpus/mcp_allowlist.txt compare/run_mcp_allowlist_python.py mcp_allowlist_harness.main
+
+# health_model (pure part: normaliser, severity, composite, consumers, regression; SQL and record() out of slice).
+suite health_model compare/corpus/health_model.txt compare/run_health_model_python.py health_model_harness.main

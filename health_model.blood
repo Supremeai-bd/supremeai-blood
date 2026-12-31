@@ -1,0 +1,215 @@
+/// Port of the pure part of `apps/core/adaptive_engine/health_model.py` (supremeai @ 9d5065c).
+///
+/// In scope: the canonical status vocabulary and its normaliser (`normalize_health_status`), the severity
+/// order, the worst-wins roll-up (`composite_status`), the top memory consumers, and memory regression
+/// detection. Each of these runs on a list of latest snapshots that the caller passes in.
+/// Out of scope (SQL and side effects): `HealthAggregator` schema, `record()` (insert plus the
+/// deployment-correlation log branch), `latest()`, and `all_latest()` (the latest-per-resource SQL join).
+///
+/// Differences, all deliberate:
+/// - Memory is integer milli-MB (`mem_milli`, thousandths of a MB). Python floats become exact integers.
+///   Threshold: `cur > base * tol` (tol in percent) becomes `cur * 100 > base * tol_pct` (exact).
+///   Ratio: `round(cur / base, 2)` becomes the integer hundredths of `cur * 100 / base`, rounded half-to-even.
+///   Python's binary floats can disagree with the exact value at float-boundary cases; those cases are in
+///   `compare/corpus/health_model_precision.txt`, which is not run in CI.
+/// - `normalize_health_status`: trim, exact alias, then the alias of the lowercased input (as Python).
+///   `str.lower()` and `trim()` are checked on ASCII only; the corpus is ASCII.
+/// - The latest-per-resource list keeps the order of each resource's last update (remove, then append).
+///   Python's SQL join has no order, so the driver uses the same rule. This order only matters for ties in
+///   `consumers`, and ties keep input order (Python's stable sort with `reverse=True`).
+/// - `detect_memory_regression` with a zero baseline and a non-zero current memory raises ZeroDivisionError
+///   upstream (UB-022). The port reproduces that as `exception=ZeroDivisionError` for the whole call.
+/// - `_SEVERITY` keeps the upstream gaps (0, 1, 2, 4, 5); the enum has no WARNING or CRITICAL members, since they
+///   are aliases of DEGRADED and UNHEALTHY in upstream.
+namespace health_model
+
+@derive(Copy, Eq) pub enum HealthStatus {
+    HEALTHY,
+    DEGRADED,
+    UNHEALTHY,
+    MAINTENANCE,
+    UNKNOWN,
+}
+
+/// One latest snapshot. `has_mem` false means `memory_current_mb is None`.
+pub struct Snap {
+    pub resource_id: str,
+    pub status: HealthStatus,
+    pub has_mem: bool,
+    pub mem_milli: u64,
+}
+
+/// The canonical wire value (lowercase), as `HealthStatus.value` in Python.
+pub fn wire(s: HealthStatus) -> str {
+    match s {
+        .HEALTHY => "healthy",
+        .DEGRADED => "degraded",
+        .UNHEALTHY => "unhealthy",
+        .MAINTENANCE => "maintenance",
+        .UNKNOWN => "unknown",
+    }
+}
+
+/// `_SEVERITY` from upstream.
+pub fn severity(s: HealthStatus) -> u64 {
+    match s {
+        .HEALTHY => 0,
+        .MAINTENANCE => 1,
+        .UNKNOWN => 2,
+        .DEGRADED => 4,
+        .UNHEALTHY => 5,
+    }
+}
+
+/// The alias table of upstream `HEALTH_STATUS_ALIASES`. Every spelling in it is listed once here.
+priv fn alias(t: str) -> Option<HealthStatus> {
+    if t == "healthy" || t == "HEALTHY" || t == "ready" || t == "ok" || t == "up" || t == "pass" {
+        .Some(.HEALTHY)
+    } else if t == "degraded" || t == "DEGRADED" || t == "WARNING" {
+        .Some(.DEGRADED)
+    } else if t == "unhealthy" || t == "UNHEALTHY" || t == "CRITICAL" || t == "not_ready" || t == "down" {
+        .Some(.UNHEALTHY)
+    } else if t == "fail" || t == "error" || t == "unreachable" {
+        .Some(.UNHEALTHY)
+    } else if t == "maintenance" || t == "MAINTENANCE" {
+        .Some(.MAINTENANCE)
+    } else if t == "unknown" || t == "UNKNOWN" || t == "not_configured" || t == "" {
+        .Some(.UNKNOWN)
+    } else {
+        .None
+    }
+}
+
+/// `normalize_health_status` for a string: trim; exact alias; else the alias of the lowercased text
+/// (Python lowers only the input, so "Warning" stays unknown because the table key is "WARNING").
+/// `None` is the Python `UnknownHealthStatus`.
+pub fn normalize(text: str) -> Option<HealthStatus> {
+    let t = text.trim()
+    match alias(t) {
+        .Some(s) => .Some(s),
+        .None => alias(t.lower()),
+    }
+}
+
+/// `composite_status`: worst severity wins; an empty list is UNKNOWN.
+pub fn composite(snaps: Vec<Snap>) -> HealthStatus {
+    if snaps.len() == 0 {
+        return .UNKNOWN
+    }
+    let worst = snaps[0].status
+    let i: u64 = 1
+    while i < snaps.len() {
+        if severity(snaps[i].status) > severity(worst) {
+            worst = snaps[i].status
+        }
+        i = i + 1
+    }
+    worst
+}
+
+/// Keep the snapshots for every resource except `rid`, in order (the list order rule from the header).
+pub fn without(move snaps: Vec<Snap>, rid: str) -> Vec<Snap> {
+    let out: Vec<Snap> = []
+    for x in move snaps {
+        if x.resource_id != rid {
+            out.push(move x)
+        }
+    }
+    out
+}
+
+/// Insert index `idx` into `order` before the first entry whose memory is strictly smaller (stable descending).
+priv fn insert_desc(move order: Vec<u64>, idx: u64, snaps: Vec<Snap>) -> Vec<u64> {
+    let pos = order.len()
+    let k: u64 = 0
+    let found = false
+    while k < order.len() && !found {
+        if snaps[order[k]].mem_milli < snaps[idx].mem_milli {
+            pos = k
+            found = true
+        }
+        k = k + 1
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    let placed = false
+    for x in move order {
+        if j == pos {
+            out.push(idx)
+            placed = true
+        }
+        out.push(x)
+        j = j + 1
+    }
+    if !placed {
+        out.push(idx)
+    }
+    out
+}
+
+/// `top_memory_consumers(limit)`: the indices of snapshots with a memory value, sorted by memory descending,
+/// ties in input order, then sliced as Python does (`[:limit]`, so a negative limit drops from the end).
+pub fn consumers(snaps: Vec<Snap>, limit: i64) -> Vec<u64> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < snaps.len() {
+        if snaps[i].has_mem {
+            order = insert_desc(move order, i, snaps)
+        }
+        i = i + 1
+    }
+    let n = order.len().to_i64()
+    let take = if limit >= 0 {
+        if limit < n { limit } else { n }
+    } else {
+        let r = n + limit
+        if r > 0 { r } else { 0 }
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    while j < take.to_u64() {
+        out.push(order[j])
+        j = j + 1
+    }
+    out
+}
+
+/// Integer division rounded half-to-even (Python `round(Fraction)`).
+priv fn round_half_even(num: u64, den: u64) -> u64 {
+    let q = num / den
+    let r2 = (num % den) * 2
+    if r2 > den {
+        q + 1
+    } else if r2 == den && q % 2 == 1 {
+        q + 1
+    } else {
+        q
+    }
+}
+
+/// Outcome of `detect_memory_regression`: flagged entries, or the upstream ZeroDivisionError.
+pub enum RegressOutcome {
+    Flagged(Vec<u64>),
+    ZeroBaseline,
+}
+
+/// `detect_memory_regression(baseline, tolerance=tol_pct/100)`. `flagged` holds indices into `snaps`.
+/// Each entry is `(index, hundredths of the ratio)`, encoded as `index * 1000000 + hundredths` to keep one Vec of u64.
+pub fn regression(snaps: Vec<Snap>, base_milli: u64, tol_pct: u64) -> RegressOutcome {
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < snaps.len() {
+        let cur = snaps[i].mem_milli
+        if snaps[i].has_mem && cur > 0 {
+            if base_milli == 0 {
+                return .ZeroBaseline
+            }
+            if cur * 100 > base_milli * tol_pct {
+                let hund = round_half_even(cur * 100, base_milli)
+                out.push(i * 1000000 + hund)
+            }
+        }
+        i = i + 1
+    }
+    .Flagged(out)
+}

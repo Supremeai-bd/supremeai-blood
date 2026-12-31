@@ -1,0 +1,122 @@
+/// Parity harness for the health_model port. Script lines (TAB-separated), one output line each:
+///   norm<TAB>TEXT                       -> norm=<wire> | norm=err
+///   reset                               -> reset (clears the latest-per-resource list)
+///   snap<TAB>RID<TAB>STATUS<TAB>MEM     -> ok | err   (MEM is milli-MB or "-"; a known status replaces RID,
+///                                          moving it to the end of the list)
+///   composite                           -> composite=<wire>
+///   consumers<TAB>LIMIT                 -> consumers=RID:MEM,... | consumers=none
+///   regress<TAB>BASE_MILLI<TAB>TOL_PCT  -> regress=RID:CUR:HUNDREDTHS,... | regress=none | exception=ZeroDivisionError
+/// Format matches `compare/run_health_model_python.py`. Blank lines are skipped.
+namespace health_model_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn num(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+/// "RID:MEM" for the snapshot at `idx`.
+priv fn entry(snaps: Vec<health_model.Snap>, idx: u64) -> str {
+    let r = snaps[idx].resource_id.clone()
+    let m = snaps[idx].mem_milli
+    "${r}:${m}"
+}
+
+priv fn flag_entry(snaps: Vec<health_model.Snap>, idx: u64, hund: u64) -> str {
+    let r = snaps[idx].resource_id.clone()
+    let m = snaps[idx].mem_milli
+    "${r}:${m}:${hund}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let snaps: Vec<health_model.Snap> = []
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "norm" {
+                match health_model.normalize(f[1]) {
+                    .Some(s) => out.push("norm=${health_model.wire(s)}"),
+                    .None => out.push("norm=err"),
+                }
+            } else if op == "reset" {
+                snaps = []
+                out.push("reset")
+            } else if op == "snap" {
+                let rid = f[1].clone()
+                match health_model.normalize(f[2]) {
+                    .Some(st) => {
+                        let has = f[3] != "-"
+                        let mem: u64 = if has { num(f[3]) } else { 0 }
+                        snaps = health_model.without(move snaps, rid)
+                        snaps.push(health_model.Snap { resource_id: rid, status: st, has_mem: has, mem_milli: mem })
+                        out.push("ok")
+                    },
+                    .None => out.push("err"),
+                }
+            } else if op == "composite" {
+                out.push("composite=${health_model.wire(health_model.composite(snaps))}")
+            } else if op == "consumers" {
+                let idxs = health_model.consumers(snaps, inum(f[1]))
+                if idxs.len() == 0 {
+                    out.push("consumers=none")
+                } else {
+                    let body = ""
+                    let first = true
+                    for i in idxs {
+                        if !first {
+                            body.push(",")
+                        }
+                        first = false
+                        body.push(entry(snaps, i))
+                    }
+                    out.push("consumers=${body}")
+                }
+            } else if op == "regress" {
+                match health_model.regression(snaps, num(f[1]), num(f[2])) {
+                    .ZeroBaseline => out.push("exception=ZeroDivisionError"),
+                    .Flagged(xs) => {
+                        if xs.len() == 0 {
+                            out.push("regress=none")
+                        } else {
+                            let body = ""
+                            let first = true
+                            for x in xs {
+                                if !first {
+                                    body.push(",")
+                                }
+                                first = false
+                                body.push(flag_entry(snaps, x / 1000000, x % 1000000))
+                            }
+                            out.push("regress=${body}")
+                        }
+                    },
+                }
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
