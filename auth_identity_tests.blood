@@ -10,8 +10,9 @@ test "is_registered_user_id and extract_token (incl. UB-121b/c)" {
     assert !auth_identity.is_registered_user_id("usr-guest-1234")
 
     assert auth_identity.extract_token("Bearer tok123", "fallback") == "tok123"
-    // UB-121(b): empty Bearer does not fall back to X-SupremeAI-Key
-    assert auth_identity.extract_token("Bearer   ", "fallback") == ""
+    // UB-121(b): .strip() strips trailing space on "Bearer   " before startswith("bearer "),
+    // so it falls back to X-SupremeAI-Key; tab-separated "Bearer\ttok" also falls back.
+    assert auth_identity.extract_token("Bearer   ", "fallback") == "fallback"
     assert auth_identity.extract_token("Basic abc", "fallback") == "fallback"
 }
 

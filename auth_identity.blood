@@ -8,8 +8,9 @@
 ///   (a) `resolve_user_id()` calls `verified_guest_claims()` on the guest cookie and then
 ///       immediately delegates to `resolve_user_id_from_token()`, which calls `verify_key()`
 ///       and `verified_guest_claims()` again (redundant triple HMAC/DB verification).
-///   (b) `extract_token()` returns `""` on `"Authorization: Bearer   "` without falling
-///       back to `X-SupremeAI-Key`, whereas non-Bearer `Authorization` headers fall back.
+///   (b) `extract_token()` calls `.strip()` before checking `startswith("bearer ")`,
+///       so `"Authorization: Bearer   "` strips to `"Bearer"` and falls back to
+///       `X-SupremeAI-Key`, and RFC-allowed tab-separated `"Bearer\t<tok>"` also falls back.
 ///   (c) `is_registered_user_id()` accepts only lowercase UUIDs (`[a-f0-9]`), while
 ///       `resolve_user_id_from_token()` accepts mixed-case `usr-<UUID>` and lowercases it;
 ///       admin clients (`"admin"`, `"studio-admin"`, `"usr-admin-primary"`) bypass the
