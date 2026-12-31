@@ -75,7 +75,26 @@ def plat_op_line():
     return f"plat\t{rng.randrange(2)}\t{pick(PLAT_HOSTS)}"
 
 
+MODEL_RAW = ["gpt-4", "gpt-4o", "gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4-turbo", "gpt-4-turbo-preview",
+             "gpt-3.5-turbo", "claude-3.5", "claude-3-5-sonnet", "claude-3-5-sonnet-20241022", "claude-3-5-haiku",
+             "claude-3-opus", "claude-3", "gemini-1.5-pro", "gemini-2.0-flash", "gemini-2.0-flash-exp", "gemini-pro",
+             "gemini", "deepseek-chat", "deepseek-coder", "llama3-70b-groq", "llama", "mistral", "GPT-4O", " gpt-4o ",
+             "c", "g", "gpt", "unknown-model", "foo", "", "   ", "llama-3-70b-x", "Mistral-Large"]
+PROVIDER_RAW = ["openai", "OpenAI", " anthropic ", "gemini", "google", "groq", "together", "togetherai", "azure-openai",
+                "ollama", "mistral-large", "metaplex", "meta-llama", "unknown", "", "   ", "claude", "deepseek-ai",
+                "x", "GOOGLE"]
+
+
+def brand_op_line():
+    r = rng.random()
+    if r < 0.5:
+        return f"model\t{pick(MODEL_RAW + ['-'])}"
+    return f"provider\t{pick(PROVIDER_RAW + ['-'])}"
+
+
 def op_line():
+    if rng.random() < 0.15:
+        return brand_op_line()
     if rng.random() < 0.25:
         return plat_op_line()
     if rng.random() < 0.4:

@@ -1,0 +1,156 @@
+/// Port of the pure part of `apps/core/utils/branding.py` (supremeai @ 9d5065c).
+///
+/// The two static tables keep upstream's insertion order, which decides partial matches (the first entry wins).
+/// `raw` is `str | None` upstream; here it is `Option<str>`. Python `(raw or "").strip().lower()` is `normalize`.
+/// Out of slice: `sync_from_db` (database and config service); the port has no mutable global tables.
+namespace branding
+
+pub struct Pair {
+    pub id: str,
+    pub label: str,
+}
+
+pub struct ModelEntry {
+    pub id: str,
+    pub label: str,
+    pub family: str,
+}
+
+/// `PROVIDER_DISPLAY`, in upstream order.
+pub fn provider_table() -> Vec<Pair> {
+    let t: Vec<Pair> = []
+    t.push(Pair { id: "openai", label: "SupremeAI Core" })
+    t.push(Pair { id: "google", label: "SupremeAI Vision" })
+    t.push(Pair { id: "gemini", label: "SupremeAI Vision" })
+    t.push(Pair { id: "anthropic", label: "SupremeAI Reason" })
+    t.push(Pair { id: "claude", label: "SupremeAI Reason" })
+    t.push(Pair { id: "deepseek", label: "SupremeAI Deep" })
+    t.push(Pair { id: "groq", label: "SupremeAI Llama" })
+    t.push(Pair { id: "together", label: "SupremeAI Collective" })
+    t.push(Pair { id: "togetherai", label: "SupremeAI Collective" })
+    t.push(Pair { id: "ollama", label: "SupremeAI Local" })
+    t.push(Pair { id: "mistral", label: "SupremeAI Mistral" })
+    t.push(Pair { id: "meta", label: "SupremeAI Llama" })
+    t.push(Pair { id: "llama", label: "SupremeAI Llama" })
+    t
+}
+
+/// `MODEL_DISPLAY`, in upstream order.
+pub fn model_table() -> Vec<ModelEntry> {
+    let t: Vec<ModelEntry> = []
+    t.push(ModelEntry { id: "gpt-4", label: "SupremeAI Core", family: "core" })
+    t.push(ModelEntry { id: "gpt-4o", label: "SupremeAI Core", family: "core" })
+    t.push(ModelEntry { id: "gpt-4o-mini", label: "SupremeAI Core Mini", family: "core" })
+    t.push(ModelEntry { id: "gpt-4-turbo", label: "SupremeAI Core Turbo", family: "core" })
+    t.push(ModelEntry { id: "gpt-3.5-turbo", label: "SupremeAI Spark", family: "spark" })
+    t.push(ModelEntry { id: "claude-3.5", label: "SupremeAI Reason", family: "reason" })
+    t.push(ModelEntry { id: "claude-3-5-sonnet", label: "SupremeAI Reason", family: "reason" })
+    t.push(ModelEntry { id: "claude-3-5-haiku", label: "SupremeAI Spark", family: "spark" })
+    t.push(ModelEntry { id: "claude-3-opus", label: "SupremeAI Reason Pro", family: "reason" })
+    t.push(ModelEntry { id: "claude-3", label: "SupremeAI Reason", family: "reason" })
+    t.push(ModelEntry { id: "gemini-1.5-pro", label: "SupremeAI Vision", family: "vision" })
+    t.push(ModelEntry { id: "gemini-2.0-flash", label: "SupremeAI Vision Flash", family: "vision" })
+    t.push(ModelEntry { id: "gemini-pro", label: "SupremeAI Vision", family: "vision" })
+    t.push(ModelEntry { id: "gemini", label: "SupremeAI Vision", family: "vision" })
+    t.push(ModelEntry { id: "deepseek-chat", label: "SupremeAI Deep", family: "deep" })
+    t.push(ModelEntry { id: "deepseek-coder", label: "SupremeAI Deep Coder", family: "deep" })
+    t.push(ModelEntry { id: "llama3-70b-groq", label: "SupremeAI Llama", family: "llama" })
+    t.push(ModelEntry { id: "llama", label: "SupremeAI Llama", family: "llama" })
+    t.push(ModelEntry { id: "mistral", label: "SupremeAI Mistral", family: "mistral" })
+    t
+}
+
+/// `(raw or "").strip().lower()`.
+priv fn normalize(raw: str) -> str {
+    let t = raw.trim().clone()
+    t.lower()
+}
+
+/// Python `s.startswith(p)` at byte offset `at`.
+priv fn matches_at(s: str, at: u64, p: str) -> bool {
+    if at + p.len() > s.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < p.len() {
+        if std.text.byte(s, at + i).to_u64() != std.text.byte(p, i).to_u64() {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+/// Python `s.startswith(p)`.
+priv fn starts_with(s: str, p: str) -> bool {
+    matches_at(s, 0, p)
+}
+
+/// Python `needle in hay`.
+priv fn contains(hay: str, needle: str) -> bool {
+    let start: u64 = 0
+    while start + needle.len() <= hay.len() {
+        if matches_at(hay, start, needle) {
+            return true
+        }
+        start = start + 1
+    }
+    false
+}
+
+/// `get_model_display_name(raw)`: exact key first, then the first entry (table order) where the key starts
+/// with the entry id, or the entry id starts with the key. Falls back to "SupremeAI Core".
+pub fn get_model_display_name(raw: Option<str>) -> str {
+    let text = match raw {
+        .Some(r) => r,
+        .None => "",
+    }
+    if text == "" {
+        return "SupremeAI Core"
+    }
+    let key = normalize(text)
+    let models = model_table()
+    let i: u64 = 0
+    while i < models.len() {
+        if models[i].id == key {
+            return models[i].label.clone()
+        }
+        i = i + 1
+    }
+    let j: u64 = 0
+    while j < models.len() {
+        if starts_with(key, models[j].id) || starts_with(models[j].id, key) {
+            return models[j].label.clone()
+        }
+        j = j + 1
+    }
+    "SupremeAI Core"
+}
+
+/// `get_provider_display_name(raw)`: exact key, then the first table id contained in the key, else "SupremeAI".
+pub fn get_provider_display_name(raw: Option<str>) -> str {
+    let text = match raw {
+        .Some(r) => r,
+        .None => "",
+    }
+    if text == "" {
+        return "SupremeAI"
+    }
+    let key = normalize(text)
+    let providers = provider_table()
+    let i: u64 = 0
+    while i < providers.len() {
+        if providers[i].id == key {
+            return providers[i].label.clone()
+        }
+        i = i + 1
+    }
+    let j: u64 = 0
+    while j < providers.len() {
+        if contains(key, providers[j].id) {
+            return providers[j].label.clone()
+        }
+        j = j + 1
+    }
+    "SupremeAI"
+}

@@ -31,8 +31,15 @@ _core = types.ModuleType("core")
 _core_config = types.ModuleType("core.config")
 _core_config.settings = _settings
 _core.config = _core_config
+_core_services = types.ModuleType("core.services")
+_config_service = types.ModuleType("core.services.config_service")
+_config_service.ConfigService = object  # only sync_from_db uses it (out of slice)
+_core.services = _core_services
+_core_services.config_service = _config_service
 sys.modules["core"] = _core
 sys.modules["core.config"] = _core_config
+sys.modules["core.services"] = _core_services
+sys.modules["core.services.config_service"] = _config_service
 
 # platform_detect reads the filesystem (/.dockerenv) and the hostname. Both are set per op.
 _platform_state = {"docker": False, "host": "host-a"}
@@ -44,6 +51,7 @@ api_key_resolver = load("api_key_resolver")
 client_ip = load("client_ip")
 environment = load("environment")
 platform_detect = load("platform_detect")
+branding = load("branding")
 
 
 class _Client:
@@ -129,6 +137,10 @@ def run_op(line):
         return "str=" + environment.supabase_service_key()
     if op == "db_url":
         return "str=" + environment.database_url()
+    if op == "model":
+        return "model=" + branding.get_model_display_name(dash(f[1]))
+    if op == "provider":
+        return "provider=" + branding.get_provider_display_name(dash(f[1]))
     if op == "plat":
         _platform_state["docker"] = f[1] == "1"
         _platform_state["host"] = f[2]
