@@ -6,6 +6,10 @@
 ///   promote<TAB>ID<TAB>NOW                                   -> record | err
 ///   archive<TAB>ID<TAB>NOW                                   -> record | err
 ///   delete<TAB>ID                                            -> true | false | err
+///   new                                                      -> ok (empty registry)
+///   regx<TAB>ID<TAB>SIG<TAB>STATE<TAB>TIER<TAB>TENANT|-<TAB>NOW<TAB>CATEGORY<TAB>OWNER -> ok | err
+///   list<TAB>STATE|~<TAB>CATEGORY|~<TAB>TIER|~<TAB>OWNER|~<TAB>TENANT|~<TAB>LIMIT -> records (created_at DESC) joined by ";", or "-"
+///       "~" = no filter; a negative LIMIT returns every row
 /// `-` in PROMOTED and ARCHIVED means None. Format matches `compare/run_capability_registry_python.py`.
 namespace capability_registry_harness
 
@@ -131,6 +135,86 @@ priv fn op_delete(mut reg: capability_registry.Registry, f: [str]) -> str fails 
     "false"
 }
 
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn join_semi(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(";")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn none_empty(s: str) -> str {
+    if s == "~" {
+        ""
+    } else {
+        s.clone()
+    }
+}
+
+priv fn op_regx(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let cid = f[1].clone()
+    let st = state_of(f[3].clone())?
+    let tier = tier_of(f[4].clone())?
+    let tenant: Option<str> = .None
+    if f[5] != "-" {
+        tenant = .Some(f[5].clone())
+    }
+    let now = f[6].clone()
+    let c = capability_registry.Capability {
+        capability_id: cid.clone(),
+        name: "name-${cid}",
+        purpose: "purpose-${cid}",
+        version: "0.1.0",
+        signature: f[2].clone(),
+        category: f[7].clone(),
+        execution_method: "in_process",
+        security_level: "standard",
+        lifecycle_state: st,
+        runtime_tier: tier,
+        source: "internal",
+        owner: f[8].clone(),
+        tenant_id: tenant,
+        created_at: now.clone(),
+        updated_at: now,
+        promoted_at: .None,
+        archived_at: .None,
+    }
+    capability_registry.Registry.register(mut reg, move c)?
+    "ok"
+}
+
+priv fn op_list(reg: capability_registry.Registry, f: [str]) -> str {
+    let unlimited = inum(f[6].clone()) < 0
+    let cap: u64 = 0
+    if !unlimited {
+        cap = unum(f[6].clone())
+    }
+    let rows = capability_registry.Registry.list(reg, none_empty(f[1].clone()), none_empty(f[2].clone()), none_empty(f[3].clone()), none_empty(f[4].clone()), none_empty(f[5].clone()), cap, unlimited)
+    let texts: Vec<str> = []
+    let i: u64 = 0
+    while i < rows.len() {
+        texts.push(fmt(rows[i].clone()))
+        i = i + 1
+    }
+    join_semi(texts)
+}
+
 priv fn run(text: str) -> str {
     let reg = capability_registry.Registry.empty()
     let out = ""
@@ -150,6 +234,13 @@ priv fn run(text: str) -> str {
                 out.push(op_promote(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
             } else if op == "archive" {
                 out.push(op_archive(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "new" {
+                reg = capability_registry.Registry.empty()
+                out.push("ok")
+            } else if op == "regx" {
+                out.push(op_regx(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "list" {
+                out.push(op_list(reg, f))
             } else if op == "delete" {
                 out.push(op_delete(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
             } else {

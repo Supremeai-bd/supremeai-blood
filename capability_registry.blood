@@ -9,7 +9,9 @@
 /// - the JSON-backed fields (`inputs`, `outputs`, `dependencies`, `permissions`, `resource_requirements`,
 ///   `verification_strategy`, `provenance`, `activation_metadata`) and the float metrics (`quality_score`,
 ///   `success_rate`, `usage_count`, and `record_usage`), which need a Blood JSON/float model first;
-/// - `list` and `search_for_requirement` (ordering by `created_at` ties, and the search ranking);
+/// - `search_for_requirement` (the ranking uses `quality_score` and `usage_count`, which are float metrics);
+/// - `list` is in this slice: filters, `created_at` DESC (insertion sort; the corpus has unique created_at values),
+///   LIMIT (negative means every row);
 /// - the SQLite schema, the singleton accessor, and `uuid`/`datetime` defaults (ids and clocks are inputs here).
 ///
 /// Differences, all deliberate:
@@ -416,3 +418,54 @@ pub fn Registry.delete(mut r: Registry, id: str) -> bool fails { CapabilityError
     remove_at(mut r, i)
     true
 }
+
+/// Tenant filter as in the SQL: `(tenant_id IS NULL OR tenant_id = ?)`. An empty filter means no filter.
+priv fn tenant_ok(t: Option<str>, want: str) -> bool {
+    if want.is_empty() {
+        return true
+    }
+    match t {
+        .None => true,
+        .Some(x) => x == want,
+    }
+}
+
+/// Python `CapabilityRegistry.list`: AND of the given filters ("" = no filter), newest `created_at` first (ties keep
+/// insertion order), then LIMIT (`unlimited` = a negative limit).
+pub fn Registry.list(r: Registry, state: str, category: str, tier: str, owner: str, tenant: str, limit: u64, unlimited: bool) -> Vec<Capability> {
+    let matched: Vec<Capability> = []
+    let i: u64 = 0
+    while i < r.items.len() {
+        let c = r.items[i].clone()
+        let ok_state = state.is_empty() || LifecycleState.as_str(c.lifecycle_state) == state
+        let ok_tier = tier.is_empty() || RuntimeTier.as_str(c.runtime_tier) == tier
+        let ok_cat = category.is_empty() || c.category == category
+        let ok_owner = owner.is_empty() || c.owner == owner
+        if ok_state && ok_tier && ok_cat && ok_owner && tenant_ok(c.tenant_id.clone(), tenant) {
+            matched.push(c)
+        }
+        i = i + 1
+    }
+    let n: u64 = matched.len()
+    let p: u64 = 1
+    while p < n {
+        let j = p
+        while j > 0 && (std.text.cmp(matched[j - 1].created_at, matched[j].created_at) is std.Ordering.Less) {
+            matched.swap(j, j - 1)
+            j -= 1
+        }
+        p = p + 1
+    }
+    let take: u64 = n
+    if !unlimited && limit < n {
+        take = limit
+    }
+    let out: Vec<Capability> = []
+    let k: u64 = 0
+    while k < take {
+        out.push(matched[k].clone())
+        k = k + 1
+    }
+    out
+}
+

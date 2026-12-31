@@ -114,6 +114,36 @@ ops.append(f"trans\tbl1\tARCHIVED\t{now()}")
 ops.append(f"trans\tbl1\tIDEA\t{now()}")
 ops.append("get\tbl1")
 
+# --- list section: a fresh table, unique created_at per row (ORDER BY created_at DESC has no ties), category/owner set.
+import random as _random
+
+_rng = _random.Random(20270103)
+LIST_CATS = ["tool", "agent", "workflow"]
+LIST_OWNERS = ["sys", "u1", "u2"]
+ops.append("new")
+for i in range(36):
+    cid = f"L{i:02d}"
+    st = STATES[i % len(STATES)]
+    tr = TIERS[i % len(TIERS)]
+    tenant = ["-", "tnA", "tnB"][i % 3]
+    created = f"2026-03-{1 + i // 12:02d}T10:{i:02d}:00+00:00"
+    ops.append("\t".join(["regx", cid, f"lsig.{i:02d}", st, tr, tenant, created, LIST_CATS[i % 3], LIST_OWNERS[i % 3]]))
+for i in range(0, 36, 5):
+    ops.append(f"trans\tL{i:02d}\tPROPOSED\t2026-04-01T00:00:{i:02d}+00:00")
+ops.append("regx\tL00\tlsig.dup\tIDEA\tWARM\t-\t2026-03-09T00:00:00+00:00\ttool\tsys")  # duplicate id -> err
+ops.append("regx\tLX1\tlsig.00\tIDEA\tWARM\t-\t2026-03-09T00:00:01+00:00\ttool\tsys")  # duplicate signature -> err
+for _ in range(90):
+    def _pick(values):
+        return "~" if _rng.random() < 0.6 else _rng.choice(values)
+
+    st = _pick(STATES)
+    cat = _pick(LIST_CATS)
+    tier = _pick(TIERS)
+    owner = _pick(LIST_OWNERS)
+    tenant = _pick(["tnA", "tnB"])
+    limit = _rng.choice([-1, 0, 1, 3, 10, 50])
+    ops.append("\t".join(["list", st, cat, tier, owner, tenant, str(limit)]))
+
 with open(os.path.join(HERE, "corpus", "capability_registry.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(ops) + "\n")
 print(f"wrote {len(ops)} ops")
