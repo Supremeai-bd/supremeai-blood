@@ -1,0 +1,167 @@
+/// Differential parity harness for `route_arbiter.blood` vs
+/// `reference/python/gateway_pkg/service/route_arbiter.py`.
+namespace route_arbiter_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_str(),
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_i64(),
+        .None => Option.None,
+    }
+}
+
+priv fn parse_slot(v: std.json.Value) -> route_arbiter.ArbiterSlot {
+    route_arbiter.ArbiterSlot {
+        provider: get_str(v, "provider", ""),
+        name: get_str(v, "name", ""),
+        rank_latency_ms: get_f64(v, "rank_latency_ms", 0.0),
+        remaining_free: get_opt_i64(v, "remaining_free"),
+        free_limit: get_opt_i64(v, "free_limit"),
+        consecutive_failures: get_i64(v, "consecutive_failures", 0),
+        vision_ok: get_bool(v, "vision_ok", true),
+    }
+}
+
+priv fn dispatch(line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req: std.json.Value = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "choose_best_route" {
+        let has_squad = get_bool(req, "has_squad", true)
+        let slots: Vec<route_arbiter.ArbiterSlot> = []
+        match obj_get(req, "slots") {
+            .Some(sv) => match sv {
+                .List { items } => {
+                    let i: u64 = 0
+                    while i < items.len() {
+                        slots.push(parse_slot(items.get(i)))
+                        i = i + 1
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let d = route_arbiter.choose_best_route(
+            slots,
+            has_squad,
+            get_str(req, "requested_model", ""),
+            get_opt_str(req, "preferred_provider"),
+            get_bool(req, "stealth_available", false),
+            get_bool(req, "has_image", false),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("route_type", d.route_type)
+        w.field_str("target_latency_ms", std.text.fmt_f64_fixed_ties_even(d.target_latency_ms, 1u64))
+        w.field_bool("allow_stealth_fallback", d.allow_stealth_fallback)
+        w.key("candidates")
+        w.begin_array()
+        for c in d.candidate_slots {
+            w.str("${c.provider}:${c.name}")
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

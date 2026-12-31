@@ -1,0 +1,331 @@
+/// Port of `apps/gateway/service/route_arbiter.py` (supremeai @ 9d5065c):
+/// dynamic multi-provider route arbiter composing `adaptive_routing.route_score`,
+/// enforcing relay-only / API-only model contracts, per-model latency targets &
+/// provider cascades, vision isolation (`VISION_PROVIDERS`), primary vs fallback
+/// independent stable ranking, and stealth fallback rules.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-092:
+///   (a) `choose_best_route` accepts `adaptive_routes` and completely ignores it.
+///   (b) `MODEL_LATENCY_THRESHOLDS_MS` defines `"supremeai-fast"`, `"supremeai-reasoning"`,
+///       and `"supremeai-deep-research"`, which are missing from `MODEL_PROVIDER_CASCADES`
+///       and therefore fall through to the default cascade (placing `"kilo"` last).
+///   (c) `API_ONLY_MODELS` (`"supremeai-api"`, `"supremeai/api"`) returns candidate slots in
+///       raw squad insertion order WITHOUT sorting by `route_score`.
+///   (d) Normal-model `provider_sequence` skips `prov == preferred_provider` even when
+///       `preferred_provider` was filtered out of primary for `has_image=True`.
+namespace route_arbiter
+
+pub struct ArbiterSlot {
+    pub provider: str,
+    pub name: str,
+    pub rank_latency_ms: f64,
+    pub remaining_free: Option<i64>,
+    pub free_limit: Option<i64>,
+    pub consecutive_failures: i64,
+    pub vision_ok: bool,
+}
+
+pub struct CandidateSlot {
+    pub provider: str,
+    pub name: str,
+    pub score: f64,
+}
+
+pub struct RoutingDecision {
+    pub route_type: str,
+    pub target_latency_ms: f64,
+    pub allow_stealth_fallback: bool,
+    pub candidate_slots: Vec<CandidateSlot>,
+}
+
+// ---------------------------------------------------------------------------
+// Policy tables
+// ---------------------------------------------------------------------------
+
+priv fn is_relay_only(m: str) -> bool {
+    m == "supremeai-web"
+        || m == "supremeai/web"
+        || m == "supremeai-webhook"
+        || m == "supremeai/webhook"
+        || m == "supremeai/stealth"
+        || m == "supremeai/ghost_gemini"
+        || m == "supremeai/web_session"
+}
+
+priv fn is_api_only(m: str) -> bool {
+    m == "supremeai-api" || m == "supremeai/api"
+}
+
+priv fn is_vision_provider(p: str) -> bool {
+    p == "gemini" || p == "openai" || p == "openrouter"
+}
+
+pub fn model_latency_threshold_ms(model_clean: str) -> f64 {
+    if model_clean == "supreme-spark" || model_clean == "supremeai-spark" || model_clean == "supremeai-fast" {
+        1500.0
+    } else if model_clean == "supreme-core" || model_clean == "supremeai-api" {
+        1800.0
+    } else if model_clean == "supreme-reason" || model_clean == "supremeai-reasoning" || model_clean == "supremeai-web" {
+        2000.0
+    } else if model_clean == "supreme-deep" || model_clean == "supremeai-deep-research" {
+        2500.0
+    } else {
+        1800.0
+    }
+}
+
+priv fn model_provider_cascade(model_clean: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if model_clean == "supreme-spark" || model_clean == "supremeai-spark" {
+        out.push("groq")
+        out.push("kilo")
+        out.push("sambanova")
+        out.push("gemini")
+        out.push("openrouter")
+    } else if model_clean == "supreme-reason" {
+        out.push("gemini")
+        out.push("kilo")
+        out.push("openrouter")
+        out.push("groq")
+        out.push("mistral")
+    } else if model_clean == "supreme-deep" {
+        out.push("openrouter")
+        out.push("kilo")
+        out.push("gemini")
+        out.push("groq")
+        out.push("mistral")
+    } else if model_clean == "supreme-core" {
+        out.push("groq")
+        out.push("kilo")
+        out.push("gemini")
+        out.push("openrouter")
+        out.push("sambanova")
+        out.push("mistral")
+    } else if model_clean == "supremeai-web" {
+        out.push("ghost_gemini")
+        out.push("web_session")
+        out.push("stealth")
+    } else if model_clean == "supremeai-api" {
+        out.push("groq")
+        out.push("kilo")
+        out.push("gemini")
+        out.push("openrouter")
+        out.push("sambanova")
+        out.push("mistral")
+        out.push("openai")
+    } else {
+        // Default cascade (UB-092(b): supremeai-fast/reasoning/deep-research fall through here)
+        out.push("groq")
+        out.push("gemini")
+        out.push("openrouter")
+        out.push("sambanova")
+        out.push("mistral")
+        out.push("kilo")
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Squad query & stable descending sort
+// ---------------------------------------------------------------------------
+
+priv fn has_name(seen: [str], name: str) -> bool {
+    for x in seen {
+        if x == name {
+            return true
+        }
+    }
+    false
+}
+
+priv fn slot_score(slot: ArbiterSlot, target_latency: f64) -> f64 {
+    let snap = adaptive_routing.RouteSnapshot {
+        name: slot.name.clone(),
+        available: true,
+        latency_ms: slot.rank_latency_ms,
+        remaining: slot.remaining_free,
+        limit: slot.free_limit,
+        failures: slot.consecutive_failures,
+    }
+    match adaptive_routing.route_score(snap, target_latency) {
+        .Some(sc) => sc,
+        .None => -1000000.0,
+    }
+}
+
+/// Stable descending sort by `score` (matches Python `sorted(..., key=sort_key, reverse=True)`).
+priv fn sort_desc_stable(items: [CandidateSlot]) -> Vec<CandidateSlot> {
+    let n = items.len()
+    let used: Vec<bool> = []
+    for _i in 0..n {
+        used.push(false)
+    }
+    let out: Vec<CandidateSlot> = []
+    for _step in 0..n {
+        let best_idx: u64 = 0
+        let has_best = false
+        let best_score: f64 = 0.0
+        for i in 0..n {
+            if !used[i] {
+                // Strictly `>` preserves earlier insertion order on exact ties (stable sort).
+                if !has_best || items[i].score > best_score {
+                    has_best = true
+                    best_idx = i
+                    best_score = items[i].score
+                }
+            }
+        }
+        if has_best {
+            let new_used: Vec<bool> = []
+            for j in 0..n {
+                new_used.push(used[j] || j == best_idx)
+            }
+            used = move new_used
+            out.push(CandidateSlot {
+                provider: items[best_idx].provider.clone(),
+                name: items[best_idx].name.clone(),
+                score: items[best_idx].score,
+            })
+        }
+    }
+    out
+}
+
+/// Mirrors `FederationSquad.get_candidate_slots(provider, vision=has_image)` over explicit slots.
+priv fn collect_matching_slots(
+    slots: [ArbiterSlot],
+    query_provider: str,
+    vision: bool,
+    filter_vision_providers: bool,
+    target_latency: f64,
+    mut seen: Vec<str>,
+    mut dest: Vec<CandidateSlot>,
+) {
+    let is_auto = query_provider == "auto"
+    for s in slots {
+        if !is_auto && s.provider != query_provider {
+            continue
+        }
+        if vision && !s.vision_ok {
+            continue
+        }
+        if filter_vision_providers && vision && !is_vision_provider(s.provider) {
+            continue
+        }
+        if !has_name(seen, s.name) {
+            seen.push(s.name.clone())
+            dest.push(CandidateSlot {
+                provider: s.provider.clone(),
+                name: s.name.clone(),
+                score: slot_score(s, target_latency),
+            })
+        }
+    }
+}
+
+/// Port of `DynamicRouteArbiter.choose_best_route(...)`.
+pub fn choose_best_route(
+    slots: [ArbiterSlot],
+    has_squad: bool,
+    requested_model: str,
+    preferred_provider: Option<str>,
+    stealth_available: bool,
+    has_image: bool,
+) -> RoutingDecision {
+    let raw_model = if requested_model.is_empty() { "auto" } else { requested_model.clone() }
+    let model_clean = std.text.trim(raw_model).lower()
+    let target_latency = model_latency_threshold_ms(model_clean)
+
+    // 1. Relay-only models
+    if is_relay_only(model_clean) {
+        let empty: Vec<CandidateSlot> = []
+        return RoutingDecision {
+            route_type: "stealth-webhook",
+            target_latency_ms: target_latency,
+            allow_stealth_fallback: true,
+            candidate_slots: move empty,
+        }
+    }
+
+    let pref = match preferred_provider {
+        .Some(p) => p.clone(),
+        .None => "",
+    }
+    let has_specific_pref = !pref.is_empty() && pref != "auto" && pref != "stealth"
+
+    // 2. API-only models (UB-092(c): no `route_score` sorting!)
+    if is_api_only(model_clean) {
+        let candidates: Vec<CandidateSlot> = []
+        let seen: Vec<str> = []
+        if has_squad && has_specific_pref {
+            collect_matching_slots(slots, pref, has_image, true, target_latency, mut seen, mut candidates)
+        }
+        if has_squad {
+            collect_matching_slots(slots, "auto", has_image, true, target_latency, mut seen, mut candidates)
+        }
+        return RoutingDecision {
+            route_type: "api-pool",
+            target_latency_ms: target_latency,
+            allow_stealth_fallback: false,
+            candidate_slots: move candidates,
+        }
+    }
+
+    // 3. Normal models: independent primary + fallback cascades, each stably sorted desc by `route_score`
+    let candidates: Vec<CandidateSlot> = []
+    if has_squad {
+        let seen: Vec<str> = []
+        let primary: Vec<CandidateSlot> = []
+        let fallback: Vec<CandidateSlot> = []
+
+        if has_specific_pref {
+            collect_matching_slots(slots, pref, has_image, true, target_latency, mut seen, mut primary)
+        }
+
+        let seq = model_provider_cascade(model_clean)
+        for prov in seq {
+            if has_image && !is_vision_provider(prov) {
+                continue
+            }
+            if prov == pref {
+                continue
+            }
+            collect_matching_slots(slots, prov, has_image, false, target_latency, mut seen, mut fallback)
+        }
+
+        // Tertiary: remaining healthy squad `auto` slots
+        collect_matching_slots(slots, "auto", has_image, true, target_latency, mut seen, mut fallback)
+
+        let sorted_primary = sort_desc_stable(primary)
+        let sorted_fallback = sort_desc_stable(fallback)
+        for c in sorted_primary {
+            candidates.push(CandidateSlot {
+                provider: c.provider.clone(),
+                name: c.name.clone(),
+                score: c.score,
+            })
+        }
+        for c in sorted_fallback {
+            candidates.push(CandidateSlot {
+                provider: c.provider.clone(),
+                name: c.name.clone(),
+                score: c.score,
+            })
+        }
+    }
+
+    let allow_stealth = stealth_available && !has_image
+    let route_type = if allow_stealth && candidates.len() == 0 {
+        "stealth-webhook"
+    } else {
+        "api-pool"
+    }
+
+    RoutingDecision {
+        route_type: move route_type,
+        target_latency_ms: target_latency,
+        allow_stealth_fallback: allow_stealth,
+        candidate_slots: move candidates,
+    }
+}
