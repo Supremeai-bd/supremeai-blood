@@ -50,6 +50,11 @@ jobs:
           set -o pipefail
           blood test 2>&1 | tee build/blood-test.log
 
+      - name: TEMP debug test output
+        if: failure()
+        run: |
+          grep -v '^\s*$' build/blood-test.log | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
+
       - name: Python vs Blood parity
         run: |
           set -o pipefail
