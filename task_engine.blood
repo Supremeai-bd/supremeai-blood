@@ -194,12 +194,12 @@ priv fn with_fields(r: TaskRecord, state: TaskState, plan: Vec<str>, artifacts: 
         risk_level: r.risk_level.clone(),
         correlation: r.correlation.clone(),
         created_by: r.created_by.clone(),
-        tenant_id: r.tenant_id.clone(),
-        audit_id: r.audit_id.clone(),
+        tenant_id: r.tenant_id,
+        audit_id: r.audit_id,
         error: error.clone(),
         created_sec: r.created_sec,
         updated_sec: updated,
-        started_sec: r.started_sec.clone(),
+        started_sec: r.started_sec,
         completed_sec: completed.clone(),
     }
 }
@@ -250,8 +250,8 @@ pub fn TaskEngine.submit(e: TaskEngine, task_id: str, goal: str, owner: TaskOwne
         risk_level: risk.clone(),
         correlation: corr,
         created_by: created_by.clone(),
-        tenant_id: tenant.clone(),
-        audit_id: audit.clone(),
+        tenant_id: tenant,
+        audit_id: audit,
         error: .None,
         created_sec: now,
         updated_sec: now,
@@ -333,7 +333,7 @@ pub fn TaskEngine.list(e: TaskEngine, state: str, owner: str, tenant: str, unlim
     while i < e.records.len() {
         let ok_state = state.is_empty() || TaskState.wire(e.records[i].state) == state
         let ok_owner = owner.is_empty() || TaskOwner.wire(e.records[i].owner) == owner
-        let ok_tenant = tenant.is_empty() || tenant_ok(e.records[i].tenant_id.clone(), tenant.clone())
+        let ok_tenant = tenant.is_empty() || tenant_ok(e.records[i].tenant_id, tenant)
         if ok_state && ok_owner && ok_tenant {
             matched.push(e.records[i].clone())
         }
@@ -360,7 +360,7 @@ priv fn transition_task(e: TaskEngine, task: TaskRecord, to: TaskState, error: s
             retry = task.retry_count + 1
         }
     }
-    let timed_out = match task.started_sec.clone() {
+    let timed_out = match task.started_sec {
         .Some(s) => now > s && now - s > task.time_limit_seconds,
         .None => false,
     }
@@ -370,11 +370,11 @@ priv fn transition_task(e: TaskEngine, task: TaskRecord, to: TaskState, error: s
             err = "time_limit_exhausted"
         }
     }
-    let new_error: Option<str> = task.error.clone()
+    let new_error: Option<str> = task.error
     if !err.is_empty() {
         new_error = .Some(err)
     }
-    let completed: Option<u64> = task.completed_sec.clone()
+    let completed: Option<u64> = task.completed_sec
     if target == .COMPLETED {
         completed = .Some(now)
     }
@@ -409,7 +409,7 @@ pub fn TaskEngine.attach_plan(e: TaskEngine, task_id: str, steps: Vec<str>, now:
         .None => Outcome { engine: e.clone(), kind: "not_found" },
         .Some(r) => {
             let arts = r.artifacts.clone()
-            let rec = with_fields(r.clone(), r.state, steps.clone(), arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error.clone(), r.completed_sec.clone(), now)
+            let rec = with_fields(r.clone(), r.state, steps.clone(), arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error, r.completed_sec, now)
             Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
@@ -422,7 +422,7 @@ pub fn TaskEngine.record_artifact(e: TaskEngine, task_id: str, name: str, now: u
             let arts = r.artifacts.clone()
             arts.push(name.clone())
             let plan = r.plan.clone()
-            let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error.clone(), r.completed_sec.clone(), now)
+            let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error, r.completed_sec, now)
             Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
@@ -434,7 +434,7 @@ pub fn TaskEngine.record_verification(e: TaskEngine, task_id: str, text: str, no
         .Some(r) => {
             let plan = r.plan.clone()
             let arts = r.artifacts.clone()
-            let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), text.clone(), r.retry_count, r.error.clone(), r.completed_sec.clone(), now)
+            let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), text.clone(), r.retry_count, r.error, r.completed_sec, now)
             Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
@@ -447,7 +447,7 @@ pub fn TaskEngine.deliver(e: TaskEngine, task_id: str, text: str, now: u64) -> O
         .Some(r) => {
             let plan = r.plan.clone()
             let arts = r.artifacts.clone()
-            let rec = with_fields(r.clone(), .COMPLETED, plan, arts, text.clone(), r.verification.clone(), r.retry_count, r.error.clone(), .Some(now), now)
+            let rec = with_fields(r.clone(), .COMPLETED, plan, arts, text.clone(), r.verification.clone(), r.retry_count, r.error, .Some(now), now)
             Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }

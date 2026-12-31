@@ -186,7 +186,7 @@ priv fn owner_of(s: str) -> task_engine.TaskOwner {
 }
 
 priv fn fmt_record(r: task_engine.TaskRecord) -> str {
-    "${r.task_id}|${r.goal}|${task_engine.TaskOwner.wire(r.owner)}|${r.scope}|${task_engine.TaskState.wire(r.state)}|${join_csv(r.plan.clone())}|${join_csv(r.artifacts.clone())}|${dash_text(r.result.clone())}|${dash_text(r.verification.clone())}|${count_text(r.retry_count)}|${count_text(r.retry_limit)}|${count_text(r.time_limit_seconds)}|${r.risk_level}|${join_csv(r.correlation.clone())}|${r.created_by}|${opt_text(r.tenant_id.clone())}|${opt_text(r.audit_id.clone())}|${opt_text(r.error.clone())}|${iso(r.created_sec)}|${iso(r.updated_sec)}|${opt_iso(r.started_sec.clone())}|${opt_iso(r.completed_sec.clone())}"
+    "${r.task_id}|${r.goal}|${task_engine.TaskOwner.wire(r.owner)}|${r.scope}|${task_engine.TaskState.wire(r.state)}|${join_csv(r.plan.clone())}|${join_csv(r.artifacts.clone())}|${dash_text(r.result.clone())}|${dash_text(r.verification.clone())}|${count_text(r.retry_count)}|${count_text(r.retry_limit)}|${count_text(r.time_limit_seconds)}|${r.risk_level}|${join_csv(r.correlation.clone())}|${r.created_by}|${opt_text(r.tenant_id)}|${opt_text(r.audit_id)}|${opt_text(r.error)}|${iso(r.created_sec)}|${iso(r.updated_sec)}|${opt_iso(r.started_sec)}|${opt_iso(r.completed_sec)}"
 }
 
 priv fn fmt_opt(o: Option<task_engine.TaskRecord>) -> str {
@@ -227,7 +227,7 @@ priv fn run(text: str) -> str {
                 headers = split_list(f[2].clone())
                 out.push("ctx")
             } else if op == "submit" {
-                t = task_engine.TaskEngine.submit(t, f[1].clone(), f[2].clone(), owner_of(f[3].clone()), f[4].clone(), f[5].clone(), opt_s(f[6].clone()), f[7].clone(), unum(f[8].clone()), unum(f[9].clone()), headers.clone(), audit.clone(), now)
+                t = task_engine.TaskEngine.submit(t, f[1].clone(), f[2].clone(), owner_of(f[3].clone()), f[4].clone(), f[5].clone(), opt_s(f[6].clone()), f[7].clone(), unum(f[8].clone()), unum(f[9].clone()), headers.clone(), audit, now)
                 out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
             } else if op == "get" {
                 out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
