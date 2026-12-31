@@ -262,7 +262,7 @@ pub fn DeploymentTracker.list_by_commit(t: DeploymentTracker, commit_sha: str) -
     let matched: Vec<DeploymentRecord> = []
     let i: u64 = 0
     while i < t.records.len() {
-        if opt_is(t.records[i].commit_sha.clone(), commit_sha.clone()) {
+        if opt_is(t.records[i].commit_sha.clone(), commit_sha) {
             matched.push(t.records[i].clone())
         }
         i = i + 1
