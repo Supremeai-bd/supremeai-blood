@@ -1,0 +1,28 @@
+/// Port of the pure part of `apps/core/utils/http_client.py` (supremeai @ 9d5065c): `handle_api_error`.
+/// Out of slice: `create_async_client` (builds an httpx client), the shared-client shims (delegate to
+/// `core.http_client`, async I/O) and their lifecycle.
+/// Upstream reads `type(exc).__name__`; the port takes that name as `exc_name`. `status` is `Option<i64>`;
+/// upstream `None` is `.None`. The status sentinel is -1 internally, which no branch matches, so it falls through
+/// the same way as `None` does upstream.
+namespace http_client
+
+/// `handle_api_error(exc, status_code)`: a standard user-facing message per status, otherwise the exception name.
+pub fn handle_api_error(exc_name: str, status: Option<i64>) -> str {
+    let code: i64 = match status {
+        .Some(c) => c,
+        .None => -1,
+    }
+    if code == 401 {
+        return "Error: Invalid API key. Check API key or token configuration."
+    }
+    if code == 403 {
+        return "Error: Permission denied. Check token permissions for this resource."
+    }
+    if code == 404 {
+        return "Error: Service not found. Verify the resource name or path."
+    }
+    if code == 429 {
+        return "Error: Rate limit exceeded. Please wait before retrying."
+    }
+    "Error: API request failed - ${exc_name}"
+}

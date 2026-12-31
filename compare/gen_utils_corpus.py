@@ -122,7 +122,15 @@ def time_op_line():
     return f"recent\t{rng.choice([-5, -2, -1, 0, 1, 2, 3, 100])}"
 
 
+def apierr_op_line():
+    name = pick(["ValueError", "TimeoutError", "HTTPStatusError", "ConnectError", "RuntimeError"])
+    status = pick(["401", "403", "404", "429", "500", "502", "200", "0", "-"])
+    return f"apierr\t{name}\t{status}"
+
+
 def op_line():
+    if rng.random() < 0.05:
+        return apierr_op_line()
     if rng.random() < 0.12:
         return time_op_line()
     if rng.random() < 0.12:
