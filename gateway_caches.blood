@@ -267,8 +267,8 @@ priv fn is_py_truthy(v: std.json.Value) -> bool {
             }
         },
         .Str { value } => !value.is_empty(),
-        .List { items } => !items.is_empty(),
-        .Object { keys, .. } => !keys.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
     }
 }
 

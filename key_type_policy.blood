@@ -252,7 +252,7 @@ priv fn validate_entry(name: str, entry: std.json.Value) -> (bool, str, KeyTypeE
     match obj_get(entry, "scopes") {
         .Some(sv) => match sv {
             .List { items } => {
-                if !items.is_empty() {
+                if items.len() > 0 {
                     scopes_ok = true
                     let i: u64 = 0
                     while i < items.len() {
@@ -341,7 +341,7 @@ priv fn validate_entry(name: str, entry: std.json.Value) -> (bool, str, KeyTypeE
         .Some(rv) => match rv {
             .Null => {},
             .Object { keys, .. } => {
-                if keys.is_empty() {
+                if keys.len() == 0 {
                     return entry_err("key type ${nr}: rate_limit takes max_requests and/or window_seconds")
                 }
                 for i in 0u64..keys.len() {

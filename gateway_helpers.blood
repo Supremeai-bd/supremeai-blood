@@ -141,7 +141,7 @@ pub fn normalize_text_inputs(inputs: std.json.Value) -> TextInputsResult {
             TextInputsResult { ok: true, items: move out, error: "" }
         },
         .List { items } => {
-            if items.is_empty() {
+            if items.len() == 0 {
                 return TextInputsResult {
                     ok: false,
                     items: [],
@@ -215,8 +215,8 @@ priv fn py_truthy_and_str(v: std.json.Value) -> Option<str> {
             if nz { Option.Some(value.text.clone()) } else { Option.None }
         },
         .Str { value } => if value.is_empty() { Option.None } else { Option.Some(value.clone()) },
-        .List { items } => if items.is_empty() { Option.None } else { Option.Some("[...]") },
-        .Object { keys, .. } => if keys.is_empty() { Option.None } else { Option.Some("{...}") },
+        .List { items } => if items.len() == 0 { Option.None } else { Option.Some("[...]") },
+        .Object { keys, .. } => if keys.len() == 0 { Option.None } else { Option.Some("{...}") },
     }
 }
 
@@ -390,7 +390,7 @@ pub fn extract_choice_text(response_data: std.json.Value) -> str {
     match obj_get(response_data, "choices") {
         .Some(cv) => match cv {
             .List { items } => {
-                if items.is_empty() {
+                if items.len() == 0 {
                     return ""
                 }
                 extract_from_choice0(items.get(0))
