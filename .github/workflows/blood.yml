@@ -43,7 +43,8 @@ jobs:
       - name: TEMP debug lint output
         if: failure()
         run: |
-          echo "::error::LINT $(grep -E -B1 -A2 '^(error|warning)|-->' build/blood-lint.log | grep -v '^\s*$' | head -40 | tr '\n' ';' | cut -c1-2500)"
+          echo "::error::LINT_HEAD $(head -c 2400 build/blood-lint.log | tr '\n' ';')"
+          echo "::error::LINT_TAIL $(tail -c 2400 build/blood-lint.log | tr '\n' ';')"
 
       - name: Unit tests
         run: |
