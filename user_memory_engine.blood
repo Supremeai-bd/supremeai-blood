@@ -94,109 +94,120 @@ pub fn UserMemoryEngine.new() -> UserMemoryEngine fails { regex.Refused } {
     )?
 
     let name_patterns: Vec<regex.PcreMatcher> = []
-    name_patterns.push(regex.compile_pcre_with(
+    let n1 = regex.compile_pcre_with(
         r#"\b(?:my name is|call me)\s+([A-Za-z][A-Za-z .'\-]{1,48})"#,
         icase(),
-    )?)
-    name_patterns.push(regex.compile_pcre_with(
+    )?
+    let n2 = regex.compile_pcre_with(
         r#"(?:আমার নাম|আমি হচ্ছি)\s+([^\n,.;!?।]{2,48})"#,
         exact(),
-    )?)
-    name_patterns.push(regex.compile_pcre_with(
+    )?
+    let n3 = regex.compile_pcre_with(
         r#"\b(?:amar nam|ami hocchi)\s+([A-Za-z][A-Za-z .'\-]{1,48})"#,
         icase(),
-    )?)
+    )?
+    name_patterns.push(move n1)
+    name_patterns.push(move n2)
+    name_patterns.push(move n3)
 
     let lang_rules: Vec<LangRule> = []
-    lang_rules.push(LangRule {
-        matcher: regex.compile_pcre_with(
-            r#"(?:always\s+(?:explain|reply|answer|respond)\s+in\s+(?:bangla|bengali)|সবসময়\s*বাংলায়|বাংলায়\s*(?:বলবে|উত্তর দেবে|বুঝিয়ে বলবে)|all\s*time\s*bangla|sob\s*somoy\s*bangla|banglay\s*(?:bolo|uttor))"#,
-            icase(),
-        )?,
-        normalized: LANG_BN.clone(),
-    })
-    lang_rules.push(LangRule {
-        matcher: regex.compile_pcre_with(
-            r#"(?:always\s+(?:explain|reply|answer|respond)\s+in\s+english|সবসময়\s*ইংরেজিতে|reply\s+only\s+in\s+english)"#,
-            icase(),
-        )?,
-        normalized: LANG_EN.clone(),
-    })
-    lang_rules.push(LangRule {
-        matcher: regex.compile_pcre_with(
-            r#"(?:explain\s+in\s+banglish|বাংলিশে\s*(?:বলো|বলবে))"#,
-            icase(),
-        )?,
-        normalized: LANG_BANGLISH.clone(),
-    })
+    let l1 = regex.compile_pcre_with(
+        r#"(?:always\s+(?:explain|reply|answer|respond)\s+in\s+(?:bangla|bengali)|সবসময়\s*বাংলায়|বাংলায়\s*(?:বলবে|উত্তর দেবে|বুঝিয়ে বলবে)|all\s*time\s*bangla|sob\s*somoy\s*bangla|banglay\s*(?:bolo|uttor))"#,
+        icase(),
+    )?
+    let l2 = regex.compile_pcre_with(
+        r#"(?:always\s+(?:explain|reply|answer|respond)\s+in\s+english|সবসময়\s*ইংরেজিতে|reply\s+only\s+in\s+english)"#,
+        icase(),
+    )?
+    let l3 = regex.compile_pcre_with(
+        r#"(?:explain\s+in\s+banglish|বাংলিশে\s*(?:বলো|বলবে))"#,
+        icase(),
+    )?
+    lang_rules.push(LangRule { matcher: move l1, normalized: LANG_BN.clone() })
+    lang_rules.push(LangRule { matcher: move l2, normalized: LANG_EN.clone() })
+    lang_rules.push(LangRule { matcher: move l3, normalized: LANG_BANGLISH.clone() })
 
     let role_patterns: Vec<regex.PcreMatcher> = []
-    role_patterns.push(regex.compile_pcre_with(
+    let r1 = regex.compile_pcre_with(
         r#"\b(?:i work as(?: an?| the)?|i am(?: an?)?|my role is)\s+([A-Za-z0-9 /&+\-]{3,70}?(?:engineer|developer|architect|founder|researcher|designer|lead|manager|student|admin|devops))(?=[,.;!?\n]|$)"#,
         icase(),
-    )?)
-    role_patterns.push(regex.compile_pcre_with(
+    )?
+    let r2 = regex.compile_pcre_with(
         r#"(?:আমি একজন|পেশায় আমি)\s+([^\n,.;!?।]{3,60})"#,
         exact(),
-    )?)
+    )?
+    role_patterns.push(move r1)
+    role_patterns.push(move r2)
 
     let location_patterns: Vec<regex.PcreMatcher> = []
-    location_patterns.push(regex.compile_pcre_with(
+    let loc1 = regex.compile_pcre_with(
         r#"\b(?:i live in|i am based in|i'm from)\s+([A-Za-z ,\-]{2,55})(?=[,.;!?\n]|$)"#,
         icase(),
-    )?)
-    location_patterns.push(regex.compile_pcre_with(
+    )?
+    let loc2 = regex.compile_pcre_with(
         r#"(?:আমি)\s+([^\n,.;!?।]{2,40})\s*(?:তে থাকি|এ থাকি|থেকে বলছি)"#,
         exact(),
-    )?)
+    )?
+    location_patterns.push(move loc1)
+    location_patterns.push(move loc2)
 
     let stack_patterns: Vec<regex.PcreMatcher> = []
-    stack_patterns.push(regex.compile_pcre_with(
+    let st1 = regex.compile_pcre_with(
         r#"\b(?:our (?:tech )?stack is|we use|my primary stack is|amader stack)\s*[:\-]?\s*([^\n.;!?]{4,140})"#,
         icase(),
-    )?)
-    stack_patterns.push(regex.compile_pcre_with(
+    )?
+    let st2 = regex.compile_pcre_with(
         r#"(?:আমাদের স্ট্যাক|আমরা ব্যবহার করি)\s*[:\-]?\s*([^\n।!?]{4,140})"#,
         exact(),
-    )?)
+    )?
+    stack_patterns.push(move st1)
+    stack_patterns.push(move st2)
 
     let style_patterns: Vec<regex.PcreMatcher> = []
-    style_patterns.push(regex.compile_pcre_with(
+    let sy1 = regex.compile_pcre_with(
         r#"\b(?:always keep (?:answers|responses)|i prefer responses to be|response style should be)\s+([^\n.;!?]{3,90})"#,
         icase(),
-    )?)
-    style_patterns.push(regex.compile_pcre_with(
+    )?
+    let sy2 = regex.compile_pcre_with(
         r#"(?:উত্তর সবসময়|রেসপন্স সবসময়)\s+([^\n।!?]{3,90})\s*(?:রাখবে|দেবে)?"#,
         exact(),
-    )?)
+    )?
+    style_patterns.push(move sy1)
+    style_patterns.push(move sy2)
 
     let remember_patterns: Vec<regex.PcreMatcher> = []
-    remember_patterns.push(regex.compile_pcre_with(
+    let rm1 = regex.compile_pcre_with(
         r#"(?:please\s+)?(?:remember\s+that|keep\s+in\s+mind\s+that|note\s+that|save\s+to\s+memory\s*:?)\s+([^\n!?]{4,220})"#,
         icase(),
-    )?)
-    remember_patterns.push(regex.compile_pcre_with(
+    )?
+    let rm2 = regex.compile_pcre_with(
         r#"(?:মনে রেখো|মনে রাখবে|নোট করে রাখো)\s*[:,\-]?\s*([^\n।!?]{4,220})"#,
         exact(),
-    )?)
-    remember_patterns.push(regex.compile_pcre_with(
+    )?
+    let rm3 = regex.compile_pcre_with(
         r#"\b(?:mone rekho|mone rakhbe)\s*[:,\-]?\s*([^\n!?]{4,220})"#,
         icase(),
-    )?)
+    )?
+    remember_patterns.push(move rm1)
+    remember_patterns.push(move rm2)
+    remember_patterns.push(move rm3)
 
     let forget_patterns: Vec<regex.PcreMatcher> = []
-    forget_patterns.push(regex.compile_pcre_with(
+    let fg1 = regex.compile_pcre_with(
         r#"\b(?:forget\s+(?:my|about|that)|delete\s+memory\s+(?:of|about))\s+([A-Za-z0-9_ \-]{2,60})"#,
         icase(),
-    )?)
-    forget_patterns.push(regex.compile_pcre_with(
+    )?
+    let fg2 = regex.compile_pcre_with(
         r#"(?:ভুলে যাও|মেমোরি থেকে মুছে ফেলো)\s*[:,\-]?\s*([^\n।!?]{2,60})"#,
         exact(),
-    )?)
-    forget_patterns.push(regex.compile_pcre_with(
+    )?
+    let fg3 = regex.compile_pcre_with(
         r#"\b(?:vule jao|bhule jao)\s+([A-Za-z0-9_ \-]{2,60})"#,
         icase(),
-    )?)
+    )?
+    forget_patterns.push(move fg1)
+    forget_patterns.push(move fg2)
+    forget_patterns.push(move fg3)
 
     UserMemoryEngine {
         forbidden: move forbidden,
@@ -268,7 +279,7 @@ priv fn is_clean_strip_char(cp: u32) -> bool {
 
 priv fn py_strip(s: str) -> str {
     let sb: [u8] = s
-    let n = sb.len
+    let n = sb.len()
     let start: u64 = 0
     while start < n {
         let d = std.text.decode_char_bounded(s, start, n)
@@ -295,7 +306,7 @@ priv fn py_strip(s: str) -> str {
 /// Slice the first `max_chars` Unicode scalars of `s` (like Python `s[:max_chars]`).
 pub fn slice_chars(s: str, max_chars: u64) -> str {
     let sb: [u8] = s
-    let n = sb.len
+    let n = sb.len()
     let pos: u64 = 0
     let count: u64 = 0
     while pos < n && count < max_chars {
@@ -314,7 +325,7 @@ pub fn slice_chars(s: str, max_chars: u64) -> str {
 pub fn clean_value(raw: str) -> str {
     let collapsed = ""
     let sb: [u8] = raw
-    let n = sb.len
+    let n = sb.len()
     let pos: u64 = 0
     let in_ws = false
     while pos < n {
@@ -335,7 +346,7 @@ pub fn clean_value(raw: str) -> str {
     }
 
     let cb: [u8] = collapsed
-    let cn = cb.len
+    let cn = cb.len()
     let lo: u64 = 0
     while lo < cn {
         let d = std.text.decode_char_bounded(collapsed, lo, cn)
@@ -401,7 +412,7 @@ pub fn uuid5_oid_hex(name: str) -> str {
 pub fn slug_key_for_note(note: str) -> str {
     let low = std.text.lower(note)
     let sb: [u8] = low
-    let n = sb.len
+    let n = sb.len()
     let tokens: Vec<str> = []
     let i: u64 = 0
     while i < n && tokens.len() < 4 {
@@ -432,7 +443,7 @@ pub fn slug_key_for_note(note: str) -> str {
             joined.push(t)
         }
         let jb: [u8] = joined
-        let cap: u64 = if jb.len < 40 { jb.len } else { 40 }
+        let cap: u64 = if jb.len() < 40 { jb.len() } else { 40 }
         let stem = std.text.from_utf8_lossy(jb[0..cap])
         "note_${stem}"
     } else {
@@ -451,7 +462,7 @@ pub fn as_valid_uuid(raw_id: str) -> Option<str> {
     // Strip leading/trailing '{' and '}' like Python `.strip('{}')`.
     let sb: [u8] = s
     let lo: u64 = 0
-    let hi: u64 = sb.len
+    let hi: u64 = sb.len()
     while lo < hi && (sb[lo] == 123u8 || sb[lo] == 125u8) {
         lo = lo + 1
     }
@@ -461,7 +472,7 @@ pub fn as_valid_uuid(raw_id: str) -> Option<str> {
     let stripped = std.text.from_utf8_lossy(sb[lo..hi])
     let clean = std.text.replace(stripped, "-", "")
     let cb: [u8] = clean
-    if cb.len != 32 {
+    if cb.len() != 32 {
         return .None
     }
     let out = std.bytes.Bytes.new()
@@ -514,7 +525,7 @@ priv fn capture_group1(m: regex.PcreMatcher, text: str) -> Option<str> {
 }
 
 /// Ordered insertion/replacement by `op.key` (matches Python `dict` insertion order).
-priv fn put_op(mut ops: Vec<MemoryOperation>, item: MemoryOperation) {
+priv fn put_op(mut ops: Vec<MemoryOperation>, move item: MemoryOperation) {
     let i: u64 = 0
     while i < ops.len() {
         if ops[i].key == item.key {
@@ -545,7 +556,7 @@ priv fn resolve_forget_key(target_raw: str) -> str {
 /// Extract durable user memory operations from the last 4 messages.
 pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) -> Vec<MemoryOperation> {
     let ops: Vec<MemoryOperation> = []
-    let n = messages.len
+    let n = messages.len()
     let start: u64 = if n > 4 { n - 4 } else { 0 }
 
     let user_texts: Vec<str> = []
@@ -573,14 +584,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                 .Some(raw_g) => {
                     let target_raw = std.text.lower(clean_value(raw_g))
                     let target_key = resolve_forget_key(target_raw)
-                    put_op(mut ops, MemoryOperation {
+                    let op = MemoryOperation {
                         op: "forget",
                         key: move target_key,
                         value: move target_raw,
                         kind: "forget",
                         confidence: 1.0,
                         source_quote: quote.clone(),
-                    })
+                    }
+                    put_op(mut ops, move op)
                     forget_matched = true
                 },
                 .None => {},
@@ -597,14 +609,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                     let val = clean_value(raw_g)
                     let clen = std.text.char_count(val)
                     if clen >= 2 && clen <= 48 && e.is_safe_memory_text(val) {
-                        put_op(mut ops, MemoryOperation {
+                        let op = MemoryOperation {
                             op: "upsert",
                             key: "user_name",
                             value: move val,
                             kind: "profile",
                             confidence: 0.97,
                             source_quote: quote.clone(),
-                        })
+                        }
+                        put_op(mut ops, move op)
                     }
                     break
                 },
@@ -616,14 +629,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
         let hay: [u8] = text
         for rule in e.lang_rules {
             if rule.matcher.is_match(hay) {
-                put_op(mut ops, MemoryOperation {
+                let op = MemoryOperation {
                     op: "upsert",
                     key: "preferred_language",
                     value: rule.normalized.clone(),
                     kind: "preference",
                     confidence: 0.99,
                     source_quote: quote.clone(),
-                })
+                }
+                put_op(mut ops, move op)
                 break
             }
         }
@@ -635,14 +649,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                     let val = clean_value(raw_g)
                     let clen = std.text.char_count(val)
                     if clen >= 3 && clen <= 70 && e.is_safe_memory_text(val) {
-                        put_op(mut ops, MemoryOperation {
+                        let op = MemoryOperation {
                             op: "upsert",
                             key: "user_role",
                             value: move val,
                             kind: "profile",
                             confidence: 0.93,
                             source_quote: quote.clone(),
-                        })
+                        }
+                        put_op(mut ops, move op)
                     }
                     break
                 },
@@ -657,14 +672,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                     let val = clean_value(raw_g)
                     let clen = std.text.char_count(val)
                     if clen >= 2 && clen <= 55 && e.is_safe_memory_text(val) {
-                        put_op(mut ops, MemoryOperation {
+                        let op = MemoryOperation {
                             op: "upsert",
                             key: "user_location",
                             value: move val,
                             kind: "profile",
                             confidence: 0.92,
                             source_quote: quote.clone(),
-                        })
+                        }
+                        put_op(mut ops, move op)
                     }
                     break
                 },
@@ -679,14 +695,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                     let val = clean_value(raw_g)
                     let clen = std.text.char_count(val)
                     if clen >= 3 && clen <= 140 && e.is_safe_memory_text(val) {
-                        put_op(mut ops, MemoryOperation {
+                        let op = MemoryOperation {
                             op: "upsert",
                             key: "tech_stack",
                             value: move val,
                             kind: "project",
                             confidence: 0.94,
                             source_quote: quote.clone(),
-                        })
+                        }
+                        put_op(mut ops, move op)
                     }
                     break
                 },
@@ -701,14 +718,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                     let val = clean_value(raw_g)
                     let clen = std.text.char_count(val)
                     if clen >= 3 && clen <= 90 && e.is_safe_memory_text(val) {
-                        put_op(mut ops, MemoryOperation {
+                        let op = MemoryOperation {
                             op: "upsert",
                             key: "response_style_pref",
                             value: move val,
                             kind: "preference",
                             confidence: 0.92,
                             source_quote: quote.clone(),
-                        })
+                        }
+                        put_op(mut ops, move op)
                     }
                     break
                 },
@@ -724,14 +742,15 @@ pub fn UserMemoryEngine.extract(e: UserMemoryEngine, messages: [ChatMessage]) ->
                     let clen = std.text.char_count(val)
                     if clen >= 4 && clen <= 220 && e.is_safe_memory_text(val) {
                         let nkey = slug_key_for_note(val)
-                        put_op(mut ops, MemoryOperation {
+                        let op = MemoryOperation {
                             op: "upsert",
                             key: move nkey,
                             value: move val,
                             kind: "explicit_note",
                             confidence: 0.99,
                             source_quote: quote.clone(),
-                        })
+                        }
+                        put_op(mut ops, move op)
                     }
                     break
                 },
@@ -822,7 +841,7 @@ pub fn UserMemoryEngine.extract_from_json(e: UserMemoryEngine, messages_json: st
             .List { items } => {
                 let i: u64 = 0
                 while i < items.len() {
-                    let item = items.get(i)
+                    let item = items.get(i).clone()
                     if item.is_object() {
                         let role = match obj_get(item, "role") {
                             .Some(rv) => match rv {
@@ -868,8 +887,8 @@ pub fn parse_cloud_user_memories_response(
         .None => return items,
     }
     let row0 = match root {
-        .List { items: rows } => if rows.len() > 0 { rows.get(0).clone() } else { return items },
-        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return items,
+        .List { items: rows } => if rows.len() > 0 { rows.get(0).clone() } else { std.json.Value.Null },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => std.json.Value.Null,
     }
     if !row0.is_object() {
         return items
@@ -896,7 +915,7 @@ pub fn parse_cloud_user_memories_response(
             let idx: u64 = 0
             while idx < n {
                 let mkey = keys.get(idx).clone()
-                let entry = values.get(idx)
+                let entry = values.get(idx).clone()
                 if entry.is_object() {
                     let has_mv = match obj_get(entry, "memory_value") {
                         .Some(mv) => is_py_truthy(mv),
@@ -1026,7 +1045,7 @@ pub fn prune_durable_items(items: [CloudMemoryItem], max_keys: u64) -> Vec<Cloud
 priv fn extract_briefing_query_words(query_text: str) -> Vec<str> {
     let low = std.text.lower(query_text)
     let sb: [u8] = low
-    let n = sb.len
+    let n = sb.len()
     let seen: Map<str, bool> = Map.new()
     let words: Vec<str> = []
     let i: u64 = 0
@@ -1083,7 +1102,7 @@ pub fn UserMemoryEngine.rank_collective_ai_briefing(
             .List { items: rows } => {
                 let r_idx: u64 = 0
                 while r_idx < rows.len() {
-                    let rec = rows.get(r_idx)
+                    let rec = rows.get(r_idx).clone()
                     r_idx = r_idx + 1
                     if !rec.is_object() {
                         continue
