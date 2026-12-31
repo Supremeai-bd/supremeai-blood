@@ -1,0 +1,45 @@
+/// Unit tests for the source_governance port. Expected values follow the upstream Python (see the corpus).
+namespace source_governance_tests
+
+test "the state table: ALLOWLISTED cannot go back to DISCOVERED" {
+    assert source_governance.allowed(.UNKNOWN, .ALLOWLISTED)
+    assert source_governance.allowed(.ALLOWLISTED, .DISCOVERED) == false
+}
+
+test "milli-units format like Python repr" {
+    assert source_governance.fmt_milli(850) == "0.85"
+    assert source_governance.fmt_milli(1000) == "1.0"
+    assert source_governance.fmt_milli(5) == "0.005"
+    assert source_governance.fmt_milli(0) == "0.0"
+}
+
+test "domain comes from the netloc, lowercased, without www" {
+    assert source_governance.domain_of("https://www.Example.com/a") == "example.com"
+    assert source_governance.domain_of("example.org/plain") == ""
+}
+
+test "a stored rate_limit 0 reads back as 30 (UB-136)" {
+    let g = source_governance.SourceGovernance.new()
+    let autos: Vec<str> = []
+    let p = source_governance.SourcePolicy {
+        policy_id: "pol-1",
+        name: "p",
+        scope: "domain",
+        scope_value: "example.com",
+        decision: .ALLOWLISTED,
+        reason: .None,
+        rate_limit: 0,
+        crawl_budget: 0,
+        requires_approval: false,
+        auto_policies: autos,
+        created_by: "admin",
+        created_sec: 3,
+    }
+    let g2 = source_governance.SourceGovernance.add_policy(g, p).gov
+    let got: u64 = 0
+    match source_governance.SourceGovernance.match_policy(g2, "example.com", "", "") {
+        .Some(q) => got = q.rate_limit,
+        .None => got = 0,
+    }
+    assert got == 30
+}

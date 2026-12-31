@@ -1,0 +1,374 @@
+/// Parity harness for the source_governance port (in-memory core). Script lines are TAB-separated, one output line
+/// each. Format matches `compare/run_source_governance_python.py`. Corpus: `compare/corpus/source_governance.txt`.
+/// Float fields are thousandths (integers 0..1000) on both sides; the output prints Python repr(n/1000).
+///   clock<TAB>SEC                                          -> clock
+///   new                                                    -> new
+///   discover<TAB>URL<TAB>CAT                               -> SOURCE_ID|URL|STATE  (CAT "~" = none)
+///   sources<TAB>STATE<TAB>CAT<TAB>LIMIT                    -> records joined by ";", or "-" (STATE/CAT "~" = any)
+///   source<TAB>ID                                          -> the record, or "none"
+///   transition<TAB>ID<TAB>TO                               -> ID|TO|admin, or "error"
+///   allowed<TAB>URL                                        -> true | false
+///   add_policy<TAB>ID<TAB>NAME<TAB>SCOPE<TAB>VALUE<TAB>DECISION<TAB>REASON<TAB>RATE<TAB>BUDGET<TAB>REQ<TAB>BY
+///                                                          -> the policy as given (raw numbers), or "conflict"
+///   policies<TAB>LIMIT                                     -> policies newest first (read-back applied), or "-"
+///   match<TAB>DOMAIN<TAB>CAT<TAB>PROVIDER                  -> the policy id, or "none" ("~" = none)
+///   delete_policy<TAB>ID                                   -> true | false
+///   record<TAB>ITEM<TAB>URL<TAB>SRC<TAB>TYPE<TAB>TITLE<TAB>SUMMARY<TAB>HASH<TAB>CONF<TAB>REL<TAB>FRESH<TAB>CAPS
+///                                                          -> the item as recorded (raw), or "conflict"
+///   learned<TAB>MIN_CONF<TAB>MIN_REL<TAB>TYPE<TAB>LIMIT    -> items newest first (read-back applied), or "-"
+///   delete_learned<TAB>ID                                  -> true | false
+///   prune<TAB>DAYS<TAB>MIN_REL                             -> the number deleted
+/// "~" = None for optional text (an empty text prints "~" too, as upstream `x or "~"`); "-" = empty list.
+namespace source_governance_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn opt_s(s: str) -> Option<str> {
+    if s == "~" {
+        .None
+    } else {
+        .Some(s.clone())
+    }
+}
+
+/// "~" means no filter, so the port's "" argument.
+priv fn empty_if_tilde(s: str) -> str {
+    if s == "~" {
+        ""
+    } else {
+        s.clone()
+    }
+}
+
+priv fn split_list(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "-" {
+        return out
+    }
+    for part in s.split(",") {
+        out.push(part.clone())
+    }
+    out
+}
+
+priv fn join_csv(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(",")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn join_semi(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(";")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Python `x or "~"` for an optional text.
+priv fn text_or_tilde(o: Option<str>) -> str {
+    match o {
+        .Some(x) => {
+            if x.is_empty() {
+                "~"
+            } else {
+                x.clone()
+            }
+        },
+        .None => "~",
+    }
+}
+
+priv fn iso(sec: u64) -> str {
+    utc_clock.iso_text(utc_clock.Clock { sec: sec, us: 0 })
+}
+
+priv fn count_text(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let div: u64 = 1
+    while n / div >= 10 {
+        div = div * 10
+    }
+    while div > 0 {
+        buf.push_str(digit((n / div) % 10))
+        div = div / 10
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn digit(d: u64) -> str {
+    if d == 0 {
+        "0"
+    } else if d == 1 {
+        "1"
+    } else if d == 2 {
+        "2"
+    } else if d == 3 {
+        "3"
+    } else if d == 4 {
+        "4"
+    } else if d == 5 {
+        "5"
+    } else if d == 6 {
+        "6"
+    } else if d == 7 {
+        "7"
+    } else if d == 8 {
+        "8"
+    } else {
+        "9"
+    }
+}
+
+priv fn bool_text(b: bool) -> str {
+    if b {
+        "1"
+    } else {
+        "0"
+    }
+}
+
+priv fn state_of(s: str) -> source_governance.SourceState {
+    match source_governance.SourceState.parse(s) {
+        .Some(x) => x,
+        .None => .UNKNOWN,
+    }
+}
+
+priv fn cat_of(s: str) -> source_governance.SourceCategory {
+    match source_governance.SourceCategory.parse(s) {
+        .Some(x) => x,
+        .None => .UNKNOWN,
+    }
+}
+
+priv fn fmt_src(r: source_governance.SourceRecord) -> str {
+    "${r.source_id}|${r.url}|${r.domain}|${source_governance.SourceState.wire(r.state)}|${source_governance.SourceCategory.wire(r.category)}|${iso(r.first_seen_sec)}|${iso(r.last_seen_sec)}"
+}
+
+priv fn fmt_policy(p: source_governance.SourcePolicy) -> str {
+    "${p.policy_id}|${p.name}|${p.scope}|${p.scope_value}|${source_governance.SourceState.wire(p.decision)}|${text_or_tilde(p.reason.clone())}|${count_text(p.rate_limit)}|${count_text(p.crawl_budget)}|${bool_text(p.requires_approval)}|${join_csv(p.auto_policies.clone())}|${p.created_by}|${iso(p.created_sec)}"
+}
+
+/// cross_check_status and policy_decision are never set by the corpus, so they print the defaults; usage_count is 0;
+/// source_version and raw_blob_ref are always None.
+priv fn fmt_learned(i: source_governance.LearnedItem) -> str {
+    "${i.item_id}|${i.source_url}|${text_or_tilde(i.source_id.clone())}|${source_governance.SourceCategory.wire(i.source_type)}|${text_or_tilde(i.title.clone())}|${text_or_tilde(i.summary.clone())}|${text_or_tilde(i.content_hash.clone())}|${iso(i.retrieved_sec)}|~|${source_governance.fmt_milli(i.confidence)}|pending|unknown|${join_csv(i.capabilities.clone())}|${source_governance.fmt_milli(i.relevance)}|${source_governance.fmt_milli(i.freshness)}|0|${text_or_tilde(i.duplicate_of.clone())}|~"
+}
+
+priv fn fmt_opt_src(o: Option<source_governance.SourceRecord>) -> str {
+    match o {
+        .Some(r) => fmt_src(r),
+        .None => "none",
+    }
+}
+
+priv fn run(text: str) -> str {
+    let now: u64 = 0
+    let g = source_governance.SourceGovernance.new()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "clock" {
+                now = unum(f[1].clone())
+                out.push("clock")
+            } else if op == "new" {
+                g = source_governance.SourceGovernance.new()
+                out.push("new")
+            } else if op == "discover" {
+                let url = f[1].clone()
+                let r = source_governance.SourceGovernance.discover(g, url.clone(), empty_if_tilde(f[2].clone()), now)
+                let sid = r.source_id.clone()
+                let st = source_governance.SourceState.wire(r.state)
+                g = r.gov
+                out.push("${sid}|${url}|${st}")
+            } else if op == "sources" {
+                let unlimited = inum(f[3].clone()) < 0
+                let cap: u64 = 0
+                if !unlimited {
+                    cap = unum(f[3].clone())
+                }
+                let rows = source_governance.SourceGovernance.list_sources(g.clone(), empty_if_tilde(f[1].clone()), empty_if_tilde(f[2].clone()), unlimited, cap)
+                let texts: Vec<str> = []
+                let i: u64 = 0
+                while i < rows.len() {
+                    texts.push(fmt_src(rows[i].clone()))
+                    i = i + 1
+                }
+                out.push(join_semi(texts))
+            } else if op == "source" {
+                out.push(fmt_opt_src(source_governance.SourceGovernance.get_source(g.clone(), f[1].clone())))
+            } else if op == "transition" {
+                let to = state_of(f[2].clone())
+                let id = f[1].clone()
+                let r = source_governance.SourceGovernance.transition(g, id.clone(), to)
+                let ok = r.ok
+                g = r.gov
+                if ok {
+                    out.push("${id}|${source_governance.SourceState.wire(to)}|admin")
+                } else {
+                    out.push("error")
+                }
+            } else if op == "allowed" {
+                if source_governance.SourceGovernance.is_allowed(g.clone(), f[1].clone()) {
+                    out.push("true")
+                } else {
+                    out.push("false")
+                }
+            } else if op == "add_policy" {
+                let autos: Vec<str> = []
+                let p = source_governance.SourcePolicy {
+                    policy_id: f[1].clone(),
+                    name: f[2].clone(),
+                    scope: f[3].clone(),
+                    scope_value: f[4].clone(),
+                    decision: state_of(f[5].clone()),
+                    reason: opt_s(f[6].clone()),
+                    rate_limit: unum(f[7].clone()),
+                    crawl_budget: unum(f[8].clone()),
+                    requires_approval: f[9] == "1",
+                    auto_policies: autos,
+                    created_by: f[10].clone(),
+                    created_sec: now,
+                }
+                let txt = fmt_policy(p.clone())
+                let r = source_governance.SourceGovernance.add_policy(g, p)
+                let ok = r.ok
+                g = r.gov
+                if ok {
+                    out.push(txt)
+                } else {
+                    out.push("conflict")
+                }
+            } else if op == "policies" {
+                let unlimited = inum(f[1].clone()) < 0
+                let cap: u64 = 0
+                if !unlimited {
+                    cap = unum(f[1].clone())
+                }
+                let rows = source_governance.SourceGovernance.list_policies(g.clone(), unlimited, cap)
+                let texts: Vec<str> = []
+                let i: u64 = 0
+                while i < rows.len() {
+                    texts.push(fmt_policy(rows[i].clone()))
+                    i = i + 1
+                }
+                out.push(join_semi(texts))
+            } else if op == "match" {
+                match source_governance.SourceGovernance.match_policy(g.clone(), empty_if_tilde(f[1].clone()), empty_if_tilde(f[2].clone()), empty_if_tilde(f[3].clone())) {
+                    .Some(p) => out.push(p.policy_id.clone()),
+                    .None => out.push("none"),
+                }
+            } else if op == "delete_policy" {
+                let r = source_governance.SourceGovernance.delete_policy(g, f[1].clone())
+                let d = r.deleted
+                g = r.gov
+                if d {
+                    out.push("true")
+                } else {
+                    out.push("false")
+                }
+            } else if op == "record" {
+                let item = source_governance.LearnedItem {
+                    item_id: f[1].clone(),
+                    source_url: f[2].clone(),
+                    source_id: opt_s(f[3].clone()),
+                    source_type: cat_of(f[4].clone()),
+                    title: opt_s(f[5].clone()),
+                    summary: opt_s(f[6].clone()),
+                    content_hash: opt_s(f[7].clone()),
+                    retrieved_sec: now,
+                    confidence: unum(f[8].clone()),
+                    relevance: unum(f[9].clone()),
+                    freshness: unum(f[10].clone()),
+                    capabilities: split_list(f[11].clone()),
+                    duplicate_of: .None,
+                }
+                let r = source_governance.SourceGovernance.record_learned(g, item)
+                let ok = r.ok
+                let it = r.item.clone()
+                g = r.gov
+                if ok {
+                    out.push(fmt_learned(it))
+                } else {
+                    out.push("conflict")
+                }
+            } else if op == "learned" {
+                let unlimited = inum(f[4].clone()) < 0
+                let cap: u64 = 0
+                if !unlimited {
+                    cap = unum(f[4].clone())
+                }
+                let rows = source_governance.SourceGovernance.list_learned(g.clone(), unum(f[1].clone()), unum(f[2].clone()), empty_if_tilde(f[3].clone()), unlimited, cap)
+                let texts: Vec<str> = []
+                let i: u64 = 0
+                while i < rows.len() {
+                    texts.push(fmt_learned(rows[i].clone()))
+                    i = i + 1
+                }
+                out.push(join_semi(texts))
+            } else if op == "delete_learned" {
+                let r = source_governance.SourceGovernance.delete_learned(g, f[1].clone())
+                let d = r.deleted
+                g = r.gov
+                if d {
+                    out.push("true")
+                } else {
+                    out.push("false")
+                }
+            } else if op == "prune" {
+                let r = source_governance.SourceGovernance.prune_low_value(g, unum(f[1].clone()), unum(f[2].clone()), now)
+                let c = r.count
+                g = r.gov
+                out.push(count_text(c))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
