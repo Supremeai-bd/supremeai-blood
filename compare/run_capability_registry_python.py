@@ -161,6 +161,45 @@ def main() -> int:
                 out.append(fmt(reg.archive(f[1])))
             elif op == "delete":
                 out.append("true" if reg.delete(f[1]) else "false")
+            elif op == "new":
+                # Clear the shared table for the list section; the registry object is rebuilt on top of it.
+                _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
+                reg = C.CapabilityRegistry()
+                out.append("ok")
+            elif op == "regx":
+                # regx <id> <signature> <state> <tier> <tenant|-> <now> <category> <owner>
+                _, cid, sig, state, tier, tenant, now, category, owner = f
+                CLOCK["now"] = now
+                cap = C.Capability(
+                    capability_id=cid,
+                    name=f"name-{cid}",
+                    purpose=f"purpose-{cid}",
+                    signature=sig,
+                    category=category,
+                    owner=owner,
+                    lifecycle_state=C.CapabilityLifecycleState(state),
+                    runtime_tier=C.CapabilityRuntimeTier(tier),
+                    tenant_id=None if tenant == "-" else tenant,
+                    created_at=now,
+                    updated_at=now,
+                )
+                reg.register(cap)
+                out.append("ok")
+            elif op == "list":
+                # list <state|~> <category|~> <tier|~> <owner|~> <tenant|~> <limit>   (negative limit: every row)
+                kw = {}
+                if f[1] != "~":
+                    kw["state"] = C.CapabilityLifecycleState(f[1])
+                if f[2] != "~":
+                    kw["category"] = f[2]
+                if f[3] != "~":
+                    kw["runtime_tier"] = C.CapabilityRuntimeTier(f[3])
+                if f[4] != "~":
+                    kw["owner"] = f[4]
+                if f[5] != "~":
+                    kw["tenant_id"] = f[5]
+                rows = reg.list(limit=int(f[6]), **kw)
+                out.append(";".join(fmt(c) for c in rows) or "-")
             else:
                 out.append("err")
         except Exception:

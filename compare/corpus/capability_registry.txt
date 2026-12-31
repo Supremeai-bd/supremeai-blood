@@ -666,3 +666,140 @@ trans	bl1	PROPOSED	2026-02-16T10:00:00+00:00
 trans	bl1	ARCHIVED	2026-02-17T10:00:00+00:00
 trans	bl1	IDEA	2026-02-18T10:00:00+00:00
 get	bl1
+new
+regx	L00	lsig.00	IDEA	HOT	-	2026-03-01T10:00:00+00:00	tool	sys
+regx	L01	lsig.01	DISCOVERED	WARM	tnA	2026-03-01T10:01:00+00:00	agent	u1
+regx	L02	lsig.02	PROPOSED	COLD	tnB	2026-03-01T10:02:00+00:00	workflow	u2
+regx	L03	lsig.03	APPROVAL_PENDING	HOT	-	2026-03-01T10:03:00+00:00	tool	sys
+regx	L04	lsig.04	APPROVED	WARM	tnA	2026-03-01T10:04:00+00:00	agent	u1
+regx	L05	lsig.05	BUILDING	COLD	tnB	2026-03-01T10:05:00+00:00	workflow	u2
+regx	L06	lsig.06	VALIDATING	HOT	-	2026-03-01T10:06:00+00:00	tool	sys
+regx	L07	lsig.07	ACTIVE	WARM	tnA	2026-03-01T10:07:00+00:00	agent	u1
+regx	L08	lsig.08	MEASURED	COLD	tnB	2026-03-01T10:08:00+00:00	workflow	u2
+regx	L09	lsig.09	DEPRECATED	HOT	-	2026-03-01T10:09:00+00:00	tool	sys
+regx	L10	lsig.10	ARCHIVED	WARM	tnA	2026-03-01T10:10:00+00:00	agent	u1
+regx	L11	lsig.11	BLOCKED	COLD	tnB	2026-03-01T10:11:00+00:00	workflow	u2
+regx	L12	lsig.12	IDEA	HOT	-	2026-03-02T10:12:00+00:00	tool	sys
+regx	L13	lsig.13	DISCOVERED	WARM	tnA	2026-03-02T10:13:00+00:00	agent	u1
+regx	L14	lsig.14	PROPOSED	COLD	tnB	2026-03-02T10:14:00+00:00	workflow	u2
+regx	L15	lsig.15	APPROVAL_PENDING	HOT	-	2026-03-02T10:15:00+00:00	tool	sys
+regx	L16	lsig.16	APPROVED	WARM	tnA	2026-03-02T10:16:00+00:00	agent	u1
+regx	L17	lsig.17	BUILDING	COLD	tnB	2026-03-02T10:17:00+00:00	workflow	u2
+regx	L18	lsig.18	VALIDATING	HOT	-	2026-03-02T10:18:00+00:00	tool	sys
+regx	L19	lsig.19	ACTIVE	WARM	tnA	2026-03-02T10:19:00+00:00	agent	u1
+regx	L20	lsig.20	MEASURED	COLD	tnB	2026-03-02T10:20:00+00:00	workflow	u2
+regx	L21	lsig.21	DEPRECATED	HOT	-	2026-03-02T10:21:00+00:00	tool	sys
+regx	L22	lsig.22	ARCHIVED	WARM	tnA	2026-03-02T10:22:00+00:00	agent	u1
+regx	L23	lsig.23	BLOCKED	COLD	tnB	2026-03-02T10:23:00+00:00	workflow	u2
+regx	L24	lsig.24	IDEA	HOT	-	2026-03-03T10:24:00+00:00	tool	sys
+regx	L25	lsig.25	DISCOVERED	WARM	tnA	2026-03-03T10:25:00+00:00	agent	u1
+regx	L26	lsig.26	PROPOSED	COLD	tnB	2026-03-03T10:26:00+00:00	workflow	u2
+regx	L27	lsig.27	APPROVAL_PENDING	HOT	-	2026-03-03T10:27:00+00:00	tool	sys
+regx	L28	lsig.28	APPROVED	WARM	tnA	2026-03-03T10:28:00+00:00	agent	u1
+regx	L29	lsig.29	BUILDING	COLD	tnB	2026-03-03T10:29:00+00:00	workflow	u2
+regx	L30	lsig.30	VALIDATING	HOT	-	2026-03-03T10:30:00+00:00	tool	sys
+regx	L31	lsig.31	ACTIVE	WARM	tnA	2026-03-03T10:31:00+00:00	agent	u1
+regx	L32	lsig.32	MEASURED	COLD	tnB	2026-03-03T10:32:00+00:00	workflow	u2
+regx	L33	lsig.33	DEPRECATED	HOT	-	2026-03-03T10:33:00+00:00	tool	sys
+regx	L34	lsig.34	ARCHIVED	WARM	tnA	2026-03-03T10:34:00+00:00	agent	u1
+regx	L35	lsig.35	BLOCKED	COLD	tnB	2026-03-03T10:35:00+00:00	workflow	u2
+trans	L00	PROPOSED	2026-04-01T00:00:00+00:00
+trans	L05	PROPOSED	2026-04-01T00:00:05+00:00
+trans	L10	PROPOSED	2026-04-01T00:00:10+00:00
+trans	L15	PROPOSED	2026-04-01T00:00:15+00:00
+trans	L20	PROPOSED	2026-04-01T00:00:20+00:00
+trans	L25	PROPOSED	2026-04-01T00:00:25+00:00
+trans	L30	PROPOSED	2026-04-01T00:00:30+00:00
+trans	L35	PROPOSED	2026-04-01T00:00:35+00:00
+regx	L00	lsig.dup	IDEA	WARM	-	2026-03-09T00:00:00+00:00	tool	sys
+regx	LX1	lsig.00	IDEA	WARM	-	2026-03-09T00:00:01+00:00	tool	sys
+list	BUILDING	~	~	~	~	50
+list	~	agent	COLD	~	tnA	10
+list	~	agent	COLD	~	tnB	50
+list	~	~	HOT	u1	~	10
+list	~	workflow	~	~	~	3
+list	APPROVAL_PENDING	~	WARM	sys	tnA	3
+list	MEASURED	tool	HOT	~	tnB	-1
+list	~	workflow	WARM	sys	tnB	1
+list	~	agent	~	sys	tnA	0
+list	~	~	HOT	u2	tnB	50
+list	PROPOSED	~	~	sys	~	0
+list	DISCOVERED	~	~	~	tnA	0
+list	~	tool	~	u2	tnB	3
+list	~	~	~	~	~	50
+list	DISCOVERED	agent	~	u2	~	1
+list	VALIDATING	~	~	sys	~	-1
+list	BLOCKED	agent	COLD	~	tnB	3
+list	BUILDING	~	~	~	~	3
+list	IDEA	agent	COLD	~	tnA	0
+list	~	agent	HOT	~	~	10
+list	~	~	~	sys	~	3
+list	MEASURED	workflow	HOT	~	~	1
+list	~	~	~	u1	~	0
+list	BUILDING	~	COLD	u2	tnB	-1
+list	~	~	~	~	~	50
+list	VALIDATING	~	~	~	tnB	1
+list	BUILDING	agent	HOT	~	~	-1
+list	~	~	COLD	sys	tnA	-1
+list	~	~	~	~	~	10
+list	~	~	COLD	sys	~	3
+list	PROPOSED	tool	~	sys	~	1
+list	VALIDATING	agent	HOT	sys	tnA	0
+list	~	~	~	~	~	1
+list	~	~	~	~	~	-1
+list	~	~	~	u2	~	-1
+list	APPROVAL_PENDING	~	~	~	tnA	3
+list	DISCOVERED	workflow	~	u1	tnB	1
+list	~	~	HOT	u1	tnA	-1
+list	~	agent	WARM	~	tnA	50
+list	PROPOSED	~	~	~	~	50
+list	~	agent	~	~	~	-1
+list	~	~	WARM	~	tnA	10
+list	~	~	HOT	~	tnB	10
+list	BUILDING	workflow	WARM	~	tnA	3
+list	~	~	HOT	~	~	1
+list	~	~	WARM	~	~	0
+list	~	tool	WARM	sys	~	3
+list	~	~	HOT	~	~	50
+list	~	~	COLD	~	~	10
+list	PROPOSED	~	~	sys	tnB	10
+list	~	~	~	~	tnB	1
+list	~	~	WARM	~	tnA	50
+list	MEASURED	workflow	~	u1	tnB	50
+list	~	tool	~	u1	~	3
+list	ARCHIVED	tool	HOT	u2	tnA	10
+list	APPROVED	workflow	~	~	tnA	10
+list	ACTIVE	~	~	u1	tnA	1
+list	~	workflow	~	~	tnB	1
+list	MEASURED	~	COLD	~	tnA	1
+list	~	~	~	u2	tnA	3
+list	IDEA	agent	COLD	u1	tnA	0
+list	BLOCKED	~	~	u2	tnB	10
+list	ACTIVE	~	~	~	tnA	50
+list	ARCHIVED	~	~	~	tnA	3
+list	DEPRECATED	agent	COLD	u1	~	-1
+list	~	tool	~	u1	tnA	10
+list	VALIDATING	tool	~	~	~	1
+list	PROPOSED	~	~	~	~	0
+list	PROPOSED	workflow	~	~	~	3
+list	~	workflow	~	~	tnB	50
+list	DISCOVERED	agent	HOT	~	~	1
+list	~	agent	~	u1	~	-1
+list	~	workflow	~	~	~	10
+list	PROPOSED	agent	~	sys	tnA	-1
+list	~	~	WARM	~	~	50
+list	~	tool	~	~	~	3
+list	~	tool	~	sys	~	10
+list	~	~	~	sys	~	3
+list	~	~	HOT	~	~	50
+list	~	~	HOT	~	tnB	1
+list	~	~	~	u2	~	0
+list	~	~	~	~	tnB	0
+list	~	~	~	u1	~	50
+list	~	~	WARM	~	~	-1
+list	~	agent	~	~	tnA	0
+list	DISCOVERED	agent	~	~	~	1
+list	~	~	~	~	tnA	1
+list	~	~	~	~	~	0
+list	~	~	~	u2	~	10
+list	~	~	~	u1	~	10
