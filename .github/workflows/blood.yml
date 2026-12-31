@@ -35,6 +35,11 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
+      - name: TEMP surface check errors
+        if: failure()
+        run: |
+          sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-check.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+
       - name: Lint
         run: |
           set -o pipefail
