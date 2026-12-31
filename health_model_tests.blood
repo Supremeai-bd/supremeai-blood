@@ -1,7 +1,7 @@
 /// Unit tests for the health_model port. Expected values come from the upstream Python reference.
 namespace health_model
 
-priv fn snap(rid: str, st: HealthStatus, mem: u64) -> Snap {
+priv fn snap(move rid: str, st: HealthStatus, mem: u64) -> Snap {
     Snap { resource_id: rid, status: st, has_mem: true, mem_milli: mem }
 }
 
