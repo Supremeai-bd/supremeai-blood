@@ -103,6 +103,7 @@ from adaptive_engine import platform_learner as PL  # noqa: E402  (upstream, unc
 from adaptive_engine import registry as R  # noqa: E402  (upstream, unchanged)
 
 PL.datetime = _fake_datetime_module
+_REAL_JSON = PL.json
 R.datetime = _fake_datetime_module
 
 REG = {"r": R.PlatformRegistry()}
@@ -161,7 +162,6 @@ def _capture_loads(text):
 
 
 def main() -> int:
-    PL.json = types.SimpleNamespace(loads=_capture_loads)
     text = sys.stdin.buffer.read().decode("utf-8")
     out = []
     for line in text.split("\n"):
@@ -184,11 +184,16 @@ def main() -> int:
             profile = asyncio.run(learner.learn_from_docs(f[1], f[2]))
             out.append(profile_text(profile) + "|" + names_text() + "|prompt=" + escape(CAPTURED[0]))
         elif op == "fence":
+            # Only this op swaps json.loads, and it uses a throwaway registry so the shared one is unchanged.
             SCRIPT["fetch"] = ("ok", "body")
             SCRIPT["llm"] = unescape(f[1])
             CAPTURED_JSON.clear()
-            learner = PL.PlatformLearner(_Router(), REG["r"])
-            asyncio.run(learner.learn_from_docs("fenceprobe", "https://docs.example.com"))
+            PL.json = types.SimpleNamespace(loads=_capture_loads)
+            try:
+                learner = PL.PlatformLearner(_Router(), R.PlatformRegistry())
+                asyncio.run(learner.learn_from_docs("fenceprobe", "https://docs.example.com"))
+            finally:
+                PL.json = _REAL_JSON
             out.append(escape(CAPTURED_JSON[0]))
         elif op == "list":
             out.append(names_text())
