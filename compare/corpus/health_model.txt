@@ -1,0 +1,664 @@
+norm	healthy
+norm	degraded
+norm	unhealthy
+norm	maintenance
+norm	unknown
+norm	HEALTHY
+norm	DEGRADED
+norm	UNHEALTHY
+norm	MAINTENANCE
+norm	UNKNOWN
+norm	WARNING
+norm	CRITICAL
+norm	ready
+norm	not_ready
+norm	ok
+norm	up
+norm	pass
+norm	down
+norm	fail
+norm	error
+norm	unreachable
+norm	not_configured
+norm	
+norm	Healthy
+norm	HeAlThY
+norm	Warning
+norm	Ready
+norm	  down  
+norm	 ok
+norm	healthy 
+norm	  
+norm	bogus
+norm	maybe
+norm	critical!
+reset
+snap	r2	not_ready	1234
+snap	r5	up	500
+snap	r6	degraded	4000
+snap	r6	maintenance	2000
+snap	r2	ready	0
+snap	r2	unhealthy	4000
+snap	zz	bogus	100
+composite
+consumers	-5
+consumers	2
+consumers	-1
+consumers	-2
+regress	750	120
+regress	750	150
+regress	2500	150
+regress	2500	120
+regress	1000	120
+regress	1000	100
+reset
+snap	r1	HEALTHY	1000
+composite
+consumers	-2
+consumers	2
+consumers	3
+consumers	0
+regress	2000	120
+regress	2000	0
+regress	750	200
+regress	750	100
+regress	0	0
+regress	0	200
+reset
+snap	r5	maintenance	500
+snap	r4	ready	750
+composite
+consumers	0
+consumers	1
+consumers	-2
+consumers	3
+regress	2000	120
+regress	2000	150
+regress	500	100
+regress	500	200
+regress	1000	0
+regress	1000	150
+reset
+snap	r6	CRITICAL	2400
+composite
+consumers	0
+consumers	-1
+consumers	2
+consumers	3
+regress	4000	150
+regress	4000	120
+regress	2000	120
+regress	2000	200
+regress	1000	150
+regress	1000	200
+reset
+snap	r3	down	1234
+snap	r5	degraded	1500
+snap	r2	WARNING	2400
+snap	r4	WARNING	3000
+snap	r1	WARNING	2000
+snap	zz	bogus	100
+composite
+consumers	0
+consumers	1
+consumers	10
+consumers	-5
+regress	4000	150
+regress	4000	200
+regress	500	100
+regress	500	120
+regress	2000	0
+regress	2000	150
+reset
+snap	r1	up	3000
+snap	r6	bogus	2400
+snap	r1	HEALTHY	4000
+snap	r3	down	250
+snap	r2	HEALTHY	500
+composite
+consumers	2
+consumers	3
+consumers	1
+consumers	0
+regress	750	100
+regress	750	150
+regress	2000	0
+regress	2000	150
+regress	4000	150
+regress	4000	120
+reset
+snap	r3	unhealthy	750
+snap	r3	not_ready	0
+snap	r1	HEALTHY	250
+snap	r6	unknown	250
+snap	r5	maintenance	4000
+snap	r6	healthy	1234
+composite
+consumers	2
+consumers	-1
+consumers	-5
+consumers	-2
+regress	4000	200
+regress	4000	0
+regress	1000	120
+regress	1000	200
+regress	2500	120
+regress	2500	150
+reset
+snap	r1	degraded	1234
+snap	r2	unhealthy	750
+snap	r2	unknown	500
+snap	r4	ready	750
+snap	r3	unknown	1234
+composite
+consumers	-2
+consumers	1
+consumers	2
+consumers	0
+regress	2500	120
+regress	2500	0
+regress	1000	120
+regress	1000	0
+regress	500	0
+regress	500	150
+reset
+snap	r2	HEALTHY	750
+snap	zz	bogus	100
+composite
+consumers	0
+consumers	3
+consumers	10
+consumers	-2
+regress	1000	100
+regress	1000	200
+regress	750	0
+regress	750	200
+regress	0	200
+regress	0	0
+reset
+snap	r5	maintenance	2000
+snap	r4	WARNING	750
+snap	r5	CRITICAL	3000
+snap	r5	degraded	1234
+snap	r3	down	2400
+composite
+consumers	1
+consumers	-2
+consumers	3
+consumers	2
+regress	1000	100
+regress	1000	0
+regress	4000	150
+regress	4000	0
+regress	750	200
+regress	750	120
+reset
+snap	r6	not_ready	1200
+snap	r3	ready	1500
+snap	r5	WARNING	1234
+snap	r2	not_ready	2500
+composite
+consumers	-2
+consumers	2
+consumers	-1
+consumers	3
+regress	2500	0
+regress	2500	150
+regress	0	200
+regress	0	150
+regress	500	100
+regress	500	150
+reset
+snap	r5	CRITICAL	3000
+snap	r3	WARNING	4000
+snap	r1	maintenance	250
+composite
+consumers	2
+consumers	-1
+consumers	-5
+consumers	0
+regress	4000	120
+regress	4000	100
+regress	1000	120
+regress	1000	200
+regress	750	0
+regress	750	150
+reset
+snap	r2	WARNING	3000
+snap	r1	bogus	2500
+snap	zz	bogus	100
+composite
+consumers	3
+consumers	1
+consumers	-1
+consumers	-2
+regress	500	100
+regress	500	120
+regress	750	200
+regress	750	120
+regress	0	120
+regress	0	200
+reset
+snap	r5	bogus	1500
+snap	r5	bogus	1000
+snap	r5	unhealthy	1234
+snap	r4	not_ready	1234
+snap	r3	down	750
+snap	r3	HEALTHY	1500
+composite
+consumers	-5
+consumers	-2
+consumers	0
+consumers	3
+regress	750	0
+regress	750	150
+regress	2500	200
+regress	2500	150
+regress	2000	200
+regress	2000	0
+reset
+snap	r2	up	0
+composite
+consumers	3
+consumers	0
+consumers	-5
+consumers	1
+regress	750	0
+regress	750	100
+regress	1000	150
+regress	1000	100
+regress	4000	0
+regress	4000	150
+reset
+snap	r1	healthy	1234
+snap	r5	WARNING	3000
+snap	r2	ready	2000
+composite
+consumers	3
+consumers	-5
+consumers	-1
+consumers	2
+regress	0	150
+regress	0	200
+regress	750	100
+regress	750	120
+regress	2500	200
+regress	2500	150
+reset
+snap	r1	down	1234
+snap	r2	unknown	1234
+snap	zz	bogus	100
+composite
+consumers	10
+consumers	3
+consumers	2
+consumers	-1
+regress	0	0
+regress	0	150
+regress	1000	0
+regress	1000	100
+regress	500	120
+regress	500	0
+reset
+snap	r6	unknown	1500
+snap	r2	maintenance	0
+composite
+consumers	10
+consumers	-1
+consumers	3
+consumers	1
+regress	500	0
+regress	500	200
+regress	2000	200
+regress	2000	100
+regress	750	200
+regress	750	0
+reset
+snap	r1	bogus	2500
+snap	r3	WARNING	250
+snap	r3	HEALTHY	3000
+snap	r4	degraded	750
+snap	r5	not_ready	1500
+composite
+consumers	0
+consumers	2
+consumers	1
+consumers	10
+regress	0	120
+regress	0	100
+regress	500	150
+regress	500	120
+regress	2000	200
+regress	2000	100
+reset
+snap	r4	CRITICAL	250
+snap	r3	HEALTHY	1234
+composite
+consumers	-5
+consumers	0
+consumers	-1
+consumers	10
+regress	750	120
+regress	750	0
+regress	2000	0
+regress	2000	120
+regress	500	200
+regress	500	120
+reset
+snap	r5	up	2000
+snap	r3	healthy	2400
+snap	r1	down	-
+snap	zz	bogus	100
+composite
+consumers	1
+consumers	0
+consumers	3
+consumers	-1
+regress	750	100
+regress	750	120
+regress	2000	120
+regress	2000	0
+regress	1000	0
+regress	1000	200
+reset
+snap	r4	up	500
+snap	r3	HEALTHY	3000
+snap	r4	bogus	4000
+snap	r6	HEALTHY	4000
+snap	r5	healthy	2000
+snap	r4	HEALTHY	3000
+composite
+consumers	-2
+consumers	-1
+consumers	0
+consumers	-5
+regress	750	200
+regress	750	120
+regress	4000	200
+regress	4000	120
+regress	1000	0
+regress	1000	200
+reset
+snap	r5	not_ready	1200
+snap	r4	HEALTHY	3000
+snap	r6	ready	750
+snap	r3	down	1234
+snap	r5	up	750
+snap	r3	ready	250
+composite
+consumers	0
+consumers	-2
+consumers	1
+consumers	2
+regress	500	100
+regress	500	120
+regress	0	100
+regress	0	120
+regress	2000	150
+regress	2000	0
+reset
+snap	r2	HEALTHY	4000
+composite
+consumers	10
+consumers	2
+consumers	-2
+consumers	3
+regress	2000	150
+regress	2000	100
+regress	0	200
+regress	0	100
+regress	750	0
+regress	750	150
+reset
+snap	r5	CRITICAL	1234
+snap	r2	maintenance	1200
+snap	r2	maintenance	2400
+snap	r3	unhealthy	0
+snap	zz	bogus	100
+composite
+consumers	3
+consumers	2
+consumers	-5
+consumers	-1
+regress	2500	120
+regress	2500	0
+regress	4000	120
+regress	4000	100
+regress	2000	100
+regress	2000	200
+reset
+snap	r4	bogus	2500
+composite
+consumers	1
+consumers	-2
+consumers	3
+consumers	2
+regress	2500	100
+regress	2500	0
+regress	4000	120
+regress	4000	200
+regress	0	0
+regress	0	100
+reset
+snap	r2	not_ready	750
+snap	r3	HEALTHY	0
+snap	r1	unknown	1000
+composite
+consumers	10
+consumers	-1
+consumers	2
+consumers	3
+regress	500	0
+regress	500	100
+regress	0	100
+regress	0	150
+regress	2500	0
+regress	2500	100
+reset
+snap	r2	not_ready	1500
+snap	r4	healthy	2500
+snap	r4	not_ready	3000
+composite
+consumers	-1
+consumers	2
+consumers	10
+consumers	-2
+regress	2000	100
+regress	2000	150
+regress	0	100
+regress	0	0
+regress	750	0
+regress	750	150
+reset
+snap	r3	CRITICAL	4000
+snap	zz	bogus	100
+composite
+consumers	-2
+consumers	1
+consumers	10
+consumers	-1
+regress	750	0
+regress	750	150
+regress	2000	0
+regress	2000	200
+regress	4000	200
+regress	4000	120
+reset
+snap	r5	ready	500
+snap	r3	degraded	750
+snap	r5	unhealthy	2000
+composite
+consumers	-5
+consumers	-1
+consumers	3
+consumers	2
+regress	750	120
+regress	750	150
+regress	2000	150
+regress	2000	0
+regress	2500	0
+regress	2500	100
+reset
+snap	r2	unknown	3000
+snap	r1	HEALTHY	2000
+snap	r4	unknown	4000
+snap	r6	maintenance	2500
+composite
+consumers	-2
+consumers	10
+consumers	1
+consumers	0
+regress	0	120
+regress	0	150
+regress	1000	100
+regress	1000	0
+regress	2000	200
+regress	2000	100
+reset
+snap	r4	maintenance	2000
+snap	r4	healthy	3000
+snap	r4	degraded	-
+snap	r4	HEALTHY	250
+snap	r1	unhealthy	1000
+composite
+consumers	-1
+consumers	-2
+consumers	0
+consumers	1
+regress	0	100
+regress	0	200
+regress	750	200
+regress	750	100
+regress	2000	0
+regress	2000	100
+reset
+snap	r3	CRITICAL	1500
+snap	r4	maintenance	1000
+snap	r6	unknown	1500
+snap	r5	WARNING	3000
+snap	r6	down	4000
+snap	r4	up	500
+snap	zz	bogus	100
+composite
+consumers	-1
+consumers	1
+consumers	3
+consumers	2
+regress	750	120
+regress	750	100
+regress	2000	150
+regress	2000	200
+regress	0	100
+regress	0	0
+reset
+snap	r3	not_ready	1234
+snap	r4	up	0
+composite
+consumers	1
+consumers	10
+consumers	-1
+consumers	2
+regress	0	150
+regress	0	120
+regress	500	100
+regress	500	200
+regress	1000	200
+regress	1000	150
+reset
+snap	r4	down	4000
+snap	r6	ready	500
+snap	r1	healthy	1234
+snap	r4	not_ready	4000
+snap	r5	HEALTHY	1200
+composite
+consumers	-5
+consumers	2
+consumers	3
+consumers	1
+regress	500	100
+regress	500	200
+regress	750	200
+regress	750	120
+regress	2500	120
+regress	2500	100
+reset
+snap	r1	WARNING	1234
+snap	r1	healthy	1000
+composite
+consumers	10
+consumers	0
+consumers	-5
+consumers	-1
+regress	0	100
+regress	0	120
+regress	2000	100
+regress	2000	120
+regress	750	120
+regress	750	150
+reset
+snap	r1	down	500
+snap	r2	HEALTHY	3000
+snap	r1	up	3000
+snap	zz	bogus	100
+composite
+consumers	1
+consumers	10
+consumers	2
+consumers	-2
+regress	750	0
+regress	750	150
+regress	500	0
+regress	500	200
+regress	4000	120
+regress	4000	150
+reset
+snap	r4	maintenance	250
+snap	r2	healthy	1500
+snap	r6	degraded	0
+composite
+consumers	-2
+consumers	10
+consumers	1
+consumers	0
+regress	2500	100
+regress	2500	150
+regress	1000	100
+regress	1000	150
+regress	750	150
+regress	750	120
+reset
+snap	r1	maintenance	1500
+snap	r3	up	1000
+snap	r6	degraded	0
+snap	r6	ready	2400
+snap	r3	unknown	250
+snap	r3	down	750
+composite
+consumers	3
+consumers	-1
+consumers	10
+consumers	-5
+regress	0	0
+regress	0	200
+regress	500	120
+regress	500	100
+regress	1000	0
+regress	1000	120
+reset
+snap	r3	up	1234
+snap	r2	unhealthy	500
+snap	r1	HEALTHY	2000
+snap	r5	unknown	2400
+snap	r2	healthy	4000
+composite
+consumers	10
+consumers	2
+consumers	0
+consumers	1
+regress	0	100
+regress	0	0
+regress	4000	0
+regress	4000	200
+regress	1000	120
+regress	1000	0
+bogus

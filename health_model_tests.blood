@@ -1,0 +1,75 @@
+/// Unit tests for the health_model port. Expected values come from the upstream Python reference.
+namespace health_model
+
+priv fn snap(rid: str, st: HealthStatus, mem: u64) -> Snap {
+    Snap { resource_id: rid, status: st, has_mem: true, mem_milli: mem }
+}
+
+priv fn norm_is(t: str, want: str) -> bool {
+    match normalize(t) {
+        .Some(s) => wire(s) == want,
+        .None => want == "err",
+    }
+}
+
+test "severity order matches upstream _SEVERITY" {
+    assert severity(.HEALTHY) < severity(.MAINTENANCE)
+    assert severity(.MAINTENANCE) < severity(.UNKNOWN)
+    assert severity(.UNKNOWN) < severity(.DEGRADED)
+    assert severity(.DEGRADED) < severity(.UNHEALTHY)
+}
+
+test "legacy spellings normalise to the canonical value; unknown stays an error" {
+    assert norm_is("HEALTHY", "healthy")
+    assert norm_is("WARNING", "degraded")
+    assert norm_is("CRITICAL", "unhealthy")
+    assert norm_is("  down  ", "unhealthy")
+    assert norm_is("Healthy", "healthy")
+    assert norm_is("Warning", "err")
+    assert norm_is("bogus", "err")
+    assert norm_is("", "unknown")
+}
+
+test "composite is the worst severity; empty is unknown" {
+    let empty: Vec<Snap> = []
+    assert wire(composite(empty)) == "unknown"
+    let xs: Vec<Snap> = []
+    xs.push(snap("a", .HEALTHY, 1))
+    xs.push(snap("b", .DEGRADED, 1))
+    xs.push(snap("c", .MAINTENANCE, 1))
+    assert wire(composite(xs)) == "degraded"
+}
+
+test "consumers: memory descending, ties in input order, negative limit drops from the end" {
+    let xs: Vec<Snap> = []
+    xs.push(snap("a", .HEALTHY, 1000))
+    xs.push(snap("b", .HEALTHY, 3000))
+    xs.push(snap("c", .HEALTHY, 1000))
+    let all = consumers(xs, 10)
+    assert all.len() == 3
+    assert all[0] == 1
+    assert all[1] == 0
+    assert all[2] == 2
+    assert consumers(xs, -1).len() == 2
+    assert consumers(xs, 0).len() == 0
+}
+
+test "regression: zero baseline with memory raises; half-to-even ratio" {
+    let xs: Vec<Snap> = []
+    xs.push(snap("a", .HEALTHY, 1))
+    match regression(xs, 0, 120) {
+        .ZeroBaseline => assert true,
+        .Flagged(_v) => assert false,
+    }
+    let ys: Vec<Snap> = []
+    ys.push(snap("a", .HEALTHY, 1000))
+    match regression(ys, 500, 120) {
+        .Flagged(v) => {
+            assert v.len() == 1
+            assert v[0] % 1000000 == 200
+        },
+        .ZeroBaseline => assert false,
+    }
+    assert round_half_even(5, 2) == 2
+    assert round_half_even(7, 2) == 4
+}
