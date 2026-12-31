@@ -35,3 +35,6 @@ suite mcp_allowlist compare/corpus/mcp_allowlist.txt compare/run_mcp_allowlist_p
 
 # health_model (pure part: normaliser, severity, composite, consumers, regression; SQL and record() out of slice).
 suite health_model compare/corpus/health_model.txt compare/run_health_model_python.py health_model_harness.main
+
+# resource_registry (pure part: in-memory CRUD with SQL-equivalent results, adapter table, control dispatch; SQLite schema and JSON columns out of slice).
+suite resource_registry compare/corpus/resource_registry.txt compare/run_resource_registry_python.py resource_registry_harness.main
