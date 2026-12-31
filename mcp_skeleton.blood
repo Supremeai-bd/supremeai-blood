@@ -29,14 +29,6 @@ pub enum Outcome {
     OutOfSlice,
 }
 
-pub fn Category.as_str(c: Category) -> str {
-    match c {
-        .OBSERVE => "observe",
-        .ANALYZE => "analyze",
-        .ACT => "act",
-    }
-}
-
 priv fn observe_ops() -> Vec<str> {
     let out: Vec<str> = []
     out.push("list_resources")

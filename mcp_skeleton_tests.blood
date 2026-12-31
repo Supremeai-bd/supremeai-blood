@@ -11,9 +11,17 @@ priv fn kind(o: Outcome) -> str {
     }
 }
 
+priv fn cat_label(c: Category) -> str {
+    match c {
+        .OBSERVE => "observe",
+        .ANALYZE => "analyze",
+        .ACT => "act",
+    }
+}
+
 priv fn cat_name(op: str) -> str {
     match category_of(op) {
-        .Some(c) => Category.as_str(c),
+        .Some(c) => cat_label(c),
         .None => "none",
     }
 }
