@@ -1,0 +1,28 @@
+/// Unit tests for the platform_learner port. Expected values follow the upstream Python (see the corpus).
+namespace platform_learner_tests
+
+test "a json code fence is removed and the rest is stripped" {
+    assert platform_learner.clean_llm_text("  ```json\n{\"a\": 1}\n```  ") == "{\"a\": 1}"
+}
+
+test "text without a fence is only stripped" {
+    assert platform_learner.clean_llm_text("  {} \n") == "{}"
+}
+
+test "split_lines drops the empty piece after a final newline" {
+    assert platform_learner.split_lines("a\n").len() == 1
+    assert platform_learner.split_lines("a\n\n").len() == 2
+}
+
+test "clip counts code points, not bytes" {
+    assert platform_learner.clip_chars("éééé", 2) == "éé"
+    assert platform_learner.clip_chars("ab", 15000) == "ab"
+}
+
+test "capitalize lowers the rest of the word, as Python does" {
+    assert platform_learner.capitalize("GitHub") == "Github"
+}
+
+test "an unreachable URL gives the fixed fallback message" {
+    assert platform_learner.fetch_content("error", "-", "-", "https://d.test") == "Unreachable URL: https://d.test. Please use general knowledge to guess the API structure."
+}

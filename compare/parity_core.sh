@@ -31,6 +31,9 @@ suite capability_node compare/corpus/capability_node.txt compare/run_capability_
 # registry (PlatformRegistry: dict semantics, ten preloaded platforms; clock faked for timestamps).
 suite registry compare/corpus/registry.txt compare/run_registry_python.py registry_harness.main
 
+# platform_learner (pure part of learn_from_docs: fetch shaping, prompt, LLM text cleaning, fallback, profile; HTTP, LLM and Firestore are stubbed or out of slice).
+suite platform_learner compare/corpus/platform_learner.txt compare/run_platform_learner_python.py platform_learner_harness.main
+
 # mcp_skeleton (dispatch core: categories, manifest, ACT TypeError per UB-016, pure analyze handlers).
 suite mcp_skeleton compare/corpus/mcp_skeleton.txt compare/run_mcp_skeleton_python.py mcp_skeleton_harness.main
 
