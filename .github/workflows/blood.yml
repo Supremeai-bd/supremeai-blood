@@ -40,7 +40,7 @@ jobs:
       - name: TEMP surface check errors
         if: failure()
         run: |
-          grep -n -E "error|-->|warning" build/blood-check.log | head -60 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+          sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-check.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
 
       - name: Lint
         run: |
