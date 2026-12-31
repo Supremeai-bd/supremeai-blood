@@ -1,0 +1,493 @@
+/// Port of the SQLite-free core of `apps/core/adaptive_engine/task_engine.py` (supremeai @ 9d5065c): the task state
+/// machine, the retry and time-limit enforcement, submit, get, list with filters, transition, cancel, attach_plan,
+/// record_artifact, record_verification, and deliver.
+///
+/// Kept: the happy-path table (`allowed`), the rule that CANCELLED is accepted from any state (UB-133: cancel from COMPLETED is accepted too), the retry
+/// rule (REPAIRING to EXECUTING counts a retry; at the limit it escalates with `retry_limit_exhausted`), the time-limit
+/// rule (past `time_limit_seconds` since `started` forces ESCALATED with `time_limit_exhausted`, except for COMPLETED,
+/// ESCALATED, and CANCELLED targets), COMPLETED sets `completed`, the error text is kept when no error is given,
+/// direct writers (`attach_plan`, `record_verification`, `deliver`) without state checks (UB-132), and newest-first
+/// listing with the SQLite LIMIT rule (negative means every row).
+/// Upstream read-back (`_from_row`) turns a stored retry_limit 0 into 3 and time_limit 0 into 1800 (UB-135); the port does the same in `get` and `list`.
+/// Out of slice: the caller-supplied `patch` dict of `transition` (it can set any column, including `state`, UB-134;
+/// the port does not expose it), the SQLite schema, the uuid default (the caller passes the id), the correlation
+/// context (the caller passes the headers and audit id), the dict form of `scope`, `success_criteria` and
+/// `capability_requirements` (stored only, never read here), `resource_id` / `capability_id` (never set here),
+/// the singleton, and the `TaskRecord` pydantic validation.
+/// Read-back of a stored 0 retry_limit or time_limit gives the defaults (UB-135).
+/// Strings: "" means None for the optional text arguments (`error`, `reason`, list filters); the corpus never passes an
+/// empty text. Timestamps are seconds since the Unix epoch (UTC), passed in as `now`.
+namespace task_engine
+
+@derive(Copy, Eq) pub enum TaskState {
+    RECEIVED,
+    UNDERSTANDING,
+    PLANNING,
+    CAPABILITY_CHECK,
+    RESOURCE_CHECK,
+    PREPARING,
+    EXECUTING,
+    VERIFYING,
+    REPAIRING,
+    DELIVERING,
+    COMPLETED,
+    FAILED,
+    ESCALATED,
+    CANCELLED,
+}
+
+/// Wire value (the StrEnum value stored in SQLite; equal to the name).
+pub fn TaskState.wire(s: TaskState) -> str {
+    match s {
+        .RECEIVED => "RECEIVED",
+        .UNDERSTANDING => "UNDERSTANDING",
+        .PLANNING => "PLANNING",
+        .CAPABILITY_CHECK => "CAPABILITY_CHECK",
+        .RESOURCE_CHECK => "RESOURCE_CHECK",
+        .PREPARING => "PREPARING",
+        .EXECUTING => "EXECUTING",
+        .VERIFYING => "VERIFYING",
+        .REPAIRING => "REPAIRING",
+        .DELIVERING => "DELIVERING",
+        .COMPLETED => "COMPLETED",
+        .FAILED => "FAILED",
+        .ESCALATED => "ESCALATED",
+        .CANCELLED => "CANCELLED",
+    }
+}
+
+/// `TaskState(value)`: exact spellings only.
+pub fn TaskState.parse(s: str) -> Option<TaskState> {
+    if s == "RECEIVED" {
+        .Some(.RECEIVED)
+    } else if s == "UNDERSTANDING" {
+        .Some(.UNDERSTANDING)
+    } else if s == "PLANNING" {
+        .Some(.PLANNING)
+    } else if s == "CAPABILITY_CHECK" {
+        .Some(.CAPABILITY_CHECK)
+    } else if s == "RESOURCE_CHECK" {
+        .Some(.RESOURCE_CHECK)
+    } else if s == "PREPARING" {
+        .Some(.PREPARING)
+    } else if s == "EXECUTING" {
+        .Some(.EXECUTING)
+    } else if s == "VERIFYING" {
+        .Some(.VERIFYING)
+    } else if s == "REPAIRING" {
+        .Some(.REPAIRING)
+    } else if s == "DELIVERING" {
+        .Some(.DELIVERING)
+    } else if s == "COMPLETED" {
+        .Some(.COMPLETED)
+    } else if s == "FAILED" {
+        .Some(.FAILED)
+    } else if s == "ESCALATED" {
+        .Some(.ESCALATED)
+    } else if s == "CANCELLED" {
+        .Some(.CANCELLED)
+    } else {
+        .None
+    }
+}
+
+@derive(Copy, Eq) pub enum TaskOwner {
+    USER,
+    ADMIN,
+    SYSTEM,
+}
+
+pub fn TaskOwner.wire(o: TaskOwner) -> str {
+    match o {
+        .USER => "USER",
+        .ADMIN => "ADMIN",
+        .SYSTEM => "SYSTEM",
+    }
+}
+
+pub fn TaskOwner.parse(s: str) -> Option<TaskOwner> {
+    if s == "USER" {
+        .Some(.USER)
+    } else if s == "ADMIN" {
+        .Some(.ADMIN)
+    } else if s == "SYSTEM" {
+        .Some(.SYSTEM)
+    } else {
+        .None
+    }
+}
+
+/// The happy-path table: `to` is allowed from `from` (CANCELLED is checked separately by the caller).
+pub fn allowed(from: TaskState, to: TaskState) -> bool {
+    match from {
+        .RECEIVED => to == .UNDERSTANDING || to == .FAILED || to == .CANCELLED,
+        .UNDERSTANDING => to == .PLANNING || to == .FAILED || to == .CANCELLED,
+        .PLANNING => to == .CAPABILITY_CHECK || to == .FAILED || to == .CANCELLED,
+        .CAPABILITY_CHECK => to == .RESOURCE_CHECK || to == .REPAIRING || to == .FAILED,
+        .RESOURCE_CHECK => to == .PREPARING || to == .FAILED || to == .CANCELLED,
+        .PREPARING => to == .EXECUTING || to == .FAILED || to == .CANCELLED,
+        .EXECUTING => to == .VERIFYING || to == .REPAIRING || to == .FAILED,
+        .VERIFYING => to == .DELIVERING || to == .REPAIRING || to == .FAILED,
+        .REPAIRING => to == .EXECUTING || to == .FAILED || to == .ESCALATED,
+        .DELIVERING => to == .COMPLETED || to == .FAILED,
+        .COMPLETED => false,
+        .FAILED => to == .REPAIRING || to == .ESCALATED || to == .CANCELLED,
+        .ESCALATED => to == .REPAIRING || to == .CANCELLED || to == .COMPLETED,
+        .CANCELLED => false,
+    }
+}
+
+/// One task. `correlation` is `k=v` text kept sorted by key; `started_sec` is set on submit.
+pub struct TaskRecord {
+    pub task_id: str,
+    pub goal: str,
+    pub owner: TaskOwner,
+    pub scope: str,
+    pub state: TaskState,
+    pub plan: Vec<str>,
+    pub artifacts: Vec<str>,
+    pub result: str,
+    pub verification: str,
+    pub retry_count: u64,
+    pub retry_limit: u64,
+    pub time_limit_seconds: u64,
+    pub risk_level: str,
+    pub correlation: Vec<str>,
+    pub created_by: str,
+    pub tenant_id: Option<str>,
+    pub audit_id: Option<str>,
+    pub error: Option<str>,
+    pub created_sec: u64,
+    pub updated_sec: u64,
+    pub started_sec: Option<u64>,
+    pub completed_sec: Option<u64>,
+}
+
+pub struct TaskEngine {
+    pub records: Vec<TaskRecord>,
+}
+
+/// Result of an operation: the engine after it, and `ok`, `illegal`, or `not_found`.
+pub struct Outcome {
+    pub engine: TaskEngine,
+    pub kind: str,
+}
+
+pub fn TaskEngine.new() -> TaskEngine {
+    let recs: Vec<TaskRecord> = []
+    TaskEngine { records: recs }
+}
+
+/// Copy of `r` with the mutable fields replaced (everything else cloned).
+priv fn with_fields(r: TaskRecord, state: TaskState, plan: Vec<str>, artifacts: Vec<str>, result: str, verification: str, retry: u64, error: Option<str>, completed: Option<u64>, updated: u64) -> TaskRecord {
+    TaskRecord {
+        task_id: r.task_id.clone(),
+        goal: r.goal.clone(),
+        owner: r.owner,
+        scope: r.scope.clone(),
+        state: state,
+        plan: plan.clone(),
+        artifacts: artifacts.clone(),
+        result: result.clone(),
+        verification: verification.clone(),
+        retry_count: retry,
+        retry_limit: r.retry_limit,
+        time_limit_seconds: r.time_limit_seconds,
+        risk_level: r.risk_level.clone(),
+        correlation: r.correlation.clone(),
+        created_by: r.created_by.clone(),
+        tenant_id: r.tenant_id.clone(),
+        audit_id: r.audit_id.clone(),
+        error: error.clone(),
+        created_sec: r.created_sec,
+        updated_sec: updated,
+        started_sec: r.started_sec,
+        completed_sec: completed,
+    }
+}
+
+/// Replace the record with the same id (the rest of the engine unchanged).
+priv fn put(e: TaskEngine, rec: TaskRecord) -> TaskEngine {
+    let out: Vec<TaskRecord> = []
+    let i: u64 = 0
+    while i < e.records.len() {
+        if e.records[i].task_id == rec.task_id {
+            out.push(rec.clone())
+        } else {
+            out.push(e.records[i].clone())
+        }
+        i = i + 1
+    }
+    TaskEngine { records: out }
+}
+
+priv fn cat2(a: str, b: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(a)
+    buf.push_str(b)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// `submit` for a goal string. `correlation` and `audit` come from the caller's context; the task id is added to the
+/// correlation as `x-correlation-task-id`. Starts RECEIVED at `now`.
+pub fn TaskEngine.submit(e: TaskEngine, task_id: str, goal: str, owner: TaskOwner, scope: str, created_by: str, tenant: Option<str>, risk: str, retry_limit: u64, time_limit: u64, correlation: Vec<str>, audit: Option<str>, now: u64) -> TaskEngine {
+    let corr = correlation.clone()
+    corr.push(cat2("x-correlation-task-id=", task_id.clone()))
+    corr.sort()
+    let plan: Vec<str> = []
+    let arts: Vec<str> = []
+    let rec = TaskRecord {
+        task_id: task_id.clone(),
+        goal: goal.clone(),
+        owner: owner,
+        scope: scope.clone(),
+        state: .RECEIVED,
+        plan: plan,
+        artifacts: arts,
+        result: "",
+        verification: "",
+        retry_count: 0,
+        retry_limit: retry_limit,
+        time_limit_seconds: time_limit,
+        risk_level: risk.clone(),
+        correlation: corr,
+        created_by: created_by.clone(),
+        tenant_id: tenant.clone(),
+        audit_id: audit.clone(),
+        error: .None,
+        created_sec: now,
+        updated_sec: now,
+        started_sec: .Some(now),
+        completed_sec: .None,
+    }
+    let recs = e.records.clone()
+    recs.push(rec)
+    TaskEngine { records: recs }
+}
+
+/// Read-back as upstream `_from_row`: a stored 0 for `retry_limit` or `time_limit_seconds` reads back as the default
+/// (`int(row[...] or DEFAULT)`), so 3 and 1800 (UB-135). `submit` returns the raw record, as upstream does.
+priv fn readback(r: TaskRecord) -> TaskRecord {
+    let limit: u64 = r.retry_limit
+    if limit == 0 {
+        limit = 3
+    }
+    let tl: u64 = r.time_limit_seconds
+    if tl == 0 {
+        tl = 1800
+    }
+    TaskRecord {
+        task_id: r.task_id.clone(),
+        goal: r.goal.clone(),
+        owner: r.owner,
+        scope: r.scope.clone(),
+        state: r.state,
+        plan: r.plan.clone(),
+        artifacts: r.artifacts.clone(),
+        result: r.result.clone(),
+        verification: r.verification.clone(),
+        retry_count: r.retry_count,
+        retry_limit: limit,
+        time_limit_seconds: tl,
+        risk_level: r.risk_level.clone(),
+        correlation: r.correlation.clone(),
+        created_by: r.created_by.clone(),
+        tenant_id: r.tenant_id.clone(),
+        audit_id: r.audit_id.clone(),
+        error: r.error.clone(),
+        created_sec: r.created_sec,
+        updated_sec: r.updated_sec,
+        started_sec: r.started_sec,
+        completed_sec: r.completed_sec,
+    }
+}
+
+pub fn TaskEngine.get(e: TaskEngine, task_id: str) -> Option<TaskRecord> {
+    let i: u64 = 0
+    while i < e.records.len() {
+        if e.records[i].task_id == task_id {
+            return .Some(readback(e.records[i].clone()))
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// Newest `created_sec` first; equal times keep insertion order.
+priv fn newest_first(v: Vec<TaskRecord>) -> Vec<TaskRecord> {
+    let out: Vec<TaskRecord> = []
+    let i: u64 = 0
+    while i < v.len() {
+        let rec = v[i].clone()
+        let pos: u64 = out.len()
+        let j: u64 = 0
+        let found = false
+        while j < out.len() && !found {
+            if out[j].created_sec < rec.created_sec {
+                pos = j
+                found = true
+            }
+            j = j + 1
+        }
+        let next: Vec<TaskRecord> = []
+        let k: u64 = 0
+        while k < out.len() {
+            if k == pos {
+                next.push(rec.clone())
+            }
+            next.push(out[k].clone())
+            k = k + 1
+        }
+        if pos == out.len() {
+            next.push(rec.clone())
+        }
+        out = next
+        i = i + 1
+    }
+    out
+}
+
+/// `unlimited` is the SQLite negative LIMIT (every row); otherwise at most `cap` rows.
+priv fn take_first(v: Vec<TaskRecord>, unlimited: bool, cap: u64) -> Vec<TaskRecord> {
+    let out: Vec<TaskRecord> = []
+    let i: u64 = 0
+    while i < v.len() && (unlimited || i < cap) {
+        out.push(v[i].clone())
+        i = i + 1
+    }
+    out
+}
+
+priv fn tenant_ok(t: Option<str>, want: str) -> bool {
+    match t {
+        .None => true,
+        .Some(x) => x == want,
+    }
+}
+
+/// `list`: a filter is applied when its text is not empty. A tenant filter keeps tasks with no tenant as well.
+pub fn TaskEngine.list(e: TaskEngine, state: str, owner: str, tenant: str, unlimited: bool, cap: u64) -> Vec<TaskRecord> {
+    let matched: Vec<TaskRecord> = []
+    let i: u64 = 0
+    while i < e.records.len() {
+        let ok_state = state.is_empty() || TaskState.wire(e.records[i].state) == state
+        let ok_owner = owner.is_empty() || TaskOwner.wire(e.records[i].owner) == owner
+        let ok_tenant = tenant.is_empty() || tenant_ok(e.records[i].tenant_id.clone(), tenant)
+        if ok_state && ok_owner && ok_tenant {
+            matched.push(readback(e.records[i].clone()))
+        }
+        i = i + 1
+    }
+    take_first(newest_first(matched), unlimited, cap)
+}
+
+/// Shared transition rule. `error` "" means no error text.
+priv fn transition_task(e: TaskEngine, task: TaskRecord, to: TaskState, error: str, now: u64) -> Outcome {
+    if !allowed(task.state, to) && !(to == .CANCELLED) {
+        return Outcome { engine: e.clone(), kind: "illegal" }
+    }
+    let target = to
+    let err = error.clone()
+    let retry = task.retry_count
+    if target == .EXECUTING && task.state == .REPAIRING {
+        if task.retry_count >= task.retry_limit {
+            target = .ESCALATED
+            if err.is_empty() {
+                err = "retry_limit_exhausted"
+            }
+        } else {
+            retry = task.retry_count + 1
+        }
+    }
+    let timed_out = match task.started_sec {
+        .Some(s) => now > s && now - s > task.time_limit_seconds,
+        .None => false,
+    }
+    if timed_out && !(target == .COMPLETED || target == .ESCALATED || target == .CANCELLED) {
+        target = .ESCALATED
+        if err.is_empty() {
+            err = "time_limit_exhausted"
+        }
+    }
+    let new_error: Option<str> = task.error.clone()
+    if !err.is_empty() {
+        new_error = .Some(err)
+    }
+    let completed: Option<u64> = task.completed_sec
+    if target == .COMPLETED {
+        completed = .Some(now)
+    }
+    let plan = task.plan.clone()
+    let arts = task.artifacts.clone()
+    let result = task.result.clone()
+    let verification = task.verification.clone()
+    let rec = with_fields(task.clone(), target, plan, arts, result, verification, retry, new_error, completed, now)
+    Outcome { engine: put(e.clone(), rec), kind: "ok" }
+}
+
+/// `transition`: `error` "" means none. Unknown id gives `not_found`.
+pub fn TaskEngine.transition(e: TaskEngine, task_id: str, to: TaskState, error: str, now: u64) -> Outcome {
+    match TaskEngine.get(e.clone(), task_id) {
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
+        .Some(task) => transition_task(e.clone(), task, to, error.clone(), now),
+    }
+}
+
+/// `cancel`: a transition to CANCELLED; `reason` "" means "cancelled".
+pub fn TaskEngine.cancel(e: TaskEngine, task_id: str, reason: str, now: u64) -> Outcome {
+    let text = reason.clone()
+    if reason.is_empty() {
+        text = "cancelled"
+    }
+    TaskEngine.transition(e.clone(), task_id, .CANCELLED, text, now)
+}
+
+/// Direct writers below do not check the state (UB-132). An unknown id gives `not_found` and changes nothing.
+pub fn TaskEngine.attach_plan(e: TaskEngine, task_id: str, steps: Vec<str>, now: u64) -> Outcome {
+    match TaskEngine.get(e.clone(), task_id) {
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
+        .Some(r) => {
+            let arts = r.artifacts.clone()
+            let rec = with_fields(r.clone(), r.state, steps.clone(), arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error.clone(), r.completed_sec, now)
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
+        },
+    }
+}
+
+pub fn TaskEngine.record_artifact(e: TaskEngine, task_id: str, name: str, now: u64) -> Outcome {
+    match TaskEngine.get(e.clone(), task_id) {
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
+        .Some(r) => {
+            let arts = r.artifacts.clone()
+            arts.push(name.clone())
+            let plan = r.plan.clone()
+            let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error.clone(), r.completed_sec, now)
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
+        },
+    }
+}
+
+pub fn TaskEngine.record_verification(e: TaskEngine, task_id: str, text: str, now: u64) -> Outcome {
+    match TaskEngine.get(e.clone(), task_id) {
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
+        .Some(r) => {
+            let plan = r.plan.clone()
+            let arts = r.artifacts.clone()
+            let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), text.clone(), r.retry_count, r.error.clone(), r.completed_sec, now)
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
+        },
+    }
+}
+
+/// `deliver`: sets COMPLETED with the result, without checking the state (UB-132; from CANCELLED too).
+pub fn TaskEngine.deliver(e: TaskEngine, task_id: str, text: str, now: u64) -> Outcome {
+    match TaskEngine.get(e.clone(), task_id) {
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
+        .Some(r) => {
+            let plan = r.plan.clone()
+            let arts = r.artifacts.clone()
+            let rec = with_fields(r.clone(), .COMPLETED, plan, arts, text.clone(), r.verification.clone(), r.retry_count, r.error.clone(), .Some(now), now)
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
+        },
+    }
+}
