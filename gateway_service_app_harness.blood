@@ -1,0 +1,720 @@
+/// Differential parity harness for `gateway_service_app.blood` vs
+/// `reference/python/gateway_pkg/service/{app,status_publication,release_info,cors_guard,auth_verification}.py`.
+/// Reads one JSON object per line from stdin; emits one compact JSON line per op to stdout.
+namespace gateway_service_app_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => Option.Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_i64(),
+        .None => Option.None,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_bool(v: std.json.Value, key: str) -> Option<bool> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => Option.Some(value),
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    match it {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn get_header_pairs(v: std.json.Value, key: str) -> Vec<gateway_service_app.HeaderPair> {
+    let out: Vec<gateway_service_app.HeaderPair> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    match it {
+                        .List { items: pair } => if pair.len() >= 2 {
+                            let k = match pair.get(0) {
+                                .Str { value } => value.clone(),
+                                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                            }
+                            let val = match pair.get(1) {
+                                .Str { value } => value.clone(),
+                                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                            }
+                            out.push(gateway_service_app.HeaderPair { name: move k, value: move val })
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn get_env_pairs(v: std.json.Value, key: str) -> Vec<gateway_service_app.EnvPair> {
+    let out: Vec<gateway_service_app.EnvPair> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    match it {
+                        .List { items: pair } => if pair.len() >= 2 {
+                            let k = match pair.get(0) {
+                                .Str { value } => value.clone(),
+                                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                            }
+                            let val = match pair.get(1) {
+                                .Str { value } => value.clone(),
+                                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                            }
+                            out.push(gateway_service_app.EnvPair { key: move k, value: move val })
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn get_node_checks(v: std.json.Value, key: str) -> Vec<gateway_service_app.NodeHealthCheck> {
+    let out: Vec<gateway_service_app.NodeHealthCheck> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    let id = get_str(it, "id", "")
+                    let name = get_str(it, "name", "")
+                    let status = get_str(it, "status", "unknown")
+                    let message = get_str(it, "message", "")
+                    let rtm = get_i64(it, "response_time_ms", 0)
+                    out.push(gateway_service_app.NodeHealthCheck {
+                        id: move id,
+                        name: move name,
+                        status: move status,
+                        message: move message,
+                        response_time_ms: rtm,
+                    })
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn put_opt_str_field(mut w: std.json.Writer, key: str, val: Option<str>) {
+    match val {
+        .Some(s) => w.field_str(key, s),
+        .None => w.field_null(key),
+    }
+}
+
+priv fn put_str_array(mut w: std.json.Writer, key: str, items: [str]) {
+    w.key(key)
+    w.begin_array()
+    for item in items {
+        w.str(item)
+    }
+    w.end_array()
+}
+
+priv fn dispatch(line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "parse_cors_origins" {
+        let raw = get_str(req, "raw", "")
+        let origins = gateway_service_app.parse_cors_origins(raw)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_str_array(mut w, "origins", origins)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_service_cors_config" {
+        let reg_origin = get_str(req, "registry_frontend_origin", "")
+        let env_name = get_str(req, "env_name", "production")
+        let studio_url = get_str(req, "studio_frontend_url", "")
+        let cors_origins = get_str(req, "cors_origins", "")
+        let rx_env = get_opt_str(req, "cors_origin_regex")
+        let cfg = gateway_service_app.build_service_cors_config(
+            reg_origin,
+            env_name,
+            studio_url,
+            cors_origins,
+            rx_env,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_str_array(mut w, "allowed_origins", cfg.allowed_origins)
+        put_opt_str_field(mut w, "allow_origin_regex", cfg.allow_origin_regex)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "guard_cors_response_headers" {
+        let has_origin = get_bool(req, "has_origin", false)
+        let headers = get_header_pairs(req, "headers")
+        let out = gateway_service_app.guard_cors_response_headers(has_origin, headers)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("headers")
+        w.begin_array()
+        for h in out {
+            w.begin_array()
+            w.str(h.name)
+            w.str(h.value)
+            w.end_array()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "check_metrics_access" {
+        let expected = get_str(req, "expected", "")
+        let supplied = get_opt_str(req, "supplied")
+        let ok = gateway_service_app.check_metrics_access(expected, supplied)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "contract_detail" {
+        let exc = get_str(req, "exc", "")
+        let allowed = get_str_list(req, "allowed")
+        let fallback = get_str(req, "fallback", "Operation failed")
+        let detail = gateway_service_app.contract_detail(exc, allowed, fallback)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("detail", detail)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "mask_short_host" {
+        let host = get_str(req, "host", "")
+        let masked = gateway_service_app.mask_short_host(host)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("masked", masked)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "stealth_dns_detail" {
+        let kind = get_str(req, "kind", "resolved")
+        let host = get_str(req, "host", "")
+        let outcome = if kind == "unconfigured" {
+            gateway_service_app.DnsProbeOutcome.Unconfigured
+        } else if kind == "resolved" {
+            let ac = get_i64(req, "addr_count", 0)
+            let ac_u = if ac < 0 { 0u64 } else { ac.to_u64() }
+            gateway_service_app.DnsProbeOutcome.Resolved { addr_count: ac_u }
+        } else if kind == "timeout" {
+            gateway_service_app.DnsProbeOutcome.Timeout
+        } else if kind == "gaierror" {
+            let en = get_str(req, "exc_type", "gaierror")
+            gateway_service_app.DnsProbeOutcome.GaiError { exc_type: move en }
+        } else {
+            let en = get_str(req, "exc_type", "RuntimeError")
+            gateway_service_app.DnsProbeOutcome.OtherError { exc_type: move en }
+        }
+        let detail = gateway_service_app.stealth_dns_detail(outcome, host)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("detail", detail)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "assert_no_operator_fields" {
+        let keys = get_str_list(req, "keys")
+        let res = gateway_service_app.assert_no_operator_fields(keys)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .Ok => {
+                w.field_bool("ok", true)
+                w.key("leaked")
+                w.begin_array()
+                w.end_array()
+            },
+            .Leaked { fields } => {
+                w.field_bool("ok", false)
+                put_str_array(mut w, "leaked", fields)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_public_root" {
+        let chat_ready = get_bool(req, "chat_ready", false)
+        let version = get_opt_str(req, "version")
+        let res = gateway_service_app.build_public_root(chat_ready, version)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", res.status)
+        w.field_str("service_name", res.service_name)
+        w.field_str("version", res.version)
+        w.field_bool("chat_ready", res.chat_ready)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "decide_readiness" {
+        let upstash_ok = get_opt_bool(req, "upstash_ok")
+        let has_squad = get_bool(req, "has_squad_candidates", false)
+        let stealth_cfg = get_bool(req, "stealth_configured", false)
+        let stealth_dns = get_opt_bool(req, "stealth_dns_ok")
+        let ts = get_str(req, "timestamp", "2026-12-30T00:00:00+00:00")
+        let res = gateway_service_app.decide_readiness(
+            upstash_ok,
+            has_squad,
+            stealth_cfg,
+            stealth_dns,
+            ts,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("http_status", res.http_status)
+        w.field_str("status", res.status)
+        w.field_bool("chat_ready", res.chat_ready)
+        w.field_str("timestamp", res.timestamp)
+        put_opt_str_field(mut w, "reason", res.reason)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_release_payload" {
+        let env = get_env_pairs(req, "env")
+        let started_at = get_str(req, "started_at", "2026-12-30T00:00:00+00:00")
+        let service_opt = get_opt_str(req, "service_opt")
+        let env_opt = get_opt_str(req, "env_opt")
+        let uptime_raw = get_f64(req, "uptime_raw_s", 0.0)
+        let res = gateway_service_app.build_release_payload(
+            env,
+            started_at,
+            service_opt,
+            env_opt,
+            uptime_raw,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("service", res.service)
+        w.field_str("environment", res.environment)
+        w.field_str("commit", res.commit)
+        w.field_str("build_id", res.build_id)
+        w.field_str("started_at", res.started_at)
+        w.field_f64("uptime_seconds", res.uptime_seconds)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "decide_guest_trial_policy" {
+        let enabled_env = get_str(req, "enabled_env", "1")
+        let ttl_env = get_str(req, "ttl_env", "3600")
+        let rate_allowed = get_bool(req, "rate_allowed", true)
+        let retry_after_s = get_f64(req, "retry_after_s", 0.0)
+        let env_name = get_str(req, "env_name", "")
+        let res = gateway_service_app.decide_guest_trial_policy(
+            enabled_env,
+            ttl_env,
+            rate_allowed,
+            retry_after_s,
+            env_name,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .Disabled { status, detail } => {
+                w.field_str("kind", "disabled")
+                w.field_i64("status", status)
+                w.field_str("detail", detail)
+            },
+            .RateLimited { status, detail, retry_after_header } => {
+                w.field_str("kind", "rate_limited")
+                w.field_i64("status", status)
+                w.field_str("detail", detail)
+                w.field_str("retry_after_header", retry_after_header)
+            },
+            .Issue { ttl_seconds, cookie_secure } => {
+                w.field_str("kind", "issue")
+                w.field_i64("ttl_seconds", ttl_seconds)
+                w.field_bool("cookie_secure", cookie_secure)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "env_admin_emails" {
+        let e1 = get_str(req, "admin_login_email", "")
+        let e2 = get_str(req, "admin_emails", "")
+        let e3 = get_str(req, "admin_email", "")
+        let emails = gateway_service_app.env_admin_emails(e1, e2, e3)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_str_array(mut w, "emails", emails)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "agent_tools_flags" {
+        let flag_env = get_str(req, "flag_env", "")
+        let core_url = get_str(req, "core_api_url", "")
+        let res = gateway_service_app.agent_tools_flags(flag_env, core_url)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("flag", res.flag)
+        w.field_bool("enabled_for_chat", res.enabled_for_chat)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "health_candidate_urls" {
+        let raw_url = get_str(req, "raw_url", "")
+        let urls = gateway_service_app.health_candidate_urls(raw_url)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_str_array(mut w, "urls", urls)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "classify_health_node" {
+        let id = get_str(req, "id", "")
+        let name = get_str(req, "name", "")
+        let url = get_str(req, "url", "")
+        let sc = get_opt_i64(req, "status_code")
+        let err = get_opt_str(req, "last_err")
+        let lat = get_i64(req, "latency_ms", 0)
+        let res = gateway_service_app.classify_health_node(id, name, url, sc, err, lat)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("id", res.id)
+        w.field_str("name", res.name)
+        w.field_str("status", res.status)
+        w.field_str("message", res.message)
+        w.field_i64("response_time_ms", res.response_time_ms)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "aggregate_fleet_health" {
+        let nodes = get_node_checks(req, "nodes")
+        let res = gateway_service_app.aggregate_fleet_health(nodes)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("status", res.status)
+        w.field_i64("total_response_time_ms", res.total_response_time_ms)
+        w.field_u64("total_checks", res.total_checks)
+        w.field_u64("healthy", res.healthy)
+        w.field_u64("degraded", res.degraded)
+        w.field_u64("unhealthy", res.unhealthy)
+        w.field_u64("unknown", res.unknown)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "decide_capability_alias" {
+        let raw_body = get_str(req, "raw_body", "")
+        let exec_id = get_str(req, "exec_id", "exec-000000000000")
+        let core_enabled = get_bool(req, "core_relay_enabled", false)
+        let core_status = get_opt_i64(req, "core_status")
+        let core_body = get_opt_str(req, "core_body_json")
+        let chat_reply = get_opt_str(req, "chat_reply")
+        let res = gateway_service_app.decide_capability_alias(
+            raw_body,
+            exec_id,
+            core_enabled,
+            core_status,
+            core_body,
+            chat_reply,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .HttpError { status, detail } => {
+                w.field_str("kind", "http_error")
+                w.field_i64("status", status)
+                w.field_str("detail", detail)
+            },
+            .CoreResult { execution_id, status, capability, response, verified, mode, method } => {
+                w.field_str("kind", "core_result")
+                w.field_str("execution_id", execution_id)
+                w.field_str("status", status)
+                put_opt_str_field(mut w, "capability", capability)
+                w.field_str("response", response)
+                w.field_bool("verified", verified)
+                w.field_str("mode", mode)
+                w.field_str("method", method)
+            },
+            .Passthrough { execution_id, status, capability, prompt, conversation_id, response, verified, mode, method } => {
+                w.field_str("kind", "passthrough")
+                w.field_str("execution_id", execution_id)
+                w.field_str("status", status)
+                put_opt_str_field(mut w, "capability", capability)
+                w.field_str("prompt", prompt)
+                put_opt_str_field(mut w, "conversation_id", conversation_id)
+                w.field_str("response", response)
+                w.field_bool("verified", verified)
+                w.field_str("mode", mode)
+                w.field_str("method", method)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "extract_ui_generate_prompt" {
+        let raw_body = get_str(req, "raw_body", "")
+        let v0_model = get_opt_str(req, "v0_model_env")
+        let res = gateway_service_app.extract_ui_generate_prompt(raw_body, v0_model)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .HttpError { status, detail } => {
+                w.field_str("kind", "http_error")
+                w.field_i64("status", status)
+                w.field_str("detail", detail)
+            },
+            .Ok { model, prompt } => {
+                w.field_str("kind", "ok")
+                w.field_str("model", model)
+                w.field_str("prompt", prompt)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "extract_client_ip" {
+        let cf = get_opt_str(req, "cf")
+        let xff = get_opt_str(req, "xff")
+        let peer = get_opt_str(req, "peer")
+        let ip = gateway_service_app.extract_client_ip(cf, xff, peer)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("ip", ip)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "extract_token" {
+        let x_key = get_opt_str(req, "x_key")
+        let auth = get_opt_str(req, "auth")
+        let tok = gateway_service_app.extract_token(x_key, auth)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str_field(mut w, "token", tok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "required_api_key_scope" {
+        let method = get_str(req, "method", "GET")
+        let path = get_str(req, "path", "/")
+        let scope = gateway_service_app.required_api_key_scope(method, path)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str_field(mut w, "scope", scope)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "session_subject_for_client" {
+        let client_name = get_str(req, "client_name", "")
+        let sub = gateway_service_app.session_subject_for_client(client_name)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str_field(mut w, "subject", sub)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_guest_cost_guard_signal" {
+        let gm = get_opt_str(req, "x_guest_mode")
+        let org = get_opt_str(req, "origin")
+        let rf = get_opt_str(req, "referer")
+        let tok = get_opt_str(req, "token")
+        let hosts = get_str_list(req, "studio_hosts")
+        let vg = get_bool(req, "verified_guest", false)
+        let ig = gateway_service_app.is_guest_cost_guard_signal(gm, org, rf, tok, hosts, vg)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("is_guest", ig)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "verify_client_auth_static" {
+        let tok = get_opt_str(req, "token")
+        let vg = get_bool(req, "verified_guest", false)
+        let ak = get_str(req, "api_key_env", "")
+        let pool = get_str(req, "api_keys_csv_env", "")
+        let sa = get_str(req, "superadmin_key_env", "")
+        let env = get_str(req, "environment_env", "")
+        let ok = gateway_service_app.verify_client_auth_static(tok, vg, ak, pool, sa, env)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "require_operator_key" {
+        let tok = get_opt_str(req, "token")
+        let keys = get_str_list(req, "operator_keys")
+        let ok = gateway_service_app.require_operator_key(tok, keys)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
