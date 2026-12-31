@@ -1,0 +1,218 @@
+/// Parity harness for the deployment_tracker port (in-memory core: start, finish, get, list, trace).
+/// Script lines are TAB-separated, one output line each. Format matches `compare/run_deployment_tracker_python.py`.
+///   clock<TAB>SEC                                  -> clock   (sets `now` to SEC seconds, UTC)
+///   new                                            -> new     (empty tracker)
+///   start<TAB>ID<TAB>RES<TAB>REPO<TAB>COMMIT<TAB>DIGEST<TAB>ENV<TAB>TRIGGERED<TAB>CORR
+///       COMMIT and DIGEST: "~" = None. CORR: "-" or k=v,k2=v2 (keys are not prefixes of each other)
+///       -> the stored record
+///   finish<TAB>ID<TAB>STATUS<TAB>HEALTH<TAB>ROLLBACK<TAB>ARTS
+///       HEALTH and ROLLBACK: "~" = None. ARTS: "-" or name@uri,name2@uri2
+///       -> the record after the update, or "none" for an unknown id
+///   get<TAB>ID                                     -> the record, or "none"
+///   by_resource<TAB>RES<TAB>LIMIT                  -> records newest first, joined by ";", or "-"
+///   by_commit<TAB>COMMIT                           -> records newest first, joined by ";", or "-"
+///   trace<TAB>COMMIT                               -> commit=C|count=N|resources=R1,R2|deployments=...
+/// A record is: id|resource|repo|commit|digest|env|status|health|rollback|triggered_by|corr|arts|created|updated|completed
+/// Scalar fields never contain TAB, `|`, `;`, `,`, `=` or `@`.
+namespace deployment_tracker_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn opt_s(s: str) -> Option<str> {
+    if s == "~" {
+        .None
+    } else {
+        .Some(s.clone())
+    }
+}
+
+/// Non-empty comma list; "-" is empty.
+priv fn split_list(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "-" {
+        return out
+    }
+    for part in s.split(",") {
+        out.push(part.clone())
+    }
+    out
+}
+
+priv fn join_csv(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(",")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn join_semi(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(";")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn opt_text(o: Option<str>) -> str {
+    match o {
+        .Some(x) => x,
+        .None => "~",
+    }
+}
+
+priv fn iso(sec: u64) -> str {
+    utc_clock.iso_text(utc_clock.Clock { sec: sec, us: 0 })
+}
+
+priv fn opt_iso(o: Option<u64>) -> str {
+    match o {
+        .Some(x) => iso(x),
+        .None => "~",
+    }
+}
+
+priv fn fmt_record(r: deployment_tracker.DeploymentRecord) -> str {
+    "${r.deployment_id}|${r.resource_id}|${r.repository}|${opt_text(r.commit_sha.clone())}|${opt_text(r.image_digest.clone())}|${r.environment}|${deployment_tracker.DeploymentStatus.wire(r.status)}|${opt_text(r.health_after_deploy.clone())}|${opt_text(r.rollback_status.clone())}|${r.triggered_by}|${join_csv(r.correlation.clone())}|${join_csv(r.artifacts.clone())}|${iso(r.created_sec)}|${iso(r.updated_sec)}|${opt_iso(r.completed_sec)}"
+}
+
+priv fn fmt_opt(o: Option<deployment_tracker.DeploymentRecord>) -> str {
+    match o {
+        .Some(r) => fmt_record(r),
+        .None => "none",
+    }
+}
+
+priv fn fmt_list(v: Vec<deployment_tracker.DeploymentRecord>) -> str {
+    let texts: Vec<str> = []
+    let i: u64 = 0
+    while i < v.len() {
+        texts.push(fmt_record(v[i].clone()))
+        i = i + 1
+    }
+    join_semi(texts)
+}
+
+/// Decimal text of a count (no interpolation of integers).
+priv fn count_text(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let div: u64 = 1
+    while n / div >= 10 {
+        div = div * 10
+    }
+    while div > 0 {
+        buf.push_str(digit((n / div) % 10))
+        div = div / 10
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn digit(d: u64) -> str {
+    if d == 0 {
+        "0"
+    } else if d == 1 {
+        "1"
+    } else if d == 2 {
+        "2"
+    } else if d == 3 {
+        "3"
+    } else if d == 4 {
+        "4"
+    } else if d == 5 {
+        "5"
+    } else if d == 6 {
+        "6"
+    } else if d == 7 {
+        "7"
+    } else if d == 8 {
+        "8"
+    } else {
+        "9"
+    }
+}
+
+priv fn status_of(s: str) -> deployment_tracker.DeploymentStatus {
+    match deployment_tracker.DeploymentStatus.parse(s) {
+        .Some(x) => x,
+        .None => .PENDING,
+    }
+}
+
+priv fn run(text: str) -> str {
+    let now: u64 = 0
+    let t = deployment_tracker.DeploymentTracker.new()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "clock" {
+                now = unum(f[1].clone())
+                out.push("clock")
+            } else if op == "new" {
+                t = deployment_tracker.DeploymentTracker.new()
+                out.push("new")
+            } else if op == "start" {
+                t = deployment_tracker.DeploymentTracker.start(t, f[1].clone(), f[2].clone(), f[3].clone(), opt_s(f[4].clone()), opt_s(f[5].clone()), f[6].clone(), f[7].clone(), split_list(f[8].clone()), now)
+                out.push(fmt_opt(deployment_tracker.DeploymentTracker.get(t.clone(), f[1].clone())))
+            } else if op == "finish" {
+                t = deployment_tracker.DeploymentTracker.finish(t, f[1].clone(), status_of(f[2].clone()), opt_s(f[3].clone()), opt_s(f[4].clone()), split_list(f[5].clone()), now)
+                out.push(fmt_opt(deployment_tracker.DeploymentTracker.get(t.clone(), f[1].clone())))
+            } else if op == "get" {
+                out.push(fmt_opt(deployment_tracker.DeploymentTracker.get(t.clone(), f[1].clone())))
+            } else if op == "by_resource" {
+                out.push(fmt_list(deployment_tracker.DeploymentTracker.list_by_resource(t.clone(), f[1].clone(), inum(f[2].clone()))))
+            } else if op == "by_commit" {
+                out.push(fmt_list(deployment_tracker.DeploymentTracker.list_by_commit(t.clone(), f[1].clone())))
+            } else if op == "trace" {
+                let deps = deployment_tracker.DeploymentTracker.list_by_commit(t.clone(), f[1].clone())
+                let res = deployment_tracker.DeploymentTracker.trace_resources(t.clone(), f[1].clone())
+                let commit = f[1].clone()
+                out.push("commit=${commit}|count=${count_text(deps.len())}|resources=${join_csv(res)}|deployments=${fmt_list(deps)}")
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -1,0 +1,294 @@
+/// Port of the in-memory core of `apps/core/adaptive_engine/deployment_tracker.py` (supremeai @ 9d5065c):
+/// `start`, `finish`, `get`, `list_by_resource`, `list_by_commit`, and the `trace` resource set.
+///
+/// Kept: the record fields and their defaults (status IN_PROGRESS on start; completed_at only from finish),
+/// the newest-first ordering on `created_at`, the SQLite `LIMIT` rule (a negative limit returns every row; UB-130),
+/// finish on an unknown id (a no-op that returns no record), replace-all artifacts on finish, the sorted
+/// `resources_affected` (upstream uses a set; the port sorts, see UB-131), and the canonical status vocabulary
+/// (`DeploymentStatus`, stdlib-only upstream file). Any status may move to any status (no transition check, UB-129).
+/// Out of slice: the SQLite schema and indexes, the uuid4 id default (the caller passes the id), pydantic
+/// validation, `get_deployment_tracker()` singleton, and the unused error classes.
+/// Timestamps are seconds since the Unix epoch (UTC), passed in as `now`; the harness formats them as ISO text.
+namespace deployment_tracker
+
+@derive(Copy, Eq) pub enum DeploymentStatus {
+    PENDING,
+    BUILDING,
+    IN_PROGRESS,
+    DEPLOYING,
+    HEALTH_CHECKING,
+    TESTING,
+    SWITCHING,
+    ACTIVE,
+    SUCCEEDED,
+    SUCCESS,
+    FAILED,
+    ROLLING_BACK,
+    ROLLED_BACK,
+    SUPERSEDED,
+}
+
+/// Wire value (the lowercase StrEnum value stored in SQLite).
+pub fn DeploymentStatus.wire(s: DeploymentStatus) -> str {
+    match s {
+        .PENDING => "pending",
+        .BUILDING => "building",
+        .IN_PROGRESS => "in_progress",
+        .DEPLOYING => "deploying",
+        .HEALTH_CHECKING => "health_checking",
+        .TESTING => "testing",
+        .SWITCHING => "switching",
+        .ACTIVE => "active",
+        .SUCCEEDED => "succeeded",
+        .SUCCESS => "success",
+        .FAILED => "failed",
+        .ROLLING_BACK => "rolling_back",
+        .ROLLED_BACK => "rolled_back",
+        .SUPERSEDED => "superseded",
+    }
+}
+
+/// `DeploymentStatus(value)`: exact lowercase spellings only.
+pub fn DeploymentStatus.parse(s: str) -> Option<DeploymentStatus> {
+    if s == "pending" {
+        .Some(.PENDING)
+    }
+    else if s == "building" {
+        .Some(.BUILDING)
+    }
+    else if s == "in_progress" {
+        .Some(.IN_PROGRESS)
+    }
+    else if s == "deploying" {
+        .Some(.DEPLOYING)
+    }
+    else if s == "health_checking" {
+        .Some(.HEALTH_CHECKING)
+    }
+    else if s == "testing" {
+        .Some(.TESTING)
+    }
+    else if s == "switching" {
+        .Some(.SWITCHING)
+    }
+    else if s == "active" {
+        .Some(.ACTIVE)
+    }
+    else if s == "succeeded" {
+        .Some(.SUCCEEDED)
+    }
+    else if s == "success" {
+        .Some(.SUCCESS)
+    }
+    else if s == "failed" {
+        .Some(.FAILED)
+    }
+    else if s == "rolling_back" {
+        .Some(.ROLLING_BACK)
+    }
+    else if s == "rolled_back" {
+        .Some(.ROLLED_BACK)
+    }
+    else if s == "superseded" {
+        .Some(.SUPERSEDED)
+    } else {
+        .None
+    }
+}
+
+/// One deployment. `correlation` is `k=v` text kept sorted by key; `artifacts` is `name@uri` text in order.
+pub struct DeploymentRecord {
+    pub deployment_id: str,
+    pub resource_id: str,
+    pub repository: str,
+    pub commit_sha: Option<str>,
+    pub image_digest: Option<str>,
+    pub environment: str,
+    pub status: DeploymentStatus,
+    pub health_after_deploy: Option<str>,
+    pub rollback_status: Option<str>,
+    pub triggered_by: str,
+    pub correlation: Vec<str>,
+    pub artifacts: Vec<str>,
+    pub created_sec: u64,
+    pub updated_sec: u64,
+    pub completed_sec: Option<u64>,
+}
+
+pub struct DeploymentTracker {
+    pub records: Vec<DeploymentRecord>,
+}
+
+pub fn DeploymentTracker.new() -> DeploymentTracker {
+    let recs: Vec<DeploymentRecord> = []
+    DeploymentTracker { records: recs }
+}
+
+/// `start`: the new record is IN_PROGRESS with no artifacts and no completion time.
+pub fn DeploymentTracker.start(mut t: DeploymentTracker, deployment_id: str, resource_id: str, repository: str, commit_sha: Option<str>, image_digest: Option<str>, environment: str, triggered_by: str, correlation: Vec<str>, now: u64) -> DeploymentTracker {
+    let corr = correlation.clone()
+    corr.sort()
+    let arts: Vec<str> = []
+    t.records.push(DeploymentRecord {
+        deployment_id: deployment_id.clone(),
+        resource_id: resource_id.clone(),
+        repository: repository.clone(),
+        commit_sha: commit_sha.clone(),
+        image_digest: image_digest.clone(),
+        environment: environment.clone(),
+        status: .IN_PROGRESS,
+        health_after_deploy: .None,
+        rollback_status: .None,
+        triggered_by: triggered_by.clone(),
+        correlation: corr,
+        artifacts: arts,
+        created_sec: now,
+        updated_sec: now,
+        completed_sec: .None,
+    })
+    t
+}
+
+/// `finish`: sets status, health, rollback, and replaces the artifacts; updated and completed are `now`.
+/// An unknown id changes nothing.
+pub fn DeploymentTracker.finish(mut t: DeploymentTracker, deployment_id: str, status: DeploymentStatus, health: Option<str>, rollback: Option<str>, artifacts: Vec<str>, now: u64) -> DeploymentTracker {
+    let out: Vec<DeploymentRecord> = []
+    let i: u64 = 0
+    while i < t.records.len() {
+        let r = t.records[i].clone()
+        if r.deployment_id == deployment_id {
+            out.push(DeploymentRecord {
+                deployment_id: r.deployment_id.clone(),
+                resource_id: r.resource_id.clone(),
+                repository: r.repository.clone(),
+                commit_sha: r.commit_sha.clone(),
+                image_digest: r.image_digest.clone(),
+                environment: r.environment.clone(),
+                status: status,
+                health_after_deploy: health.clone(),
+                rollback_status: rollback.clone(),
+                triggered_by: r.triggered_by.clone(),
+                correlation: r.correlation.clone(),
+                artifacts: artifacts.clone(),
+                created_sec: r.created_sec,
+                updated_sec: now,
+                completed_sec: .Some(now),
+            })
+        } else {
+            out.push(r)
+        }
+        i = i + 1
+    }
+    DeploymentTracker { records: out }
+}
+
+pub fn DeploymentTracker.get(t: DeploymentTracker, deployment_id: str) -> Option<DeploymentRecord> {
+    let i: u64 = 0
+    while i < t.records.len() {
+        if t.records[i].deployment_id == deployment_id {
+            return .Some(t.records[i].clone())
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// Newest `created_sec` first; a record with an equal time stays after the earlier-inserted one.
+priv fn newest_first(v: Vec<DeploymentRecord>) -> Vec<DeploymentRecord> {
+    let out: Vec<DeploymentRecord> = []
+    let i: u64 = 0
+    while i < v.len() {
+        let rec = v[i].clone()
+        let pos: u64 = out.len()
+        let j: u64 = 0
+        let found = false
+        while j < out.len() && !found {
+            if out[j].created_sec < rec.created_sec {
+                pos = j
+                found = true
+            }
+            j = j + 1
+        }
+        let next: Vec<DeploymentRecord> = []
+        let k: u64 = 0
+        while k < out.len() {
+            if k == pos {
+                next.push(rec.clone())
+            }
+            next.push(out[k].clone())
+            k = k + 1
+        }
+        if pos == out.len() {
+            next.push(rec.clone())
+        }
+        out = next
+        i = i + 1
+    }
+    out
+}
+
+/// SQLite `LIMIT`: the first `limit` rows; a negative limit returns every row (UB-130).
+priv fn take_first(v: Vec<DeploymentRecord>, limit: i64) -> Vec<DeploymentRecord> {
+    let out: Vec<DeploymentRecord> = []
+    let i: u64 = 0
+    while i < v.len() && (limit < 0 || i.to_i64() < limit) {
+        out.push(v[i].clone())
+        i = i + 1
+    }
+    out
+}
+
+pub fn DeploymentTracker.list_by_resource(t: DeploymentTracker, resource_id: str, limit: i64) -> Vec<DeploymentRecord> {
+    let matched: Vec<DeploymentRecord> = []
+    let i: u64 = 0
+    while i < t.records.len() {
+        if t.records[i].resource_id == resource_id {
+            matched.push(t.records[i].clone())
+        }
+        i = i + 1
+    }
+    take_first(newest_first(matched), limit)
+}
+
+priv fn opt_is(o: Option<str>, s: str) -> bool {
+    match o {
+        .Some(x) => x == s,
+        .None => false,
+    }
+}
+
+pub fn DeploymentTracker.list_by_commit(t: DeploymentTracker, commit_sha: str) -> Vec<DeploymentRecord> {
+    let matched: Vec<DeploymentRecord> = []
+    let i: u64 = 0
+    while i < t.records.len() {
+        if opt_is(t.records[i].commit_sha.clone(), commit_sha.clone()) {
+            matched.push(t.records[i].clone())
+        }
+        i = i + 1
+    }
+    newest_first(matched)
+}
+
+/// `trace`'s `resources_affected`: the distinct resource ids of the commit's deployments, sorted.
+pub fn DeploymentTracker.trace_resources(t: DeploymentTracker, commit_sha: str) -> Vec<str> {
+    let uniq: Vec<str> = []
+    let deps = DeploymentTracker.list_by_commit(t.clone(), commit_sha.clone())
+    let i: u64 = 0
+    while i < deps.len() {
+        let name = deps[i].resource_id.clone()
+        let seen = false
+        let j: u64 = 0
+        while j < uniq.len() {
+            if uniq[j] == name {
+                seen = true
+            }
+            j = j + 1
+        }
+        if !seen {
+            uniq.push(name)
+        }
+        i = i + 1
+    }
+    uniq.sort()
+    uniq
+}
