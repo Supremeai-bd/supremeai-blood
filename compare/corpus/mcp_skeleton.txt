@@ -1,0 +1,55 @@
+manifest
+call	create_capability
+call	create_capability	scope=global
+call	create_capability	scope=team	scope_value=t1	actor=mcp
+call	create_capability	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	activate_capability
+call	activate_capability	scope=global
+call	activate_capability	scope=team	scope_value=t1	actor=mcp
+call	activate_capability	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	archive_capability
+call	archive_capability	scope=global
+call	archive_capability	scope=team	scope_value=t1	actor=mcp
+call	archive_capability	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	restart
+call	restart	scope=global
+call	restart	scope=team	scope_value=t1	actor=mcp
+call	restart	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	deploy
+call	deploy	scope=global
+call	deploy	scope=team	scope_value=t1	actor=mcp
+call	deploy	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	rollback
+call	rollback	scope=global
+call	rollback	scope=team	scope_value=t1	actor=mcp
+call	rollback	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	trigger_job
+call	trigger_job	scope=global
+call	trigger_job	scope=team	scope_value=t1	actor=mcp
+call	trigger_job	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	trigger_kaggle
+call	trigger_kaggle	scope=global
+call	trigger_kaggle	scope=team	scope_value=t1	actor=mcp
+call	trigger_kaggle	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	create_github_pr
+call	create_github_pr	scope=global
+call	create_github_pr	scope=team	scope_value=t1	actor=mcp
+call	create_github_pr	resource_id=r1	repository=owner/repo	deployment_id=d1
+call	forecast_capability
+call	forecast_capability	signal=gpu
+call	forecast_capability	signal=
+call	forecast_capability	signal=gpu	limit=5
+call	forecast_capability	limit=5	signal=cpu
+call	correlate_error
+call	correlate_error	error_ref=E1
+call	correlate_error	error_ref=
+call	correlate_error	error_ref=E2	level=warn
+call		signal=x
+call	delete_everything	signal=x
+call	FORECAST_CAPABILITY	signal=x
+call	forecast	signal=x
+call	get_health 	signal=x
+call	manifest	signal=x
+call	correlate	signal=x
+bogus
+manifest

@@ -1,0 +1,74 @@
+/// Parity harness for the mcp_skeleton port. Script lines (TAB-separated), one output line each:
+///   manifest                          -> observe=... analyze=... act=...  (sorted, comma-separated)
+///   call<TAB>OP<TAB>K=V<TAB>...       -> ok=false error=unknown_operation operation=OP
+///                                        | exception=TypeError op=OP        (every ACT operation, UB-016)
+///                                        | ok=true op=forecast_capability ...
+///                                        | ok=true op=correlate_error ...
+/// Argument tokens are `K=V` with a non-empty K. Format matches `compare/run_mcp_skeleton_python.py`.
+namespace mcp_skeleton_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn opt_or_null(v: Option<str>) -> str {
+    match v {
+        .Some(x) => x,
+        .None => "null",
+    }
+}
+
+priv fn tokens_from(f: [str], from: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in from..f.len() {
+        out.push(f[i].clone())
+    }
+    out
+}
+
+priv fn render(op: str, o: mcp_skeleton.Outcome) -> str {
+    match o {
+        .Unknown => "ok=false error=unknown_operation operation=${op}",
+        .ActTypeError => "exception=TypeError op=${op}",
+        .Forecast(sig) => "ok=true op=forecast_capability category=analyze result=forecast:stub signal=${opt_or_null(sig)} note=later phase",
+        .Correlate(ref) => "ok=true op=correlate_error category=analyze result=error_ref=${opt_or_null(ref)} correlations=[] note=stub",
+        .OutOfSlice => "out_of_slice op=${op}",
+    }
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "manifest" {
+                let obs = mcp_skeleton.manifest_csv(.OBSERVE)
+                let ana = mcp_skeleton.manifest_csv(.ANALYZE)
+                let act = mcp_skeleton.manifest_csv(.ACT)
+                out.push("observe=${obs} analyze=${ana} act=${act}")
+            } else if op == "call" {
+                let name = f[1].clone()
+                let o = mcp_skeleton.call(name.clone(), tokens_from(f, 2))
+                out.push(render(name, o))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
