@@ -283,35 +283,50 @@ priv fn index_or_fail(r: Registry, id: str) -> u64 fails { CapabilityError } {
     }
 }
 
-/// Rebuilds the vector with element `i` replaced by `fresh`. No element is cloned inside a loop.
-priv fn replace_at(mut r: Registry, i: u64, fresh: Capability) {
-    let n = r.items.len()
-    let pre = r.items.slice(0, i)
-    let post = r.items.slice(i + 1, n)
-    let out: Vec<Capability> = []
-    for x in pre {
-        out.push(x)
+/// Python-style pop of the last element; `None` when the vector is empty (`pop` fails with NotFound).
+priv fn take_last(mut v: Vec<Capability>) -> Option<Capability> {
+    try {
+        .Some(v.pop()?)
+    } catch {
+        NotFound { .. } => .None,
     }
-    out.push(fresh)
-    for x in post {
-        out.push(x)
-    }
-    r.items = out
 }
 
-/// Rebuilds the vector without element `i`.
+/// Moves the elements that sit after position `i` out of `r` into `tail` (last element first).
+priv fn cut_tail(mut r: Registry, i: u64, mut tail: Vec<Capability>) {
+    while r.items.len() > i + 1 {
+        match take_last(mut r.items) {
+            .Some(x) => tail.push(move x),
+            .None => {},
+        }
+    }
+}
+
+/// Puts the tail back (first element first). `tail` is a stack, so popping it yields the original order.
+priv fn restore_tail(mut r: Registry, mut tail: Vec<Capability>) {
+    while tail.len() > 0 {
+        match take_last(mut tail) {
+            .Some(x) => r.items.push(move x),
+            .None => {},
+        }
+    }
+}
+
+/// Replaces element `i` with `fresh`; the order of every other element is kept.
+priv fn replace_at(mut r: Registry, i: u64, move fresh: Capability) {
+    let tail: Vec<Capability> = []
+    cut_tail(mut r, i, mut tail)
+    let _old = take_last(mut r.items)
+    r.items.push(move fresh)
+    restore_tail(mut r, mut tail)
+}
+
+/// Removes element `i`; the order of the other elements is kept.
 priv fn remove_at(mut r: Registry, i: u64) {
-    let n = r.items.len()
-    let pre = r.items.slice(0, i)
-    let post = r.items.slice(i + 1, n)
-    let out: Vec<Capability> = []
-    for x in pre {
-        out.push(x)
-    }
-    for x in post {
-        out.push(x)
-    }
-    r.items = out
+    let tail: Vec<Capability> = []
+    cut_tail(mut r, i, mut tail)
+    let _gone = take_last(mut r.items)
+    restore_tail(mut r, mut tail)
 }
 
 pub fn Registry.empty() -> Registry {
@@ -328,7 +343,7 @@ pub fn Registry.register(mut r: Registry, c: Capability) fails { CapabilityError
     if has_id(r.clone(), c.capability_id.clone()) {
         fail CapabilityError { why: "capability id already exists" }
     }
-    r.items.push(c)
+    r.items.push(move c)
 }
 
 /// Python `CapabilityRegistry.get`.
@@ -350,7 +365,7 @@ pub fn Registry.find_by_signature(r: Registry, sig: str) -> Option<Capability> {
 /// Python `CapabilityRegistry.transition`. `now` is the timestamp for `updated_at` (and for `promoted_at` on
 /// MEASURED, `archived_at` on ARCHIVED). Returns the updated capability.
 pub fn Registry.transition(mut r: Registry, id: str, to: LifecycleState, now: str) -> Capability fails { CapabilityError } {
-    let i = index_or_fail(r.clone(), id)
+    let i = index_or_fail(r.clone(), id)?
     let c = r.items[i].clone()
     if !allowed(c.lifecycle_state, to) {
         fail CapabilityError { why: "illegal lifecycle transition" }
@@ -371,7 +386,7 @@ pub fn Registry.transition(mut r: Registry, id: str, to: LifecycleState, now: st
 
 /// Python `CapabilityRegistry.promote`: a MEASURED or ACTIVE capability moves to the HOT runtime tier.
 pub fn Registry.promote(mut r: Registry, id: str, now: str) -> Capability fails { CapabilityError } {
-    let i = index_or_fail(r.clone(), id)
+    let i = index_or_fail(r.clone(), id)?
     let c = r.items[i].clone()
     if !promotable(c.lifecycle_state) {
         fail CapabilityError { why: "must be MEASURED or ACTIVE" }
@@ -394,7 +409,7 @@ pub fn Registry.delete(mut r: Registry, id: str) -> bool fails { CapabilityError
     if idx_of(r.clone(), id) is .None {
         return false
     }
-    let i = index_or_fail(r.clone(), id)
+    let i = index_or_fail(r.clone(), id)?
     if !is_archived(r.items[i].lifecycle_state) {
         fail CapabilityError { why: "capability must be ARCHIVED before delete" }
     }
