@@ -119,11 +119,13 @@ priv fn get_header_pairs(v: std.json.Value, key: str) -> Vec<gateway_service_app
                     let it = items.get(i).clone()
                     match it {
                         .List { items: pair } => if pair.len() >= 2 {
-                            let k = match pair.get(0) {
+                            let p0 = pair.get(0).clone()
+                            let k = match p0 {
                                 .Str { value } => value.clone(),
                                 .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
                             }
-                            let val = match pair.get(1) {
+                            let p1 = pair.get(1).clone()
+                            let val = match p1 {
                                 .Str { value } => value.clone(),
                                 .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
                             }
@@ -151,11 +153,13 @@ priv fn get_env_pairs(v: std.json.Value, key: str) -> Vec<gateway_service_app.En
                     let it = items.get(i).clone()
                     match it {
                         .List { items: pair } => if pair.len() >= 2 {
-                            let k = match pair.get(0) {
+                            let p0 = pair.get(0).clone()
+                            let k = match p0 {
                                 .Str { value } => value.clone(),
                                 .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
                             }
-                            let val = match pair.get(1) {
+                            let p1 = pair.get(1).clone()
+                            let val = match p1 {
                                 .Str { value } => value.clone(),
                                 .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
                             }
@@ -225,7 +229,7 @@ priv fn dispatch(line: str) -> str {
     } catch {
         std.json.Bad { .. } => Option.None,
     }
-    let req = match move req_opt {
+    let req: std.json.Value = match move req_opt {
         .Some(v) => move v,
         .None => return "{\"error\":\"bad_json\"}",
     }
@@ -317,7 +321,7 @@ priv fn dispatch(line: str) -> str {
     if op == "stealth_dns_detail" {
         let kind = get_str(req, "kind", "resolved")
         let host = get_str(req, "host", "")
-        let outcome = if kind == "unconfigured" {
+        let outcome: gateway_service_app.DnsProbeOutcome = if kind == "unconfigured" {
             gateway_service_app.DnsProbeOutcome.Unconfigured
         } else if kind == "resolved" {
             let ac = get_i64(req, "addr_count", 0)

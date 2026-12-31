@@ -195,52 +195,6 @@ priv fn sort_strs(mut xs: Vec<str>) {
     }
 }
 
-priv fn contains_ascii(hay: str, needle: str) -> bool {
-    let hb: [u8] = hay
-    let nb: [u8] = needle
-    if nb.len() == 0 {
-        return true
-    }
-    if nb.len() > hb.len() {
-        return false
-    }
-    let last = hb.len() - nb.len()
-    let i: u64 = 0
-    while i <= last {
-        let matched = true
-        let j: u64 = 0
-        while j < nb.len() {
-            if hb[i + j] != nb[j] {
-                matched = false
-                break
-            }
-            j = j + 1
-        }
-        if matched {
-            return true
-        }
-        i = i + 1
-    }
-    false
-}
-
-priv fn ends_with_bytes(hay: str, suf: str) -> bool {
-    let hb: [u8] = hay
-    let sb: [u8] = suf
-    if sb.len() > hb.len() {
-        return false
-    }
-    let off = hb.len() - sb.len()
-    let j: u64 = 0
-    while j < sb.len() {
-        if hb[off + j] != sb[j] {
-            return false
-        }
-        j = j + 1
-    }
-    true
-}
-
 priv fn rstrip_slashes(s: str) -> str {
     let sb: [u8] = s
     let hi = sb.len()
@@ -249,8 +203,10 @@ priv fn rstrip_slashes(s: str) -> str {
     }
     if hi == sb.len() {
         s.clone()
-    } else {
+    } else if hi <= sb.len() {
         std.text.from_utf8_lossy(sb[0..hi])
+    } else {
+        s.clone()
     }
 }
 
@@ -381,7 +337,7 @@ priv fn is_uuid_36(s: str) -> bool {
         return false
     }
     let i: u64 = 0
-    while i < 36 {
+    while i < sb.len() {
         let b = sb[i]
         if i == 8 || i == 13 || i == 18 || i == 23 {
             if b != 45u8 {
@@ -416,7 +372,8 @@ pub fn parse_cors_origins(raw: str) -> Vec<str> {
                 .List { items } => {
                     let i: u64 = 0
                     while i < items.len() {
-                        match items.get(i) {
+                        let it = items.get(i).clone()
+                        match it {
                             .Str { value } => {
                                 let t = std.text.trim(value)
                                 if !t.is_empty() {
@@ -468,7 +425,7 @@ pub fn build_service_cors_config(
     let defaults: Vec<str> = []
     if env_norm == "production" || env_norm == "staging" {
         for origin in base {
-            if !contains_ascii(origin, "localhost") && !contains_ascii(origin, "127.0.0.1") {
+            if !origin.contains("localhost") && !origin.contains("127.0.0.1") {
                 defaults.push(origin.clone())
             }
         }
@@ -560,7 +517,7 @@ pub fn guard_cors_response_headers(
                 first_vary_idx = Option.Some(out.len())
             }
             // UB-071: substring check `"origin" in v.lower()` matches e.g. `X-Origin-Id`.
-            if contains_ascii(std.text.lower(h.value), "origin") {
+            if std.text.lower(h.value).contains("origin") {
                 has_vary_origin = true
             }
         }
@@ -570,11 +527,21 @@ pub fn guard_cors_response_headers(
     if has_origin && !has_vary_origin {
         match first_vary_idx {
             .None => out.push(HeaderPair { name: "vary", value: "Origin" }),
-            .Some(idx) => if idx < out.len() {
-                let prev_k = out[idx].name.clone()
-                let prev_v = out[idx].value.clone()
-                let updated = HeaderPair { name: move prev_k, value: "${prev_v}, Origin" }
-                out[idx] = move updated
+            .Some(idx) => {
+                let rebuilt: Vec<HeaderPair> = []
+                let i: u64 = 0
+                while i < out.len() {
+                    let prev_k = out[i].name.clone()
+                    if i == idx {
+                        let prev_v = out[i].value.clone()
+                        rebuilt.push(HeaderPair { name: move prev_k, value: "${prev_v}, Origin" })
+                    } else {
+                        let prev_v = out[i].value.clone()
+                        rebuilt.push(HeaderPair { name: move prev_k, value: move prev_v })
+                    }
+                    i = i + 1
+                }
+                return rebuilt
             },
         }
     }
@@ -611,7 +578,7 @@ pub fn contract_detail(exc_text: str, allowed: [str], fallback: str) -> str {
 // ---------------------------------------------------------------------------
 
 pub fn mask_short_host(host: str) -> str {
-    if !contains_ascii(host, ".") {
+    if !host.contains(".") {
         return host.clone()
     }
     let parts = host.split(".")
@@ -619,8 +586,8 @@ pub fn mask_short_host(host: str) -> str {
         return host.clone()
     }
     let head4 = user_memory_engine.slice_chars(host, 4)
-    let tail_a = parts[parts.len() - 2]
-    let tail_b = parts[parts.len() - 1]
+    let tail_a = parts[parts.len() - 2].clone()
+    let tail_b = parts[parts.len() - 1].clone()
     "${head4}\u{2026}${tail_a}.${tail_b}"
 }
 
@@ -692,7 +659,11 @@ pub fn decide_readiness(
     stealth_dns_ok: Option<bool>,
     timestamp: str,
 ) -> ReadinessDecision {
-    if upstash_ok is .Some(false) {
+    let upstash_down = match upstash_ok {
+        .Some(v) => !v,
+        .None => false,
+    }
+    if upstash_down {
         return ReadinessDecision {
             http_status: 503,
             status: "degraded",
@@ -711,7 +682,11 @@ pub fn decide_readiness(
         }
     }
     if stealth_configured {
-        if !(stealth_dns_ok is .Some(false)) {
+        let dns_down = match stealth_dns_ok {
+            .Some(v) => !v,
+            .None => false,
+        }
+        if !dns_down {
             return ReadinessDecision {
                 http_status: 200,
                 status: "ready",
@@ -861,11 +836,11 @@ pub fn agent_tools_flags(flag_env: str, core_api_url_env: str) -> AgentToolsStat
 pub fn health_candidate_urls(raw_url: str) -> Vec<str> {
     let clean = rstrip_slashes(std.text.trim(raw_url))
     let out: Vec<str> = []
-    if ends_with_bytes(clean, "/health")
-        || ends_with_bytes(clean, "/healthz")
-        || ends_with_bytes(clean, "/live")
-        || ends_with_bytes(clean, "/ready")
-        || ends_with_bytes(clean, "/health/live")
+    if clean.ends_with("/health")
+        || clean.ends_with("/healthz")
+        || clean.ends_with("/live")
+        || clean.ends_with("/ready")
+        || clean.ends_with("/health/live")
     {
         out.push(rstrip_slashes(std.text.trim(raw_url)))
         return out
@@ -1028,7 +1003,8 @@ pub fn decide_capability_alias(
         },
         .None => std.json.Value.Null,
     }
-    let prompt = match first_truthy_field(payload, body, "prompt") {
+    let prompt_f = first_truthy_field(payload, body, "prompt")
+    let prompt: str = match move prompt_f {
         .Some(p) => move p,
         .None => "",
     }
@@ -1134,7 +1110,7 @@ pub fn extract_ui_generate_prompt(raw_body: str, v0_model_env: Option<str>) -> U
     } catch {
         std.json.Bad { .. } => Option.None,
     }
-    let body = match move parsed {
+    let body: std.json.Value = match move parsed {
         .Some(v) => move v,
         .None => return UiGenerateDecision.HttpError {
             status: 400,
@@ -1313,7 +1289,7 @@ pub fn session_subject_for_client(client_name: str) -> Option<str> {
     if sb.len() == 16 && sub.starts_with("usr-") {
         let ok = true
         let i: u64 = 4
-        while i < 16 {
+        while i < sb.len() {
             if !is_hex_lower(sb[i]) {
                 ok = false
                 break
@@ -1355,7 +1331,7 @@ pub fn is_guest_cost_guard_signal(
         .None => "",
     }
     for host in studio_hosts {
-        if !host.is_empty() && (contains_ascii(org, host) || contains_ascii(ref_s, host)) {
+        if !host.is_empty() && (org.contains(host) || ref_s.contains(host)) {
             return true
         }
     }

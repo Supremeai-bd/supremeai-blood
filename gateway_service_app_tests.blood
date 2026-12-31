@@ -194,7 +194,7 @@ test "status publication operator guard public root and readiness" {
         "2026-12-30T00:00:00+00:00",
     )
     assert r_dns_fail.http_status == 503
-    assert r_dns_fail.reason is .Some
+    assert r_dns_fail.reason is .Some(_)
 }
 
 test "release payload commit env precedence and rounding" {
@@ -221,7 +221,7 @@ test "release payload commit env precedence and rounding" {
 
 test "guest trial policy env admin emails and agent tools flags" {
     let d1 = gateway_service_app.decide_guest_trial_policy("false", "3600", true, 0.0, "production")
-    assert d1 is .Disabled
+    assert d1 is .Disabled { .. }
 
     let d2 = gateway_service_app.decide_guest_trial_policy("1", "3600", false, 12.9, "production")
     let hdr2 = match move d2 {
