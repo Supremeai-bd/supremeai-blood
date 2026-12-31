@@ -1,0 +1,348 @@
+/// Port of `apps/gateway/middleware/` (supremeai @ 9d5065c):
+///   - `correlation_id.py` (`CorrelationIdMiddleware`, `_SAFE_ID_RE`, `current_correlation_id`)
+///   - `http_header_middleware.py` (`HttpHeaderMiddleware` HTTP-only ASGI base)
+///   - `security_headers.py` (`SecurityHeadersMiddleware`, `SECURITY_HEADERS`, `CSP_POLICY`)
+///   - `server_timing.py` (`ServerTimingMiddleware`, `_find_header`, `timing_header_for_scope`)
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-113 (`correlation_id.py:81-94`): `dispatch()` writes `finally: pass` with a comment
+///   claiming it resets `_correlation_id` before exception propagation, while the actual
+///   `_correlation_id.reset(token)` sits AFTER the `try/finally` block (line 93). Whenever
+///   `call_next` raises, the ContextVar leaks `cid` into subsequent code!
+/// - UB-114 (`security_headers.py:68-77`):
+///   (a) `"text/html" in headers.get("content-type", "")` is case-sensitive — uppercase
+///       `Content-Type: TEXT/HTML; charset=utf-8` keeps strict enforcing CSP instead of
+///       downgrading to `Content-Security-Policy-Report-Only`.
+///   (b) Non-HTML responses do NOT remove a pre-existing `Content-Security-Policy-Report-Only`
+///       header, emitting BOTH enforcing and report-only CSP headers despite the docstring
+///       contract `"Exactly one CSP variant per response"`.
+namespace gateway_middleware
+
+pub const CORRELATION_HEADER: str = "X-Correlation-ID"
+pub const SERVER_TIMING_HEADER: str = "server-timing"
+pub const FALLBACK_DESC: str = "gw"
+pub const SCOPE_KEY: str = "supremeai.timing_start"
+pub const CSP_POLICY: str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+pub struct Header {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct CorrelationContext {
+    pub current: str,
+}
+
+pub struct CorrelationDispatchResult {
+    pub cid_during_handler: str,
+    pub cid_after: str,
+    pub raised: bool,
+    pub resp_headers: Vec<Header>,
+}
+
+pub struct TimingDispatchResult {
+    pub scope_started: Option<f64>,
+    pub headers: Vec<Header>,
+}
+
+// ---------------------------------------------------------------------------
+// Starlette MutableHeaders / Headers parity helpers
+// ---------------------------------------------------------------------------
+
+priv fn clone_headers(headers: Vec<Header>) -> Vec<Header> {
+    let out: Vec<Header> = []
+    for h in headers {
+        out.push(Header { name: h.name.clone(), value: h.value.clone() })
+    }
+    move out
+}
+
+/// Case-insensitive header lookup (first match wins, matching Starlette `Headers.get`
+/// and `server_timing._find_header`).
+pub fn find_header(headers: Vec<Header>, name: str) -> Option<str> {
+    let needle = std.text.ascii_lower_str(name)
+    for h in headers {
+        if std.text.ascii_lower_str(h.name) == needle {
+            return Option.Some(h.value.clone())
+        }
+    }
+    Option.None
+}
+
+/// SET semantics matching Starlette `MutableHeaders.__setitem__`:
+/// lowercases `name`, replaces the first case-insensitive occurrence, removes any
+/// subsequent duplicates, or appends if absent.
+pub fn headers_set(mut headers: Vec<Header>, name: str, value: str) {
+    let low = std.text.ascii_lower_str(name)
+    let first_idx: Option<u64> = Option.None
+    for i in 0u64..headers.len() {
+        if std.text.ascii_lower_str(headers[i].name) == low {
+            first_idx = Option.Some(i)
+            break
+        }
+    }
+    match first_idx {
+        .None => {
+            headers.push(Header { name: move low, value: value.clone() })
+        },
+        .Some(idx) => {
+            let low_set = low.clone()
+            headers[idx] = Header { name: move low_set, value: value.clone() }
+            let out: Vec<Header> = []
+            for i in 0u64..headers.len() {
+                if i == idx || std.text.ascii_lower_str(headers[i].name) != low {
+                    out.push(Header { name: headers[i].name.clone(), value: headers[i].value.clone() })
+                }
+            }
+            headers = move out
+        },
+    }
+}
+
+/// DEL semantics matching Starlette `MutableHeaders.__delitem__`:
+/// removes every case-insensitive occurrence of `name`.
+pub fn headers_del(mut headers: Vec<Header>, name: str) {
+    let low = std.text.ascii_lower_str(name)
+    let out: Vec<Header> = []
+    for h in headers {
+        if std.text.ascii_lower_str(h.name) != low {
+            out.push(Header { name: h.name.clone(), value: h.value.clone() })
+        }
+    }
+    headers = move out
+}
+
+/// APPEND semantics matching Starlette `MutableHeaders.append`:
+/// lowercases `name` and appends unconditionally.
+pub fn headers_append(mut headers: Vec<Header>, name: str, value: str) {
+    let low = std.text.ascii_lower_str(name)
+    headers.push(Header { name: move low, value: value.clone() })
+}
+
+/// Case-insensitive response dict header set preserving original key name for
+/// `CorrelationIdMiddleware` (`response.headers["X-Correlation-ID"] = cid`).
+priv fn corr_headers_set(mut headers: Vec<Header>, name: str, value: str) {
+    let low = std.text.ascii_lower_str(name)
+    let first_idx: Option<u64> = Option.None
+    for i in 0u64..headers.len() {
+        if std.text.ascii_lower_str(headers[i].name) == low {
+            first_idx = Option.Some(i)
+            break
+        }
+    }
+    match first_idx {
+        .None => {
+            headers.push(Header { name: name.clone(), value: value.clone() })
+        },
+        .Some(idx) => {
+            headers[idx] = Header { name: name.clone(), value: value.clone() }
+            let out: Vec<Header> = []
+            for i in 0u64..headers.len() {
+                if i == idx || std.text.ascii_lower_str(headers[i].name) != low {
+                    out.push(Header { name: headers[i].name.clone(), value: headers[i].value.clone() })
+                }
+            }
+            headers = move out
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. correlation_id.py
+// ---------------------------------------------------------------------------
+
+priv fn is_safe_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_' || b == '-' || b == '.' || b == ':'
+}
+
+/// Matches `_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_\-.:]{8,128}$")` on a trimmed string.
+pub fn is_safe_correlation_id(s: str) -> bool {
+    let sb: [u8] = s
+    let n = sb.len()
+    if n < 8u64 || n > 128u64 {
+        return false
+    }
+    for i in 0u64..n {
+        if !is_safe_byte(sb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+/// Selects inbound `X-Correlation-ID`, then `X-Request-ID` (trimmed, safe charset & 8..128),
+/// otherwise falls back to `minted_id`.
+pub fn select_correlation_id(req_headers: Vec<Header>, minted_id: str) -> str {
+    let h1 = find_header(req_headers, "X-Correlation-ID")
+    match move h1 {
+        .Some(raw) => {
+            let cand = std.text.trim(raw)
+            if !cand.is_empty() && is_safe_correlation_id(cand) {
+                return move cand
+            }
+        },
+        .None => {},
+    }
+    let h2 = find_header(req_headers, "X-Request-ID")
+    match move h2 {
+        .Some(raw) => {
+            let cand = std.text.trim(raw)
+            if !cand.is_empty() && is_safe_correlation_id(cand) {
+                return move cand
+            }
+        },
+        .None => {},
+    }
+    minted_id.clone()
+}
+
+pub fn CorrelationContext.new() -> CorrelationContext {
+    CorrelationContext { current: "" }
+}
+
+/// Dispatches `CorrelationIdMiddleware.dispatch` with explicit context, minted id,
+/// response headers, `raises` flag, and `headers_immutable` flag.
+/// Reproduces UB-113: when `raises == true`, `ctx.current` is NOT reset to `prev`!
+pub fn dispatch_correlation(
+    mut ctx: CorrelationContext,
+    req_headers: Vec<Header>,
+    minted_id: str,
+    resp_headers: Vec<Header>,
+    raises: bool,
+    headers_immutable: bool,
+) -> CorrelationDispatchResult {
+    let cid = select_correlation_id(req_headers, minted_id)
+    let prev = ctx.current.clone()
+    ctx.current = cid.clone()
+    let during = ctx.current.clone()
+    if raises {
+        // UB-113: `finally: pass` does NOT reset `_correlation_id` on exception!
+        return CorrelationDispatchResult {
+            cid_during_handler: move during,
+            cid_after: ctx.current.clone(),
+            raised: true,
+            resp_headers: clone_headers(resp_headers),
+        }
+    }
+    let out_headers = clone_headers(resp_headers)
+    if !headers_immutable {
+        corr_headers_set(mut out_headers, CORRELATION_HEADER, cid)
+    }
+    ctx.current = move prev
+    CorrelationDispatchResult {
+        cid_during_handler: move during,
+        cid_after: ctx.current.clone(),
+        raised: false,
+        resp_headers: move out_headers,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2 & 3. http_header_middleware.py + security_headers.py
+// ---------------------------------------------------------------------------
+
+/// Stamps baseline security headers onto a single `http.response.start` header list
+/// using SET semantics. Reproduces UB-114 (case-sensitive `"text/html"` check and
+/// leaving pre-existing `Content-Security-Policy-Report-Only` on non-HTML responses).
+pub fn stamp_security_headers(headers: Vec<Header>) -> Vec<Header> {
+    let out = clone_headers(headers)
+    headers_set(mut out, "Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    headers_set(mut out, "X-Content-Type-Options", "nosniff")
+    headers_set(mut out, "X-Frame-Options", "DENY")
+    headers_set(mut out, "Content-Security-Policy", CSP_POLICY)
+    headers_set(mut out, "Referrer-Policy", "strict-origin-when-cross-origin")
+    headers_set(mut out, "Permissions-Policy", "interest-cohort=()")
+    let ct_opt = find_header(out, "content-type")
+    let ct = match move ct_opt {
+        .Some(v) => move v,
+        .None => "",
+    }
+    // UB-114(a): case-sensitive substring check (`"text/html" in ct`).
+    if std.text.contains(ct, "text/html") {
+        headers_del(mut out, "Content-Security-Policy")
+        headers_set(mut out, "Content-Security-Policy-Report-Only", CSP_POLICY)
+    }
+    move out
+}
+
+/// Full ASGI `SecurityHeadersMiddleware` call: only stamps when `scope_type == "http"`
+/// and `message_type == "http.response.start"`.
+pub fn apply_security_headers(
+    scope_type: str,
+    message_type: str,
+    headers: Vec<Header>,
+) -> Vec<Header> {
+    if scope_type != "http" || message_type != "http.response.start" {
+        return clone_headers(headers)
+    }
+    stamp_security_headers(headers)
+}
+
+// ---------------------------------------------------------------------------
+// 4. server_timing.py
+// ---------------------------------------------------------------------------
+
+priv fn fmt_timing_value(total_ms: f64) -> str {
+    let dur = std.text.fmt_f64_fixed_ties_even(total_ms, 1u64)
+    "total;dur=${dur};desc=${FALLBACK_DESC}"
+}
+
+/// Stamps fallback `Server-Timing` header if none is present yet.
+pub fn stamp_server_timing(
+    headers: Vec<Header>,
+    started: Option<f64>,
+    now: f64,
+) -> Vec<Header> {
+    let out = clone_headers(headers)
+    match find_header(out, SERVER_TIMING_HEADER) {
+        .Some(_) => return move out,
+        .None => {},
+    }
+    let st = match started {
+        .Some(v) => v,
+        .None => now,
+    }
+    let total_ms = (now - st) * 1000.0
+    headers_append(mut out, "Server-Timing", fmt_timing_value(total_ms))
+    move out
+}
+
+/// Full ASGI `ServerTimingMiddleware` call with explicit monotonic clock (`now_before`, `now_stamp`).
+pub fn apply_server_timing(
+    scope_type: str,
+    message_type: str,
+    headers: Vec<Header>,
+    now_before: f64,
+    now_stamp: f64,
+) -> TimingDispatchResult {
+    if scope_type != "http" {
+        return TimingDispatchResult {
+            scope_started: Option.None,
+            headers: clone_headers(headers),
+        }
+    }
+    let st = Option.Some(now_before)
+    if message_type != "http.response.start" {
+        return TimingDispatchResult {
+            scope_started: st,
+            headers: clone_headers(headers),
+        }
+    }
+    let out = stamp_server_timing(headers, st, now_stamp)
+    TimingDispatchResult {
+        scope_started: st,
+        headers: move out,
+    }
+}
+
+/// Matches `timing_header_for_scope(scope)`: returns `Some("total;dur=...;desc=gw")`
+/// when `started` is present, else `None`.
+pub fn timing_header_for_scope(started: Option<f64>, now: f64) -> Option<str> {
+    match started {
+        .Some(st) => {
+            let total_ms = (now - st) * 1000.0
+            Option.Some(fmt_timing_value(total_ms))
+        },
+        .None => Option.None,
+    }
+}

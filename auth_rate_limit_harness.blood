@@ -1,0 +1,175 @@
+/// Differential parity harness for `auth_rate_limit.blood` vs
+/// `reference/python/gateway_pkg/service/auth_rate_limit.py`.
+namespace auth_rate_limit_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_u64(v: std.json.Value, key: str, fallback: u64) -> u64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => if n < 0 { fallback } else { n.to_u64() },
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<auth_rate_limit.EnvPair> {
+    let out: Vec<auth_rate_limit.EnvPair> = []
+    match obj_get(v, "env") {
+        .Some(ev) => match ev {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    let v_opt = values.get(i).as_str()
+                    match move v_opt {
+                        .Some(sv) => {
+                            out.push(auth_rate_limit.EnvPair {
+                                name: keys.get(i).clone(),
+                                value: move sv,
+                            })
+                        },
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn dispatch(mut lim: auth_rate_limit.AuthRateLimiter, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "reset" {
+        lim.reset()
+        lim.bucket_cap = get_u64(req, "cap", auth_rate_limit.DEFAULT_BUCKET_CAP)
+        return "{\"ok\":true}"
+    }
+    if op == "email_bucket" {
+        let b = auth_rate_limit.email_bucket(get_str(req, "email", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("bucket", b)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "limits" {
+        let env = parse_env(req)
+        let cfg = auth_rate_limit.resolve_limits(env)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("window_s", std.text.fmt_f64_fixed_ties_even(cfg.window_s, 1u64))
+        w.field_i64("max_per_ip", cfg.max_per_ip)
+        w.field_i64("max_per_email", cfg.max_per_email)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "check" {
+        let env = parse_env(req)
+        let res = lim.check_login_attempt(
+            get_str(req, "ip", ""),
+            get_str(req, "email", ""),
+            get_f64(req, "now", 0.0),
+            env,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("allowed", res.allowed)
+        w.field_str("retry_after_s", std.text.fmt_f64_fixed_ties_even(res.retry_after_s, 3u64))
+        w.field_u64("bucket_count", lim.buckets.len())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "keys" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("keys")
+        w.begin_array()
+        for b in lim.buckets {
+            w.str(b.key)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let lim = auth_rate_limit.AuthRateLimiter.new(auth_rate_limit.DEFAULT_BUCKET_CAP)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut lim, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,40 @@
+/// Unit tests for `web_engines.blood`.
+namespace web_engines_tests
+
+test "normalize_web_base_url strips quotes, whitespace, doubled schemes, endpoint suffixes, and reproduces UB-118c" {
+    assert web_engines.normalize_web_base_url("  \"https://relay.example.com/v1/chat/completions/\"  ") == "https://relay.example.com"
+    assert web_engines.normalize_web_base_url("https://https://relay.example.com/chat/completions?k=1") == "https://relay.example.com"
+    assert web_engines.normalize_web_base_url("localhost:8788/chat/completions") == "http://localhost:8788"
+    assert web_engines.normalize_web_base_url("LOCALHOST:8788") == "https://LOCALHOST:8788"
+    assert web_engines.normalize_web_base_url("127.0.0.1:8788") == "https://127.0.0.1:8788"
+    assert web_engines.normalize_web_base_url("\"'   '\"") == ""
+}
+
+test "resolve_transport precedence, rejections, production guard, and UB-118a/b" {
+    let env_prod: Vec<web_engines.EnvPair> = []
+    env_prod.push(web_engines.EnvPair { name: "ENVIRONMENT", value: "production" })
+    let r_prod = web_engines.resolve_transport(env_prod)
+    assert r_prod.ok && r_prod.transport.base_url == "" && !r_prod.transport.configured()
+
+    // UB-118(a): whitespace ENV shadows ENVIRONMENT=production!
+    let env_shadow: Vec<web_engines.EnvPair> = []
+    env_shadow.push(web_engines.EnvPair { name: "ENV", value: "   " })
+    env_shadow.push(web_engines.EnvPair { name: "ENVIRONMENT", value: "production" })
+    let r_shadow = web_engines.resolve_transport(env_shadow)
+    assert r_shadow.ok && r_shadow.transport.base_url == "http://127.0.0.1:8788"
+
+    // Rejected /health skipped in favor of next valid env
+    let env_rej: Vec<web_engines.EnvPair> = []
+    env_rej.push(web_engines.EnvPair { name: "GHOST_TOWER_URL", value: "https://bad.ex.com/health" })
+    env_rej.push(web_engines.EnvPair { name: "STEALTH_WEBHOOK_URL", value: "https://good.ex.com/v1/chat/completions" })
+    let r_rej = web_engines.resolve_transport(env_rej)
+    assert r_rej.ok
+    assert r_rej.transport.base_url == "https://good.ex.com"
+    assert r_rej.transport.source_env == "STEALTH_WEBHOOK_URL"
+    assert r_rej.rejected.len() == 1
+
+    // UB-118(b): malformed IPv6 signals typed error (`ok == false`)
+    let env_bad6: Vec<web_engines.EnvPair> = []
+    env_bad6.push(web_engines.EnvPair { name: "GHOST_TOWER_URL", value: "https://[::1/api" })
+    assert !web_engines.resolve_transport(env_bad6).ok
+}

@@ -1,0 +1,313 @@
+/// Differential parity harness for `web_engine_health.blood` vs
+/// `reference/python/gateway_pkg/service/web_engine_health.py`.
+namespace web_engine_health_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn fmt_lat(v: f64) -> str {
+    if std.f64.is_infinite(v) {
+        return "inf"
+    }
+    std.text.fmt_f64_fixed_ties_even(v, 1u64)
+}
+
+priv fn parse_slot_item(item: std.json.Value, mut out: Vec<web_engine_health.SquadSlot>) {
+    if !item.is_object() {
+        return
+    }
+    out.push(web_engine_health.SquadSlot {
+        provider: get_str(item, "provider", ""),
+        name: get_str(item, "name", ""),
+        ewma_latency_ms: get_f64(item, "ewma_latency_ms", 0.0),
+        cooldown_until: get_f64(item, "cooldown_until", 0.0),
+    })
+}
+
+priv fn parse_slots(v: std.json.Value) -> Vec<web_engine_health.SquadSlot> {
+    let out: Vec<web_engine_health.SquadSlot> = []
+    match obj_get(v, "slots") {
+        .Some(lv) => match lv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    parse_slot_item(items.get(i), mut out)
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn parse_latencies(v: std.json.Value) -> Vec<web_engine_health.EngineLatency> {
+    let out: Vec<web_engine_health.EngineLatency> = []
+    match obj_get(v, "latencies") {
+        .Some(ov) => match ov {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    match values.get(i).as_f64() {
+                        .Some(num) => {
+                            out.push(web_engine_health.EngineLatency {
+                                engine: keys.get(i).clone(),
+                                latency_ms: num,
+                            })
+                        },
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn parse_states(v: std.json.Value) -> Vec<web_engine_health.EngineState> {
+    let out: Vec<web_engine_health.EngineState> = []
+    match obj_get(v, "states") {
+        .Some(ov) => match ov {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    let sv_opt = values.get(i).as_str()
+                    match move sv_opt {
+                        .Some(sv) => {
+                            out.push(web_engine_health.EngineState {
+                                engine: keys.get(i).clone(),
+                                state: move sv,
+                            })
+                        },
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn dispatch(
+    mut pt: web_engine_health.ParkTracker,
+    mut slots: Vec<web_engine_health.SquadSlot>,
+    line: str,
+) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "reset" {
+        pt.reset()
+        slots = parse_slots(req)
+        return "{\"ok\":true}"
+    }
+    if op == "set_cooldown" {
+        let prov = get_str(req, "provider", "")
+        let name = get_str(req, "name", "")
+        let cd = get_f64(req, "cooldown_until", 0.0)
+        for i in 0u64..slots.len() {
+            if slots[i].provider == prov && slots[i].name == name {
+                slots[i].cooldown_until = cd
+            }
+        }
+        return "{\"ok\":true}"
+    }
+    if op == "engine_providers" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        for grp in web_engine_health.engine_providers() {
+            w.key(grp.engine)
+            w.begin_array()
+            for p in grp.providers {
+                w.str(p)
+            }
+            w.end_array()
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "parse_latency" {
+        let doc_opt = obj_get(req, "doc")
+        let doc = match move doc_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let lats = web_engine_health.parse_engine_latency(doc)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        for l in lats {
+            w.field_str(l.engine, fmt_lat(l.latency_ms))
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "seed_latency" {
+        let has_squad = get_bool(req, "has_squad", true)
+        let lats = parse_latencies(req)
+        let seeded = web_engine_health.seed_latency(mut slots, has_squad, lats)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("seeded", seeded)
+        w.key("slots")
+        w.begin_array()
+        for s in slots {
+            w.begin_object()
+            w.field_str("provider", s.provider)
+            w.field_str("name", s.name)
+            w.field_str("ewma_latency_ms", fmt_lat(s.ewma_latency_ms))
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "parse_sessions" {
+        let doc_opt = obj_get(req, "doc")
+        let doc = match move doc_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let sts = web_engine_health.parse_session_states(doc)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        for st in sts {
+            w.field_str(st.engine, st.state)
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "apply_sessions" {
+        let has_squad = get_bool(req, "has_squad", true)
+        let sts = parse_states(req)
+        let now = get_f64(req, "now", 0.0)
+        let res = web_engine_health.apply_session_states(mut pt, mut slots, has_squad, sts, now)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("cooled", res.cooled)
+        w.key("injuries")
+        w.begin_array()
+        for inj in res.injuries {
+            w.begin_object()
+            w.field_str("provider", inj.provider)
+            w.field_str("slot", inj.slot_name)
+            w.field_i64("status", inj.status)
+            w.field_str("ceiling_s", std.text.fmt_f64_fixed_ties_even(inj.ceiling_s, 1u64))
+            w.end_object()
+        }
+        w.end_array()
+        w.key("parked")
+        w.begin_array()
+        for p in pt.parked_slots_sorted() {
+            w.begin_array()
+            w.str(p.provider)
+            w.str(p.slot_name)
+            w.end_array()
+        }
+        w.end_array()
+        w.key("slots")
+        w.begin_array()
+        for s in slots {
+            w.begin_object()
+            w.field_str("provider", s.provider)
+            w.field_str("name", s.name)
+            w.field_str("cooldown_until", std.text.fmt_f64_fixed_ties_even(s.cooldown_until, 1u64))
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let pt = web_engine_health.ParkTracker.new()
+    let slots: Vec<web_engine_health.SquadSlot> = []
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut pt, mut slots, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

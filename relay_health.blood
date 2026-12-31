@@ -1,0 +1,584 @@
+/// Port of `apps/gateway/service/relay_health.py` (supremeai @ 9d5065c):
+/// negative-result quarantine TTL cache for the stealth webhook relay
+/// (`relay_key`, `mask_host`, `note_relay_failure`, `note_relay_success`,
+/// `is_relay_down`, `relay_state`, `snapshot`, `purge`).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-116 (`relay_health.py:69-79, 176-205`):
+///   (a) `relay_key("http://[::1]:8080/chat")` formats unbracketed IPv6
+///       `"http://::1:8080/chat"`, and `snapshot()` feeds each stored key BACK into
+///       `relay_state(key)` which re-parses it via `urlsplit` → empty host →
+///       `{"relay": "(unparseable-host)", "state": "unknown", "down_remaining_s": 0.0}`!
+///   (b) `port = parts.port or (443 if parts.scheme == "https" else 80)` treats port `0`
+///       as falsy and silently rewrites `:0` to `:80`/`:443`.
+///   (c) `purge()` counts `entry["down_until"] > 0` even after a cooldown has already
+///       expired (`now >= down_until`), because `down_until` is only cleared on
+///       `note_relay_success`.
+///   (d) `relay_state()` checks `remaining > 0` while rounding `down_remaining_s` to 1
+///       decimal place, so `0 < remaining < 0.05` reports `state="down"` with
+///       `down_remaining_s=0.0`.
+namespace relay_health
+
+pub const DEFAULT_COOLDOWN_S: f64 = 120.0
+pub const DEFAULT_THRESHOLD: i64 = 2
+pub const DEFAULT_MAX_ENTRIES: u64 = 64
+pub const FAILURE_WINDOW_S: f64 = 90.0
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct RelayEntry {
+    pub key: str,
+    pub failures: i64,
+    pub last_status: i64,
+    pub last_reason: str,
+    pub last_failure_at: f64,
+    pub down_until: f64,
+    pub total_failures: i64,
+    pub total_successes: i64,
+    pub last_seen: f64,
+}
+
+pub struct RelayHealth {
+    pub entries: Vec<RelayEntry>,
+    pub max_entries: u64,
+}
+
+pub struct RelayStateView {
+    pub relay: str,
+    pub state: str,
+    pub down_remaining_s: f64,
+    pub known: bool,
+    pub consecutive_failures: i64,
+    pub last_status: i64,
+    pub last_reason: str,
+    pub total_failures: i64,
+    pub total_successes: i64,
+}
+
+// ---------------------------------------------------------------------------
+// Python `urllib.parse.urlsplit` parity helpers
+// ---------------------------------------------------------------------------
+
+priv struct SplitUrl {
+    ok: bool,
+    scheme: str,
+    host: str,
+    port_ok: bool,
+    port: Option<i64>,
+    path: str,
+}
+
+priv fn slice_bytes_str(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < sb.len() {
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn find_scheme_sep(s: str) -> Option<u64> {
+    let sb: [u8] = s
+    let n = sb.len()
+    if n < 3 {
+        return Option.None
+    }
+    for i in 0u64..(n - 2) {
+        if sb[i] == ':' && sb[i + 1] == '/' && sb[i + 2] == '/' {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn is_valid_scheme(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return false
+    }
+    if !std.text.is_ascii_alpha(sb[0]) {
+        return false
+    }
+    for i in 1u64..sb.len() {
+        let b = sb[i]
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '-' || b == '.') {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_authority_end(s: str, start: u64) -> u64 {
+    let sb: [u8] = s
+    let i = start
+    while i < sb.len() {
+        let b = sb[i]
+        if b == '/' || b == '?' || b == '#' {
+            return i
+        }
+        i = i + 1
+    }
+    sb.len()
+}
+
+priv fn find_path_end(s: str, start: u64) -> u64 {
+    let sb: [u8] = s
+    let i = start
+    while i < sb.len() {
+        let b = sb[i]
+        if b == '?' || b == '#' {
+            return i
+        }
+        i = i + 1
+    }
+    sb.len()
+}
+
+priv fn strip_userinfo(netloc: str) -> str {
+    let nb: [u8] = netloc
+    let last_at: Option<u64> = Option.None
+    for i in 0u64..nb.len() {
+        if nb[i] == '@' {
+            last_at = Option.Some(i)
+        }
+    }
+    match last_at {
+        .Some(pos) => slice_bytes_str(netloc, pos + 1, nb.len()),
+        .None => netloc.clone(),
+    }
+}
+
+priv fn parse_port_str(ps: str) -> (bool, Option<i64>) {
+    if ps.is_empty() {
+        return (true, Option.None)
+    }
+    let pb: [u8] = ps
+    let acc: u64 = 0
+    for i in 0u64..pb.len() {
+        let b = pb[i]
+        if !std.text.is_ascii_digit(b) {
+            return (false, Option.None)
+        }
+        acc = acc * 10u64 + (b - 48u8).to_u64()
+        if acc > 65535u64 {
+            return (false, Option.None)
+        }
+    }
+    (true, Option.Some(acc.to_i64()))
+}
+
+priv fn parse_hostport(hp: str) -> (bool, str, bool, Option<i64>) {
+    let hb: [u8] = hp
+    let n = hb.len()
+    let has_lb = false
+    let has_rb = false
+    let rb_pos: u64 = 0
+    for i in 0u64..n {
+        if hb[i] == '[' {
+            has_lb = true
+        }
+        if hb[i] == ']' {
+            if !has_rb {
+                rb_pos = i
+            }
+            has_rb = true
+        }
+    }
+    if has_lb || has_rb {
+        if n == 0 || hb[0] != '[' || !has_rb {
+            return (false, "", false, Option.None)
+        }
+        // Check no extra brackets
+        for i in 1u64..n {
+            if hb[i] == '[' || (hb[i] == ']' && i != rb_pos) {
+                return (false, "", false, Option.None)
+            }
+        }
+        let host = std.text.ascii_lower_str(slice_bytes_str(hp, 1, rb_pos))
+        if rb_pos + 1 == n {
+            return (true, move host, true, Option.None)
+        }
+        if hb[rb_pos + 1] != ':' {
+            return (true, move host, false, Option.None)
+        }
+        let ps = slice_bytes_str(hp, rb_pos + 2, n)
+        let (pok, pval) = parse_port_str(ps)
+        return (true, move host, pok, pval)
+    }
+    // No brackets: split on FIRST ':' (matches Python urlsplit netloc.partition(":"))
+    let colon: Option<u64> = Option.None
+    for i in 0u64..n {
+        if hb[i] == ':' {
+            colon = Option.Some(i)
+            break
+        }
+    }
+    match colon {
+        .None => (true, std.text.ascii_lower_str(hp), true, Option.None),
+        .Some(cpos) => {
+            let host = std.text.ascii_lower_str(slice_bytes_str(hp, 0, cpos))
+            let ps = slice_bytes_str(hp, cpos + 1, n)
+            let (pok, pval) = parse_port_str(ps)
+            (true, move host, pok, pval)
+        },
+    }
+}
+
+priv fn split_url(raw: str) -> SplitUrl {
+    let target = if std.text.contains(raw, "://") {
+        raw.clone()
+    } else {
+        "http://${raw}"
+    }
+    let sep_opt = find_scheme_sep(target)
+    let sep = match sep_opt {
+        .Some(i) => i,
+        .None => {
+            return SplitUrl {
+                ok: false,
+                scheme: "",
+                host: "",
+                port_ok: false,
+                port: Option.None,
+                path: "",
+            }
+        },
+    }
+    let raw_scheme = slice_bytes_str(target, 0, sep)
+    if !is_valid_scheme(raw_scheme) {
+        return SplitUrl {
+            ok: true,
+            scheme: "",
+            host: "",
+            port_ok: true,
+            port: Option.None,
+            path: "",
+        }
+    }
+    let scheme = std.text.ascii_lower_str(raw_scheme)
+    let auth_start = sep + 3
+    let auth_end = find_authority_end(target, auth_start)
+    let netloc = slice_bytes_str(target, auth_start, auth_end)
+    let path_end = find_path_end(target, auth_end)
+    let path = slice_bytes_str(target, auth_end, path_end)
+    let hp = strip_userinfo(netloc)
+    let (hok, host, pok, pval) = parse_hostport(hp)
+    SplitUrl {
+        ok: hok,
+        scheme: move scheme,
+        host: move host,
+        port_ok: pok,
+        port: pval,
+        path: move path,
+    }
+}
+
+/// Stable cache key: `scheme://host:port/path` matching `relay_health.relay_key`.
+/// Reproduces UB-116(a) (unbracketed IPv6) and UB-116(b) (port 0 -> default 80/443).
+pub fn relay_key(url: str) -> str {
+    let sp = split_url(url)
+    if !sp.ok || sp.host.is_empty() || !sp.port_ok {
+        return ""
+    }
+    let default_port: i64 = if sp.scheme == "https" { 443 } else { 80 }
+    let port: i64 = match sp.port {
+        .Some(p) => if p == 0 { default_port } else { p },
+        .None => default_port,
+    }
+    let path = if sp.path.is_empty() { "/" } else { sp.path.clone() }
+    "${sp.scheme}://${sp.host}:${port}${path}"
+}
+
+/// Host-only view matching `relay_health.mask_host` (does not validate port).
+pub fn mask_host(url: str) -> str {
+    let sp = split_url(url)
+    if !sp.ok || sp.host.is_empty() {
+        return "(unparseable-host)"
+    }
+    move sp.host
+}
+
+// ---------------------------------------------------------------------------
+// Env helpers (`_cooldown_s`, `_threshold`)
+// ---------------------------------------------------------------------------
+
+priv fn lookup_env(env: Vec<EnvPair>, name: str) -> str {
+    let i = env.len()
+    while i > 0 {
+        i = i - 1
+        if env[i].name == name {
+            return env[i].value.clone()
+        }
+    }
+    ""
+}
+
+pub fn resolve_cooldown_s(env: Vec<EnvPair>) -> f64 {
+    let raw = std.text.trim(lookup_env(env, "SUPREMEAI_RELAY_COOLDOWN_S"))
+    if raw.is_empty() {
+        return DEFAULT_COOLDOWN_S
+    }
+    let parsed: Option<f64> = try {
+        Option.Some(std.num.parse_f64(raw)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+    match parsed {
+        .Some(v) => if v > 0.0 { v } else { DEFAULT_COOLDOWN_S },
+        .None => DEFAULT_COOLDOWN_S,
+    }
+}
+
+pub fn resolve_threshold(env: Vec<EnvPair>) -> i64 {
+    let raw = std.text.trim(lookup_env(env, "SUPREMEAI_RELAY_FAILURE_THRESHOLD"))
+    if raw.is_empty() {
+        return DEFAULT_THRESHOLD
+    }
+    let parsed: Option<i64> = try {
+        Option.Some(std.text.parse_i64(raw)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+    match parsed {
+        .Some(v) => if v >= 1 { v } else { DEFAULT_THRESHOLD },
+        .None => DEFAULT_THRESHOLD,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unicode scalar truncation (`reason[:60]`)
+// ---------------------------------------------------------------------------
+
+priv fn truncate_chars(s: str, max_chars: u64) -> str {
+    let out = ""
+    let count: u64 = 0
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        if count >= max_chars {
+            break
+        }
+        std.text.push_char(mut out, ch)
+        count = count + 1
+    }
+    move out
+}
+
+// ---------------------------------------------------------------------------
+// State machine (`RelayHealth`)
+// ---------------------------------------------------------------------------
+
+pub fn RelayHealth.new(max_entries: u64) -> RelayHealth {
+    RelayHealth {
+        entries: [],
+        max_entries: max_entries,
+    }
+}
+
+pub fn RelayHealth.reset(mut rh: RelayHealth) {
+    let empty: Vec<RelayEntry> = []
+    rh.entries = move empty
+}
+
+priv fn find_entry_idx(entries: Vec<RelayEntry>, key: str) -> Option<u64> {
+    for i in 0u64..entries.len() {
+        if entries[i].key == key {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn ensure_entry(mut rh: RelayHealth, key: str) -> u64 {
+    match find_entry_idx(rh.entries, key) {
+        .Some(idx) => return idx,
+        .None => {},
+    }
+    if rh.entries.len() >= rh.max_entries && !rh.entries.is_empty() {
+        // Evict entry with smallest `last_seen` (strict `<` preserves first-inserted tie-break)
+        let oldest_idx: u64 = 0
+        let oldest_ts = rh.entries[0].last_seen
+        for i in 1u64..rh.entries.len() {
+            if rh.entries[i].last_seen < oldest_ts {
+                oldest_ts = rh.entries[i].last_seen
+                oldest_idx = i
+            }
+        }
+        let kept: Vec<RelayEntry> = []
+        for i in 0u64..rh.entries.len() {
+            if i != oldest_idx {
+                kept.push(RelayEntry {
+                    key: rh.entries[i].key.clone(),
+                    failures: rh.entries[i].failures,
+                    last_status: rh.entries[i].last_status,
+                    last_reason: rh.entries[i].last_reason.clone(),
+                    last_failure_at: rh.entries[i].last_failure_at,
+                    down_until: rh.entries[i].down_until,
+                    total_failures: rh.entries[i].total_failures,
+                    total_successes: rh.entries[i].total_successes,
+                    last_seen: rh.entries[i].last_seen,
+                })
+            }
+        }
+        rh.entries = move kept
+    }
+    let idx = rh.entries.len()
+    rh.entries.push(RelayEntry {
+        key: key.clone(),
+        failures: 0,
+        last_status: 0,
+        last_reason: "",
+        last_failure_at: 0.0,
+        down_until: 0.0,
+        total_failures: 0,
+        total_successes: 0,
+        last_seen: 0.0,
+    })
+    idx
+}
+
+pub fn RelayHealth.note_failure(
+    mut rh: RelayHealth,
+    url: str,
+    status: i64,
+    reason: str,
+    now: f64,
+    env: Vec<EnvPair>,
+) {
+    let key = relay_key(url)
+    if key.is_empty() {
+        return
+    }
+    let idx = ensure_entry(mut rh, key)
+    rh.entries[idx].last_seen = now
+    rh.entries[idx].last_status = status
+    rh.entries[idx].last_reason = truncate_chars(reason, 60u64)
+    if rh.entries[idx].failures != 0 && (now - rh.entries[idx].last_failure_at) > FAILURE_WINDOW_S {
+        rh.entries[idx].failures = 0
+    }
+    rh.entries[idx].failures = rh.entries[idx].failures + 1
+    rh.entries[idx].last_failure_at = now
+    rh.entries[idx].total_failures = rh.entries[idx].total_failures + 1
+    let thresh = resolve_threshold(env)
+    let opens_now = status == 404 || rh.entries[idx].failures >= thresh
+    if opens_now {
+        rh.entries[idx].down_until = now + resolve_cooldown_s(env)
+    }
+}
+
+pub fn RelayHealth.note_success(mut rh: RelayHealth, url: str, now: f64) {
+    let key = relay_key(url)
+    if key.is_empty() {
+        return
+    }
+    let idx = ensure_entry(mut rh, key)
+    rh.entries[idx].last_seen = now
+    rh.entries[idx].failures = 0
+    rh.entries[idx].down_until = 0.0
+    rh.entries[idx].total_successes = rh.entries[idx].total_successes + 1
+}
+
+pub fn RelayHealth.is_down(rh: RelayHealth, url: str, now: f64) -> bool {
+    let key = relay_key(url)
+    if key.is_empty() {
+        return false
+    }
+    match find_entry_idx(rh.entries, key) {
+        .Some(idx) => now < rh.entries[idx].down_until,
+        .None => false,
+    }
+}
+
+pub fn RelayHealth.relay_state(rh: RelayHealth, url: str, now: f64) -> RelayStateView {
+    let key = relay_key(url)
+    let host = mask_host(url)
+    let idx_opt = if key.is_empty() {
+        Option.None
+    } else {
+        find_entry_idx(rh.entries, key)
+    }
+    match idx_opt {
+        .None => RelayStateView {
+            relay: move host,
+            state: "unknown",
+            down_remaining_s: 0.0,
+            known: false,
+            consecutive_failures: 0,
+            last_status: 0,
+            last_reason: "",
+            total_failures: 0,
+            total_successes: 0,
+        },
+        .Some(idx) => {
+            let rem = std.f64.max(0.0, rh.entries[idx].down_until - now)
+            RelayStateView {
+                relay: move host,
+                state: if rem > 0.0 { "down" } else { "healthy" },
+                down_remaining_s: rem,
+                known: true,
+                consecutive_failures: rh.entries[idx].failures,
+                last_status: rh.entries[idx].last_status,
+                last_reason: rh.entries[idx].last_reason.clone(),
+                total_failures: rh.entries[idx].total_failures,
+                total_successes: rh.entries[idx].total_successes,
+            }
+        },
+    }
+}
+
+priv fn str_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+/// Returns all tracked relays sorted by raw key, re-evaluating `relay_state(key, now)`
+/// (reproducing UB-116(a) where IPv6 keys become `(unparseable-host)` / `unknown`).
+pub fn RelayHealth.snapshot(rh: RelayHealth, now: f64) -> Vec<RelayStateView> {
+    let keys: Vec<str> = []
+    for e in rh.entries {
+        keys.push(e.key.clone())
+    }
+    // Insertion sort ascending by key (<= 64 entries)
+    let n = keys.len()
+    let i: u64 = 1
+    while i < n {
+        let j = i
+        while j > 0 && str_lt(keys[j], keys[j - 1]) {
+            let tmp = keys[j - 1].clone()
+            keys[j - 1] = keys[j].clone()
+            keys[j] = move tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    let out: Vec<RelayStateView> = []
+    for k in keys {
+        out.push(rh.relay_state(k, now))
+    }
+    move out
+}
+
+/// Clears all entries and returns count of entries with `down_until > 0.0` (UB-116(c)).
+pub fn RelayHealth.purge(mut rh: RelayHealth) -> i64 {
+    let count: i64 = 0
+    for e in rh.entries {
+        if e.down_until > 0.0 {
+            count = count + 1
+        }
+    }
+    let empty: Vec<RelayEntry> = []
+    rh.entries = move empty
+    count
+}

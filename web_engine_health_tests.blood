@@ -1,0 +1,36 @@
+/// Unit tests for `web_engine_health.blood` (composing `web_engines.blood`).
+namespace web_engine_health_tests
+
+test "parse_engine_latency handles positive numbers, bool True (UB-119a), and inf" {
+    let doc = std.json.Value.parse("{\"data\":[{\"id\":\"duck\",\"latency_ms\":412.35},{\"id\":\"gemini-web\",\"latency_ms\":true},{\"id\":\"bad0\",\"latency_ms\":0},{\"id\":\"neg\",\"latency_ms\":-5},{\"id\":\"infeng\",\"latency_ms\":\"inf\"}]}")?
+    let lats = web_engine_health.parse_engine_latency(doc)
+    assert lats.len() == 3
+    assert lats[0].engine == "duck" && lats[0].latency_ms == 412.4
+    assert lats[1].engine == "gemini-web" && lats[1].latency_ms == 1.0
+    assert lats[2].engine == "infeng" && std.f64.is_infinite(lats[2].latency_ms)
+}
+
+test "apply_session_states parks DISABLED slots, conditionally restores cooldown, and cools EXPIRED/CHALLENGED" {
+    let pt = web_engine_health.ParkTracker.new()
+    let slots: Vec<web_engine_health.SquadSlot> = []
+    slots.push(web_engine_health.SquadSlot { provider: "claude_web", name: "c1", ewma_latency_ms: 0.0, cooldown_until: 50.0 })
+    slots.push(web_engine_health.SquadSlot { provider: "ghost_gemini", name: "g1", ewma_latency_ms: 0.0, cooldown_until: 0.0 })
+
+    // Park duck (claude_web) at t=100 -> cooldown becomes 1900; cool gemini-web EXPIRED -> 403
+    let st1: Vec<web_engine_health.EngineState> = []
+    st1.push(web_engine_health.EngineState { engine: "duck", state: "DISABLED" })
+    st1.push(web_engine_health.EngineState { engine: "gemini-web", state: "EXPIRED" })
+    let r1 = web_engine_health.apply_session_states(mut pt, mut slots, true, st1, 100.0)
+    assert r1.parked_count == 1
+    assert r1.cooled == 1
+    assert slots[0].cooldown_until == 1900.0
+    assert slots[1].cooldown_until == 1900.0
+
+    // Re-enable duck -> restores prior cooldown 50.0
+    let st2: Vec<web_engine_health.EngineState> = []
+    st2.push(web_engine_health.EngineState { engine: "duck", state: "OK" })
+    let r2 = web_engine_health.apply_session_states(mut pt, mut slots, true, st2, 200.0)
+    assert r2.released_count == 1
+    assert slots[0].cooldown_until == 50.0
+    assert pt.parked_slots_sorted().is_empty()
+}

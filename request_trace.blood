@@ -1,0 +1,151 @@
+/// Port of `apps/gateway/service/request_trace.py` (supremeai @ 9d5065c):
+/// per-request monotonic latency attribution stopwatch (`RequestTrace`: `mark`,
+/// `total_ms`, `mark_finished`, W3C `server_timing`, structured `chat_timing` `log`).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-117 (`request_trace.py:83-143, 170-177`):
+///   (a) `mark_finished()` docstring claims *"Later `mark` calls are ignored"*, yet
+///       `mark()` NEVER checks `self._finished` and continues mutating `_durations` and
+///       `_order`; only `log()` is sealed.
+///   (b) `server_timing()` sanitizes stage names with Python Unicode `ch.isalnum()`,
+///       letting non-ASCII Unicode letters (`"α_β-1"`, `"বল"`) into HTTP `Server-Timing`
+///       tokens (violating RFC 7230 / W3C ASCII token grammar).
+///   (c) `log()` emits raw unsanitized stage names (space/newline log injection) and
+///       does not apply `_MAX_HEADER_STAGES`.
+namespace request_trace
+
+pub const MAX_HEADER_STAGES: u64 = 8
+
+pub struct StageDuration {
+    pub name: str,
+    pub dur_ms: f64,
+}
+
+pub struct RequestTrace {
+    pub start: f64,
+    pub last: f64,
+    pub stages: Vec<StageDuration>,
+    pub model: str,
+    pub lane: str,
+    pub provider: str,
+    pub finished: bool,
+}
+
+pub fn RequestTrace.new(start_now: f64, model: str) -> RequestTrace {
+    RequestTrace {
+        start: start_now,
+        last: start_now,
+        stages: [],
+        model: model.clone(),
+        lane: "",
+        provider: "",
+        finished: false,
+    }
+}
+
+priv fn find_stage_idx(stages: Vec<StageDuration>, name: str) -> Option<u64> {
+    for i in 0u64..stages.len() {
+        if stages[i].name == name {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+/// Closes `stage` at monotonic clock `now`, accumulating repeated marks in insertion order.
+/// Reproduces UB-117(a): records even when `finished == true`.
+pub fn RequestTrace.mark(mut tr: RequestTrace, stage: str, now: f64) -> f64 {
+    let elapsed_ms = (now - tr.last) * 1000.0
+    tr.last = now
+    match find_stage_idx(tr.stages, stage) {
+        .Some(idx) => {
+            tr.stages[idx].dur_ms = tr.stages[idx].dur_ms + elapsed_ms
+        },
+        .None => {
+            tr.stages.push(StageDuration { name: stage.clone(), dur_ms: elapsed_ms })
+        },
+    }
+    elapsed_ms
+}
+
+pub fn RequestTrace.total_ms(tr: RequestTrace, now: f64) -> f64 {
+    (now - tr.start) * 1000.0
+}
+
+pub fn RequestTrace.mark_finished(mut tr: RequestTrace) {
+    tr.finished = true
+}
+
+/// Python `ch.isalnum()` parity: Unicode `L* | N*` (excludes Bengali vowel/combining
+/// marks `Mc`/`Mn` that belong to Unicode `Other_Alphabetic` rather than `L*`).
+priv fn is_py_alnum(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    if cp < 128u32 {
+        return std.text.is_ascii_alnum(cp.to_u8())
+    }
+    if !std.text.is_alphanumeric(ch) {
+        return false
+    }
+    // Exclude combining/spacing marks (Mc/Mn) in Latin/Greek/Bengali/Devanagari ranges
+    if cp >= 0x0300u32 && cp <= 0x036Fu32 { return false }
+    if cp >= 0x0900u32 && cp <= 0x0903u32 { return false }
+    if cp >= 0x093Au32 && cp <= 0x094Fu32 { return false }
+    if cp >= 0x0981u32 && cp <= 0x0983u32 { return false }
+    if cp >= 0x09BCu32 && cp <= 0x09CDu32 { return false }
+    if cp == 0x09D7u32 || (cp >= 0x09E2u32 && cp <= 0x09E3u32) { return false }
+    true
+}
+
+/// Matches `"".join(ch for ch in stage if ch.isalnum() or ch in "-_") or "stage"` (UB-117(b)).
+pub fn sanitize_stage_name(stage: str) -> str {
+    let out = ""
+    let iter = std.text.chars(stage)
+    while iter.next() is .Some(ch) {
+        let cp: u32 = ch
+        if is_py_alnum(ch) || cp == 45u32 || cp == 95u32 {
+            std.text.push_char(mut out, ch)
+        }
+    }
+    if out.is_empty() {
+        "stage"
+    } else {
+        move out
+    }
+}
+
+/// Formats W3C `Server-Timing` header (`<= 8` stages + `total`).
+pub fn RequestTrace.server_timing(tr: RequestTrace, now: f64) -> str {
+    let out = ""
+    let limit = if tr.stages.len() < MAX_HEADER_STAGES { tr.stages.len() } else { MAX_HEADER_STAGES }
+    for i in 0u64..limit {
+        let safe = sanitize_stage_name(tr.stages[i].name)
+        let dur = std.text.fmt_f64_fixed_ties_even(tr.stages[i].dur_ms, 1u64)
+        out.push("${safe};dur=${dur}, ")
+    }
+    let tot = std.text.fmt_f64_fixed_ties_even(tr.total_ms(now), 1u64)
+    out.push("total;dur=${tot}")
+    move out
+}
+
+/// Formats and seals the structured `chat_timing` log line; returns `None` if already sealed.
+/// Reproduces UB-117(c): emits all stages uncapped and unsanitized.
+pub fn RequestTrace.emit_log(mut tr: RequestTrace, now: f64) -> Option<str> {
+    if tr.finished {
+        return Option.None
+    }
+    let stage_parts = ""
+    for i in 0u64..tr.stages.len() {
+        if i > 0 {
+            stage_parts.push(" ")
+        }
+        let dur = std.text.fmt_f64_fixed_ties_even(tr.stages[i].dur_ms, 0u64)
+        stage_parts.push("${tr.stages[i].name}_ms=${dur}")
+    }
+    let sp = if stage_parts.is_empty() { "(no stages)" } else { move stage_parts }
+    let m = if tr.model.is_empty() { "-" } else { tr.model.clone() }
+    let l = if tr.lane.is_empty() { "-" } else { tr.lane.clone() }
+    let p = if tr.provider.is_empty() { "-" } else { tr.provider.clone() }
+    let tot = std.text.fmt_f64_fixed_ties_even(tr.total_ms(now), 0u64)
+    tr.finished = true
+    Option.Some("chat_timing model=${m} lane=${l} provider=${p} ${sp} total_ms=${tot}")
+}

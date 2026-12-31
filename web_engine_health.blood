@@ -1,0 +1,522 @@
+/// Port of `apps/gateway/service/web_engine_health.py` (supremeai @ 9d5065c),
+/// composing `web_engines.blood`:
+/// relay `/models` latency ingestion (`parse_engine_latency`, `seed_latency`) and
+/// relay `/health` session evidence (`parse_session_states`, `apply_session_states`,
+/// operator `DISABLED` parking with conditional cooldown restoration, and
+/// `EXPIRED`→403 / `CHALLENGED`→429 injury cooling).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-119 (`web_engine_health.py:62-88, 224-270`):
+///   (a) `parse_engine_latency()` passes `latency` straight to `float(latency)` without
+///       excluding `bool` or non-finite values: `latency_ms: true` becomes `1.0` ms
+///       (ranking a broken boolean as the fastest possible engine!) and `"inf"` becomes
+///       `+inf` (`inf > 0` is True and `round(inf, 1) == inf`), poisoning `ewma_latency_ms`.
+///   (b) `apply_session_states()` line 252 logs `sorted(disabled)` (the STILL-DISABLED
+///       engines!) inside the `"Operator re-enabled %s; released %s parked slot(s)"` log line.
+///   (c) Partial non-empty `/health` payloads that omit a previously disabled engine
+///       silently release its parked slots because `engine in disabled` evaluates to `False`.
+namespace web_engine_health
+
+pub const ENGINE_REFRESH_S: f64 = 1800.0
+pub const DISABLED_STATE: str = "DISABLED"
+pub const DISABLED_PARK_S: f64 = 1800.0
+pub const SESSION_INJURY_CEILING_S: f64 = 1800.0
+
+pub struct EngineLatency {
+    pub engine: str,
+    pub latency_ms: f64,
+}
+
+pub struct EngineState {
+    pub engine: str,
+    pub state: str,
+}
+
+pub struct SquadSlot {
+    pub provider: str,
+    pub name: str,
+    pub ewma_latency_ms: f64,
+    pub cooldown_until: f64,
+}
+
+pub struct DisabledPark {
+    pub provider: str,
+    pub slot_name: str,
+    pub before: f64,
+    pub park_until: f64,
+}
+
+pub struct InjuryEvent {
+    pub provider: str,
+    pub slot_name: str,
+    pub status: i64,
+    pub ceiling_s: f64,
+}
+
+pub struct ParkTracker {
+    pub parks: Vec<DisabledPark>,
+}
+
+pub struct ApplyOutcome {
+    pub cooled: i64,
+    pub parked_count: i64,
+    pub released_count: i64,
+    pub injuries: Vec<InjuryEvent>,
+}
+
+// ---------------------------------------------------------------------------
+// JSON & rounding helpers
+// ---------------------------------------------------------------------------
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn round_1_py(v: f64) -> f64 {
+    if std.f64.is_infinite(v) || std.f64.is_nan(v) {
+        return v
+    }
+    let s = std.text.fmt_f64_fixed_ties_even(v, 1u64)
+    try {
+        std.num.parse_f64(s)?
+    } catch {
+        std.Malformed { .. } => v,
+    }
+}
+
+priv fn py_float_from_json(v: std.json.Value) -> Option<f64> {
+    match v {
+        // UB-119(a): Python `float(True) == 1.0`, `float(False) == 0.0`!
+        .Bool { value } => if value { Option.Some(1.0) } else { Option.Some(0.0) },
+        .Number { value } => {
+            try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+        },
+        .Str { value } => {
+            let t = std.text.trim(value)
+            if t.is_empty() {
+                return Option.None
+            }
+            try {
+                Option.Some(std.num.parse_f64(t)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+        },
+        .Null | .List { .. } | .Object { .. } => Option.None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. engine_providers (composing `web_engines.grouped_engines`)
+// ---------------------------------------------------------------------------
+
+pub fn engine_providers() -> Vec<web_engines.EngineGroup> {
+    web_engines.grouped_engines()
+}
+
+// ---------------------------------------------------------------------------
+// 2. parse_engine_latency & seed_latency
+// ---------------------------------------------------------------------------
+
+priv fn upsert_latency(mut out: Vec<EngineLatency>, move engine: str, latency_ms: f64) {
+    for i in 0u64..out.len() {
+        if out[i].engine == engine {
+            out[i].latency_ms = latency_ms
+            return
+        }
+    }
+    out.push(EngineLatency { engine: move engine, latency_ms: latency_ms })
+}
+
+priv fn parse_latency_row(row: std.json.Value, mut out: Vec<EngineLatency>) {
+    if !row.is_object() {
+        return
+    }
+    let id_opt = match obj_get(row, "id") {
+        .Some(iv) => iv.as_str(),
+        .None => Option.None,
+    }
+    match move id_opt {
+        .Some(eng) => {
+            if !eng.is_empty() {
+                let lat_opt = match obj_get(row, "latency_ms") {
+                    .Some(lv) => py_float_from_json(lv),
+                    .None => Option.None,
+                }
+                match lat_opt {
+                    .Some(val) => {
+                        if val > 0.0 {
+                            upsert_latency(mut out, move eng, round_1_py(val))
+                        }
+                    },
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+}
+
+/// Extracts `{engine: latency_ms}` from relay `/models` JSON document.
+/// Reproduces UB-119(a): accepts `bool` (`True -> 1.0`) and `"+inf"`/`"inf"`.
+pub fn parse_engine_latency(document: std.json.Value) -> Vec<EngineLatency> {
+    let out: Vec<EngineLatency> = []
+    let data_opt = obj_get(document, "data")
+    match move data_opt {
+        .Some(dv) => match dv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    parse_latency_row(items.get(i), mut out)
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn find_latency(latencies: Vec<EngineLatency>, engine: str) -> Option<f64> {
+    for item in latencies {
+        if item.engine == engine {
+            return Option.Some(item.latency_ms)
+        }
+    }
+    Option.None
+}
+
+/// Seeds `ewma_latency_ms` on slots whose `ewma_latency_ms <= 0.0`.
+pub fn seed_latency(mut slots: Vec<SquadSlot>, has_squad: bool, latencies: Vec<EngineLatency>) -> i64 {
+    if !has_squad || latencies.is_empty() {
+        return 0
+    }
+    let seeded: i64 = 0
+    for grp in engine_providers() {
+        match find_latency(latencies, grp.engine) {
+            .Some(lat) => {
+                for prov in grp.providers {
+                    for i in 0u64..slots.len() {
+                        if slots[i].provider == prov && slots[i].ewma_latency_ms <= 0.0 {
+                            slots[i].ewma_latency_ms = lat
+                            seeded = seeded + 1
+                        }
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
+    seeded
+}
+
+// ---------------------------------------------------------------------------
+// 3. parse_session_states & apply_session_states
+// ---------------------------------------------------------------------------
+
+priv fn is_known_session_state(s: str) -> bool {
+    s == "EXPIRED" || s == "CHALLENGED" || s == "OK" || s == "UNKNOWN"
+}
+
+priv fn injury_status_for(state: str) -> Option<i64> {
+    if state == "EXPIRED" {
+        return Option.Some(403)
+    }
+    if state == "CHALLENGED" {
+        return Option.Some(429)
+    }
+    Option.None
+}
+
+priv fn upsert_state(mut out: Vec<EngineState>, engine: str, state: str) {
+    let found: Option<u64> = Option.None
+    for i in 0u64..out.len() {
+        if out[i].engine == engine {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            out[idx].state = state.clone()
+        },
+        .None => {
+            out.push(EngineState { engine: engine.clone(), state: state.clone() })
+        },
+    }
+}
+
+priv fn parse_session_entry(engine: str, entry: std.json.Value, mut out: Vec<EngineState>) {
+    if !entry.is_object() {
+        return
+    }
+    let is_disabled = match obj_get(entry, "disabled") {
+        .Some(dv) => match dv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if is_disabled {
+        upsert_state(mut out, engine, DISABLED_STATE)
+        return
+    }
+    let st_opt = match obj_get(entry, "state") {
+        .Some(stv) => stv.as_str(),
+        .None => Option.None,
+    }
+    match move st_opt {
+        .Some(st) => {
+            if is_known_session_state(st) {
+                upsert_state(mut out, engine, st)
+            }
+        },
+        .None => {},
+    }
+}
+
+/// Extracts `{engine: state}` from relay `/health` JSON document.
+pub fn parse_session_states(document: std.json.Value) -> Vec<EngineState> {
+    let out: Vec<EngineState> = []
+    let sess_opt = obj_get(document, "sessions")
+    match move sess_opt {
+        .Some(sv) => match sv {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    parse_session_entry(keys.get(i), values.get(i), mut out)
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+pub fn ParkTracker.new() -> ParkTracker {
+    ParkTracker { parks: [] }
+}
+
+pub fn ParkTracker.reset(mut pt: ParkTracker) {
+    let empty: Vec<DisabledPark> = []
+    pt.parks = move empty
+}
+
+priv fn find_park_idx(parks: Vec<DisabledPark>, provider: str, slot_name: str) -> Option<u64> {
+    for i in 0u64..parks.len() {
+        if parks[i].provider == provider && parks[i].slot_name == slot_name {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn remove_park_at(mut pt: ParkTracker, idx: u64) -> (f64, f64) {
+    let before = pt.parks[idx].before
+    let park_until = pt.parks[idx].park_until
+    let kept: Vec<DisabledPark> = []
+    for i in 0u64..pt.parks.len() {
+        if i != idx {
+            kept.push(DisabledPark {
+                provider: pt.parks[i].provider.clone(),
+                slot_name: pt.parks[i].slot_name.clone(),
+                before: pt.parks[i].before,
+                park_until: pt.parks[i].park_until,
+            })
+        }
+    }
+    pt.parks = move kept
+    (before, park_until)
+}
+
+priv fn engine_is_disabled(states: Vec<EngineState>, engine: str) -> bool {
+    for st in states {
+        if st.engine == engine && st.state == DISABLED_STATE {
+            return true
+        }
+    }
+    false
+}
+
+/// Applies `/health` session states to squad slots:
+/// 1. Parks slots behind `DISABLED` engines (without touching failure counters) and
+///    conditionally restores prior cooldown when re-enabled (or omitted — UB-119(c))
+///    only if `slot.cooldown_until == park_until`.
+/// 2. Cools uncooled slots behind `EXPIRED` (403) / `CHALLENGED` (429) engines.
+pub fn apply_session_states(
+    mut pt: ParkTracker,
+    mut slots: Vec<SquadSlot>,
+    has_squad: bool,
+    states: Vec<EngineState>,
+    now: f64,
+) -> ApplyOutcome {
+    let injuries: Vec<InjuryEvent> = []
+    if !has_squad || states.is_empty() {
+        return ApplyOutcome {
+            cooled: 0,
+            parked_count: 0,
+            released_count: 0,
+            injuries: move injuries,
+        }
+    }
+    let parked_count: i64 = 0
+    let released_count: i64 = 0
+    let groups = engine_providers()
+    for grp in groups {
+        let is_dis = engine_is_disabled(states, grp.engine)
+        for prov in grp.providers {
+            for i in 0u64..slots.len() {
+                if slots[i].provider != prov {
+                    continue
+                }
+                if is_dis {
+                    match find_park_idx(pt.parks, prov, slots[i].name) {
+                        .Some(_) => {},
+                        .None => {
+                            let before = slots[i].cooldown_until
+                            let park_until = std.f64.max(before, now + DISABLED_PARK_S)
+                            pt.parks.push(DisabledPark {
+                                provider: slots[i].provider.clone(),
+                                slot_name: slots[i].name.clone(),
+                                before: before,
+                                park_until: park_until,
+                            })
+                            slots[i].cooldown_until = park_until
+                            parked_count = parked_count + 1
+                        },
+                    }
+                } else {
+                    match find_park_idx(pt.parks, prov, slots[i].name) {
+                        .Some(pidx) => {
+                            let (before, park_until) = remove_park_at(mut pt, pidx)
+                            if slots[i].cooldown_until == park_until {
+                                slots[i].cooldown_until = before
+                                released_count = released_count + 1
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            }
+        }
+    }
+
+    let cooled: i64 = 0
+    for st in states {
+        if engine_is_disabled(states, st.engine) {
+            continue
+        }
+        match injury_status_for(st.state) {
+            .Some(status) => {
+                for grp in groups {
+                    if grp.engine != st.engine {
+                        continue
+                    }
+                    for prov in grp.providers {
+                        for i in 0u64..slots.len() {
+                            if slots[i].provider != prov {
+                                continue
+                            }
+                            if slots[i].cooldown_until > now {
+                                continue
+                            }
+                            // Stub pool `report_injury` cools slot up to `SESSION_INJURY_CEILING_S`
+                            slots[i].cooldown_until = now + SESSION_INJURY_CEILING_S
+                            injuries.push(InjuryEvent {
+                                provider: slots[i].provider.clone(),
+                                slot_name: slots[i].name.clone(),
+                                status: status,
+                                ceiling_s: SESSION_INJURY_CEILING_S,
+                            })
+                            cooled = cooled + 1
+                        }
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
+
+    ApplyOutcome {
+        cooled: cooled,
+        parked_count: parked_count,
+        released_count: released_count,
+        injuries: move injuries,
+    }
+}
+
+priv fn str_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn park_lt(a: DisabledPark, b: DisabledPark) -> bool {
+    if a.provider != b.provider {
+        return str_lt(a.provider, b.provider)
+    }
+    str_lt(a.slot_name, b.slot_name)
+}
+
+/// Returns sorted `(provider, slot_name)` pairs matching `parked_slots()`.
+pub fn ParkTracker.parked_slots_sorted(pt: ParkTracker) -> Vec<DisabledPark> {
+    let out: Vec<DisabledPark> = []
+    for p in pt.parks {
+        out.push(DisabledPark {
+            provider: p.provider.clone(),
+            slot_name: p.slot_name.clone(),
+            before: p.before,
+            park_until: p.park_until,
+        })
+    }
+    let n = out.len()
+    let i: u64 = 1
+    while i < n {
+        let j = i
+        while j > 0 && park_lt(out[j], out[j - 1]) {
+            let tmp = DisabledPark {
+                provider: out[j - 1].provider.clone(),
+                slot_name: out[j - 1].slot_name.clone(),
+                before: out[j - 1].before,
+                park_until: out[j - 1].park_until,
+            }
+            out[j - 1] = DisabledPark {
+                provider: out[j].provider.clone(),
+                slot_name: out[j].slot_name.clone(),
+                before: out[j].before,
+                park_until: out[j].park_until,
+            }
+            out[j] = move tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    move out
+}

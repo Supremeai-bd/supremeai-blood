@@ -4,7 +4,9 @@
 # user_memory_engine, memory_store, gateway_main, gateway_service_app,
 # tool_pruner, metrics_exporter, stealth_webhook,
 # trivial_input, response_guard, free_route_policy,
-# stream_sanitizer, tool_schema_gate, adaptive_routing, route_arbiter.
+# stream_sanitizer, tool_schema_gate, adaptive_routing, route_arbiter,
+# gateway_middleware, auth_rate_limit, relay_health, request_trace,
+# web_engines, web_engine_health.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
@@ -28,6 +30,12 @@ suite stream_sanitizer compare/corpus/stream_sanitizer.txt compare/run_stream_sa
 suite tool_schema_gate compare/corpus/tool_schema_gate.txt compare/run_tool_schema_gate_python.py tool_schema_gate_harness.main
 suite adaptive_routing compare/corpus/adaptive_routing.txt compare/run_adaptive_routing_python.py adaptive_routing_harness.main
 suite route_arbiter compare/corpus/route_arbiter.txt compare/run_route_arbiter_python.py route_arbiter_harness.main
+suite gateway_middleware compare/corpus/gateway_middleware.txt compare/run_gateway_middleware_python.py gateway_middleware_harness.main
+suite auth_rate_limit compare/corpus/auth_rate_limit.txt compare/run_auth_rate_limit_python.py auth_rate_limit_harness.main
+suite relay_health compare/corpus/relay_health.txt compare/run_relay_health_python.py relay_health_harness.main
+suite request_trace compare/corpus/request_trace.txt compare/run_request_trace_python.py request_trace_harness.main
+suite web_engines compare/corpus/web_engines.txt compare/run_web_engines_python.py web_engines_harness.main
+suite web_engine_health compare/corpus/web_engine_health.txt compare/run_web_engine_health_python.py web_engine_health_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

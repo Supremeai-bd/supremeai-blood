@@ -1,0 +1,78 @@
+/// Unit tests for `gateway_middleware.blood`.
+namespace gateway_middleware_tests
+
+test "correlation_id honors safe inbound X-Correlation-ID / X-Request-ID and leaks on exception (UB-113)" {
+    let ctx = gateway_middleware.CorrelationContext.new()
+    let req_h: Vec<gateway_middleware.Header> = []
+    req_h.push(gateway_middleware.Header { name: "x-request-id", value: "  req-12345678  " })
+    let resp_h: Vec<gateway_middleware.Header> = []
+    let r1 = gateway_middleware.dispatch_correlation(
+        mut ctx,
+        req_h,
+        "minted00000000000000000000000000",
+        resp_h,
+        false,
+        false,
+    )
+    assert r1.cid_during_handler == "req-12345678"
+    assert r1.cid_after == ""
+    assert !r1.raised
+    assert r1.resp_headers.len() == 1
+    assert r1.resp_headers[0].name == "X-Correlation-ID"
+    assert r1.resp_headers[0].value == "req-12345678"
+
+    // UB-113: exception leaks cid into ContextVar
+    let req_h2: Vec<gateway_middleware.Header> = []
+    req_h2.push(gateway_middleware.Header { name: "X-Correlation-ID", value: "leaked-id-9999" })
+    let r2 = gateway_middleware.dispatch_correlation(
+        mut ctx,
+        req_h2,
+        "minted00000000000000000000000000",
+        resp_h,
+        true,
+        false,
+    )
+    assert r2.raised
+    assert r2.cid_after == "leaked-id-9999"
+    assert ctx.current == "leaked-id-9999"
+}
+
+test "security_headers enforces CSP on JSON and TEXT/HTML (UB-114) and downgrades text/html" {
+    let json_h: Vec<gateway_middleware.Header> = []
+    json_h.push(gateway_middleware.Header { name: "content-type", value: "application/json" })
+    let out_json = gateway_middleware.apply_security_headers("http", "http.response.start", json_h)
+    assert gateway_middleware.find_header(out_json, "content-security-policy") == Option.Some(gateway_middleware.CSP_POLICY)
+    assert gateway_middleware.find_header(out_json, "content-security-policy-report-only") is .None
+
+    let html_h: Vec<gateway_middleware.Header> = []
+    html_h.push(gateway_middleware.Header { name: "Content-Type", value: "text/html; charset=utf-8" })
+    let out_html = gateway_middleware.apply_security_headers("http", "http.response.start", html_h)
+    assert gateway_middleware.find_header(out_html, "content-security-policy") is .None
+    assert gateway_middleware.find_header(out_html, "content-security-policy-report-only") == Option.Some(gateway_middleware.CSP_POLICY)
+
+    // UB-114(a): uppercase TEXT/HTML stays enforcing
+    let upper_h: Vec<gateway_middleware.Header> = []
+    upper_h.push(gateway_middleware.Header { name: "content-type", value: "TEXT/HTML; charset=utf-8" })
+    let out_upper = gateway_middleware.apply_security_headers("http", "http.response.start", upper_h)
+    assert gateway_middleware.find_header(out_upper, "content-security-policy") == Option.Some(gateway_middleware.CSP_POLICY)
+
+    // Non-HTTP scope passes through untouched
+    let ws_out = gateway_middleware.apply_security_headers("websocket", "http.response.start", json_h)
+    assert ws_out.len() == 1
+}
+
+test "server_timing preserves existing route trace and stamps fallback otherwise" {
+    let empty: Vec<gateway_middleware.Header> = []
+    let r1 = gateway_middleware.apply_server_timing("http", "http.response.start", empty, 10.0, 10.1255)
+    assert r1.scope_started == Option.Some(10.0)
+    assert gateway_middleware.find_header(r1.headers, "server-timing") == Option.Some("total;dur=125.5;desc=gw")
+
+    let existing: Vec<gateway_middleware.Header> = []
+    existing.push(gateway_middleware.Header { name: "Server-Timing", value: "auth;dur=1.2, total;dur=3.4" })
+    let r2 = gateway_middleware.apply_server_timing("http", "http.response.start", existing, 10.0, 12.0)
+    assert r2.headers.len() == 1
+    assert gateway_middleware.find_header(r2.headers, "server-timing") == Option.Some("auth;dur=1.2, total;dur=3.4")
+
+    assert gateway_middleware.timing_header_for_scope(Option.None, 5.0) is .None
+    assert gateway_middleware.timing_header_for_scope(Option.Some(1.0), 1.5) == Option.Some("total;dur=500.0;desc=gw")
+}

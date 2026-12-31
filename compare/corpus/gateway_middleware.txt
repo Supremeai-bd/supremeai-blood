@@ -1,0 +1,64 @@
+{"op":"corr_reset","value":""}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","abcd1234"]],"minted_id":"mint-0001"}
+{"op":"corr_dispatch","req_headers":[["x-correlation-id","  aB0_-.:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  "]],"minted_id":"mint-0002"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","1234567"],["X-Request-ID","req_valid_01"]],"minted_id":"mint-0003"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],["X-Request-ID","fallback:id.9"]],"minted_id":"mint-0004"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","bad space id"],["X-Request-ID","bad/slash/id"]],"minted_id":"mint-0005"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","bad;semicolon"],["X-Request-ID","   "]],"minted_id":"mint-0006"}
+{"op":"corr_dispatch","req_headers":[],"minted_id":"deadbeefdeadbeefdeadbeefdeadbeef"}
+{"op":"corr_dispatch","req_headers":[["X-Request-ID","req-88888888"],["X-Correlation-ID","cor-99999999"]],"minted_id":"mint-0007"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","short"],["X-Correlation-ID","valid-second-1"],["X-Request-ID","req-valid-2"]],"minted_id":"mint-0008"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","new-cid-1234"]],"resp_headers":[["Content-Type","application/json"],["x-correlation-id","old-cid"],["X-Correlation-ID","old-cid-2"]],"minted_id":"mint-0009"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","imm-cid-1234"]],"resp_headers":[["X-Other","1"]],"headers_immutable":true,"minted_id":"mint-0010"}
+{"op":"corr_reset","value":"outer-ctx-0001"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","inner-ctx-0002"]],"minted_id":"mint-0011"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","leaked-err-0003"]],"raises":true,"minted_id":"mint-0012"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","after-leak-0004"]],"minted_id":"mint-0013"}
+{"op":"corr_reset","value":""}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","বাংলা-id-1234"]],"minted_id":"mint-safe-01"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","abc\t123456"]],"minted_id":"mint-safe-01"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","abc!123456"]],"minted_id":"mint-safe-01"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","abc@123456"]],"minted_id":"mint-safe-01"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","abc/123456"]],"minted_id":"mint-safe-01"}
+{"op":"corr_dispatch","req_headers":[["X-Correlation-ID","1234567"]],"minted_id":"mint-safe-01"}
+{"op":"sec_apply","scope_type":"websocket","message_type":"http.response.start","headers":[["content-type","application/json"]]}
+{"op":"sec_apply","scope_type":"lifespan","message_type":"http.response.start","headers":[["content-type","application/json"]]}
+{"op":"sec_apply","scope_type":"http","message_type":"http.response.body","headers":[["content-type","application/json"]]}
+{"op":"sec_apply","scope_type":"http","message_type":"http.response.trailers","headers":[["content-type","application/json"]]}
+{"op":"sec_apply","headers":[]}
+{"op":"sec_apply","headers":[["content-type","application/json; charset=utf-8"],["x-custom","ok"]]}
+{"op":"sec_apply","headers":[["Content-Type","text/html; charset=utf-8"]]}
+{"op":"sec_apply","headers":[["content-type","text/html"]]}
+{"op":"sec_apply","headers":[["content-type","TEXT/HTML; charset=utf-8"]]}
+{"op":"sec_apply","headers":[["content-type","Text/Html"]]}
+{"op":"sec_apply","headers":[["X-Frame-Options","ALLOWALL"],["x-frame-options","SAMEORIGIN"],["X-Content-Type-Options","weak"],["Strict-Transport-Security","max-age=0"],["Content-Security-Policy","default-src *"],["content-security-policy","script-src 'unsafe-inline'"],["Referrer-Policy","unsafe-url"],["Permissions-Policy","geolocation=*"],["x-keep","yes"]]}
+{"op":"sec_apply","headers":[["content-type","application/json"],["Content-Security-Policy-Report-Only","default-src 'self'"]]}
+{"op":"sec_apply","headers":[["content-type","text/html"],["Content-Security-Policy-Report-Only","old-policy"],["content-security-policy-report-only","old-policy-2"]]}
+{"op":"sec_apply","headers":[["content-type","text/html"],["content-type","application/json"]]}
+{"op":"sec_apply","headers":[["content-type","application/json"],["content-type","text/html"]]}
+{"op":"timing_apply","scope_type":"websocket","message_type":"http.response.start","headers":[],"now_before":10.0,"now_stamp":11.0}
+{"op":"timing_apply","scope_type":"lifespan","message_type":"http.response.start","headers":[],"now_before":10.0,"now_stamp":11.0}
+{"op":"timing_apply","scope_type":"http","message_type":"http.response.body","headers":[["x-a","1"]],"now_before":12.345,"now_stamp":13.0}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":100.0,"now_stamp":100.0}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":100.0,"now_stamp":100.00125}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":100.0,"now_stamp":100.00135}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":100.0,"now_stamp":100.0155}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":100.0,"now_stamp":100.0165}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":100.0,"now_stamp":101.23456}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":50.0,"now_stamp":50.00004}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":50.0,"now_stamp":50.00006}
+{"op":"timing_apply","headers":[["content-type","application/json"]],"now_before":10.0,"now_stamp":9.995}
+{"op":"timing_apply","headers":[["Server-Timing","auth;dur=1.2, total;dur=4.5"]],"now_before":1.0,"now_stamp":2.0}
+{"op":"timing_apply","headers":[["server-timing","x"]],"now_before":1.0,"now_stamp":2.0}
+{"op":"timing_apply","headers":[["SERVER-TIMING",""]],"now_before":1.0,"now_stamp":2.0}
+{"op":"timing_scope","started":null,"now":10.0}
+{"op":"timing_scope","started":0.0,"now":0.0}
+{"op":"timing_scope","started":10.0,"now":10.25}
+{"op":"timing_scope","started":10.0,"now":10.00015}
+{"op":"timing_scope","started":10.0,"now":10.00025}
+{"op":"timing_scope","started":5.5,"now":8.1234}
+{"op":"find_header","headers":[],"name":"server-timing"}
+{"op":"find_header","headers":[["Server-Timing","total;dur=1.0"]],"name":"server-timing"}
+{"op":"find_header","headers":[["server-timing","x"]],"name":"server-timing"}
+{"op":"find_header","headers":[["content-type","text/plain"]],"name":"server-timing"}
+{"op":"find_header","headers":[["X-A","first"],["x-a","second"]],"name":"X-A"}

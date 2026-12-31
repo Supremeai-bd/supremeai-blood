@@ -1,0 +1,61 @@
+{"op":"normalize","raw":""}
+{"op":"normalize","raw":"   "}
+{"op":"normalize","raw":"\"'   '\""}
+{"op":"normalize","raw":"\"https://relay.example.com/v1/chat/completions/\""}
+{"op":"normalize","raw":"'https://relay.example.com/V1/CHAT/COMPLETIONS'"}
+{"op":"normalize","raw":"https://relay.example.com/chat/completions?foo=bar"}
+{"op":"normalize","raw":"https://relay.example.com/v1/"}
+{"op":"normalize","raw":"https://https://relay.example.com/v1/chat/completions"}
+{"op":"normalize","raw":"HTTPS://HTTP://relay.example.com/api/"}
+{"op":"normalize","raw":"http://https://relay.example.com"}
+{"op":"normalize","raw":"http://http://relay.example.com/"}
+{"op":"normalize","raw":"relay.example.com:8788/v1/chat/completions"}
+{"op":"normalize","raw":"localhost:8788/chat/completions"}
+{"op":"normalize","raw":"LOCALHOST:8788"}
+{"op":"normalize","raw":"127.0.0.1:8788"}
+{"op":"normalize","raw":"localhost.evil.com/api"}
+{"op":"normalize","raw":"https://relay.example.com /api /v1"}
+{"op":"normalize","raw":"https://relay.example.com/v1/chat/completions#frag"}
+{"op":"normalize","raw":"ftp://relay.example.com/api"}
+{"op":"normalize","raw":"https://[::1]:8788/v1/chat/completions"}
+{"op":"resolve","env":{}}
+{"op":"resolve","env":{"ENV":"production"}}
+{"op":"resolve","env":{"ENV":"staging"}}
+{"op":"resolve","env":{"ENVIRONMENT":"PRODUCTION"}}
+{"op":"resolve","env":{"ENV":"   ","ENVIRONMENT":"production"}}
+{"op":"resolve","env":{"ENV":"","ENVIRONMENT":"staging"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"https://tower.ex.com/v1/chat/completions","STEALTH_WEBHOOK_URL":"https://stealth.ex.com"}}
+{"op":"resolve","env":{"WEB_SESSION_URL":"https://ws.ex.com/v1","STEALTH_WEBHOOK_URL":"https://stealth.ex.com"}}
+{"op":"resolve","env":{"SUPREMEAI_WEB_RELAY_URL":"relay.ex.com:8788"}}
+{"op":"resolve","env":{"STEALTH_WEBHOOK_URL":"http://127.0.0.1:9999/"}}
+{"op":"resolve","env":{"UPSTREAM_WEBHOOK_URL":"https://up.ex.com/chat/completions"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"https://bad.ex.com/health","WEB_SESSION_URL":"https://bad2.ex.com/models/","SUPREMEAI_WEB_RELAY_URL":"ftp://bad3.ex.com/api","STEALTH_WEBHOOK_URL":"https:///no-host","UPSTREAM_WEBHOOK_URL":"\"''\""}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"https://bad.ex.com/HEALTH","WEB_SESSION_URL":"\"   \"","STEALTH_WEBHOOK_URL":"https://good.ex.com/v1"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"https://bad.ex.com/models","ENVIRONMENT":"production"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"https://[::1/api","STEALTH_WEBHOOK_URL":"https://good.ex.com"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"ftp://[::1/api"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"https://[::1]:8788/v1"}}
+{"op":"resolve","env":{"GHOST_TOWER_URL":"://no-scheme.ex.com"}}
+{"op":"report","env":{}}
+{"op":"report","env":{"GHOST_TOWER_URL":"https://bad.ex.com/health","STEALTH_WEBHOOK_URL":"https://good.ex.com"}}
+{"op":"report","env":{"ENV":"production"}}
+{"op":"report","env":{"GHOST_TOWER_URL":"https://[::1/api"}}
+{"op":"provider_config","provider":"claude_web","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"claude_web"}
+{"op":"provider_config","provider":"chatgpt_web","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"chatgpt_web"}
+{"op":"provider_config","provider":"gemini_v0_web","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"gemini_v0_web"}
+{"op":"provider_config","provider":"ghost_gemini","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"ghost_gemini"}
+{"op":"provider_config","provider":"web_session","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"web_session"}
+{"op":"provider_config","provider":"groq","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"groq"}
+{"op":"provider_config","provider":"groq_cerebras","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":"groq_cerebras"}
+{"op":"provider_config","provider":"","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"is_web_engine","provider":""}
+{"op":"provider_configs","env":{"STEALTH_WEBHOOK_URL":"https://relay.ex.com/v1/chat/completions"}}
+{"op":"provider_configs","env":{"ENV":"production"}}
+{"op":"cookie_engines"}
