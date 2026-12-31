@@ -1,0 +1,30 @@
+/// Unit tests for the deployment_tracker port. Expected values follow the upstream Python (see the corpus).
+namespace deployment_tracker_tests
+
+test "start records IN_PROGRESS and is found by id" {
+    let t = deployment_tracker.DeploymentTracker.start(deployment_tracker.DeploymentTracker.new(), "dep-1", "res-a", "repo", .None, .None, "production", "ci", [], 5)
+    assert deployment_tracker.DeploymentTracker.get(t.clone(), "dep-1").is_some()
+    assert deployment_tracker.DeploymentTracker.get(t.clone(), "dep-2").is_some() == false
+    assert deployment_tracker.DeploymentStatus.wire(.IN_PROGRESS) == "in_progress"
+}
+
+test "a negative limit returns every row; zero returns none" {
+    let t = deployment_tracker.DeploymentTracker.start(deployment_tracker.DeploymentTracker.new(), "dep-1", "res-a", "repo", .None, .None, "production", "ci", [], 5)
+    assert deployment_tracker.DeploymentTracker.list_by_resource(t.clone(), "res-a", -1).len() == 1
+    assert deployment_tracker.DeploymentTracker.list_by_resource(t, "res-a", 0).len() == 0
+}
+
+test "finish on an unknown id changes nothing" {
+    let t = deployment_tracker.DeploymentTracker.new()
+    let t2 = deployment_tracker.DeploymentTracker.finish(t, "dep-x", .ACTIVE, .None, .None, [], 9)
+    assert t2.records.len() == 0
+}
+
+test "trace resources are distinct and sorted" {
+    let t = deployment_tracker.DeploymentTracker.start(deployment_tracker.DeploymentTracker.new(), "dep-1", "res-b", "repo", .Some("c1"), .None, "production", "ci", [], 1)
+    let t2 = deployment_tracker.DeploymentTracker.start(t, "dep-2", "res-a", "repo", .Some("c1"), .None, "production", "ci", [], 2)
+    let t3 = deployment_tracker.DeploymentTracker.start(t2, "dep-3", "res-b", "repo", .Some("c1"), .None, "production", "ci", [], 3)
+    let res = deployment_tracker.DeploymentTracker.trace_resources(t3, "c1")
+    assert res.len() == 2
+    assert res[0] == "res-a"
+}

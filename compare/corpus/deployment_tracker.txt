@@ -1,0 +1,722 @@
+clock	0
+new
+get	dep-ffffffffffffffff
+clock	86
+start	dep-0000000000000001	res-a	repo-y	deadbeef	sha256-1	production	system	-
+clock	153
+start	dep-0000000000000002	res-c	repo-x	deadbeef	~	production	ci	ci=v424
+trace	c0ffee2
+clock	194
+start	dep-0000000000000003	res-a	repo-y	~	sha256-1	staging	ci	-
+get	dep-0000000000000003
+trace	deadbeef
+clock	199
+finish	dep-ffffffffffffffff	superseded	healthy	~	-
+clock	258
+start	dep-0000000000000004	res-a	repo-x	abc1234	~	production	admin	ci=v653,ticket=v532
+clock	322
+start	dep-0000000000000005	res-c	repo-x	abc1234	~	staging	ci	build=v866,ci=v784
+clock	420
+start	dep-0000000000000006	res-b	repo-x	c0ffee1	~	preview	admin	pr=v529
+by_commit	c0ffee1
+clock	449
+finish	dep-0000000000000003	testing	healthy	~	-
+clock	464
+start	dep-0000000000000007	res-c	repo-y	~	sha256-1	production	system	pr=v394,ticket=v942
+by_commit	c0ffee1
+clock	501
+finish	dep-0000000000000004	rolling_back	healthy	rolled_back_ok	-
+clock	504
+finish	dep-0000000000000006	switching	~	~	-
+clock	538
+start	dep-0000000000000008	res-c	repo-x	~	~	preview	ci	ci=v220,pr=v978
+by_resource	res-c	1
+clock	584
+start	dep-0000000000000009	res-b	repo-x	abc1234	~	production	admin	ci=v992,ticket=v621
+clock	596
+start	dep-000000000000000a	res-b	repo-x	c0ffee2	~	production	admin	-
+clock	599
+finish	dep-0000000000000008	pending	degraded	rolled_back_ok	bundle@img-28,sbom@img-57
+clock	672
+start	dep-000000000000000b	res-a	repo-y	c0ffee2	~	staging	system	ci=v260,pr=v972
+get	dep-0000000000000006
+clock	683
+start	dep-000000000000000c	res-c	repo-x	c0ffee2	~	staging	ci	build=v729,ci=v296,pr=v172
+clock	726
+finish	dep-0000000000000009	pending	~	~	sbom@img-11
+clock	728
+start	dep-000000000000000d	res-b	repo-y	c0ffee2	~	production	admin	build=v149,ticket=v518
+clock	795
+start	dep-000000000000000e	res-a	repo-y	c0ffee2	~	staging	ci	ci=v86,pr=v231,ticket=v269
+clock	838
+finish	dep-000000000000000e	succeeded	~	rolled_back_ok	-
+by_resource	res-b	20
+clock	886
+finish	dep-0000000000000001	health_checking	healthy	~	-
+clock	896
+start	dep-000000000000000f	res-c	repo-y	c0ffee1	~	production	system	pr=v785,ticket=v673
+clock	926
+finish	dep-000000000000000a	deploying	degraded	rolled_back_ok	-
+clock	937
+start	dep-0000000000000010	res-a	repo-x	~	~	production	system	-
+clock	1030
+start	dep-0000000000000011	res-c	repo-x	abc1234	sha256-1	staging	system	build=v893,ci=v265,pr=v98
+clock	1105
+start	dep-0000000000000012	res-a	repo-y	abc1234	~	preview	system	build=v322,pr=v879,ticket=v317
+get	dep-000000000000000c
+clock	1145
+finish	dep-0000000000000006	failed	healthy	~	image@img-29,bundle@img-96
+clock	1177
+finish	dep-000000000000000d	rolling_back	~	rollback_failed	sbom@img-81,sbom@img-97
+clock	1267
+start	dep-0000000000000013	res-b	repo-y	c0ffee1	sha256-9	preview	system	-
+get	dep-0000000000000002
+clock	1292
+finish	dep-0000000000000011	pending	~	rollback_failed	-
+clock	1294
+finish	dep-ffffffffffffffff	rolling_back	degraded	rolled_back_ok	-
+clock	1355
+start	dep-0000000000000014	res-a	repo-y	c0ffee1	sha256-5	preview	admin	ticket=v365
+clock	1373
+finish	dep-0000000000000007	rolling_back	~	rolled_back_ok	-
+by_resource	res-c	-1
+get	dep-0000000000000007
+clock	1459
+start	dep-0000000000000015	res-a	repo-y	~	~	preview	admin	build=v455,ci=v389
+clock	1479
+finish	dep-0000000000000009	testing	~	~	image@img-47,image@img-40
+by_commit	c0ffee1
+by_commit	abc1234
+by_resource	res-b	3
+clock	1547
+start	dep-0000000000000016	res-a	repo-y	~	~	preview	system	build=v239,ci=v376,ticket=v564
+by_commit	abc1234
+clock	1613
+start	dep-0000000000000017	res-a	repo-y	deadbeef	sha256-3	preview	admin	-
+by_commit	c0ffee1
+clock	1630
+finish	dep-0000000000000010	in_progress	~	~	-
+clock	1642
+start	dep-0000000000000018	res-a	repo-y	c0ffee2	~	production	ci	-
+get	dep-0000000000000006
+trace	abc1234
+clock	1697
+start	dep-0000000000000019	res-a	repo-x	c0ffee2	~	staging	admin	-
+clock	1757
+start	dep-000000000000001a	res-b	repo-x	deadbeef	sha256-4	production	system	ci=v716,pr=v194
+clock	1785
+finish	dep-0000000000000013	building	healthy	~	bundle@img-99,sbom@img-40
+clock	1818
+finish	dep-0000000000000015	rolled_back	~	rollback_failed	-
+clock	1886
+start	dep-000000000000001b	res-b	repo-y	deadbeef	sha256-3	staging	ci	ticket=v863
+clock	1908
+start	dep-000000000000001c	res-b	repo-y	~	sha256-8	staging	admin	-
+by_resource	res-a	0
+clock	1930
+start	dep-000000000000001d	res-a	repo-x	~	~	staging	ci	-
+clock	2026
+start	dep-000000000000001e	res-c	repo-x	~	~	preview	ci	-
+clock	2083
+start	dep-000000000000001f	res-c	repo-y	~	sha256-9	preview	ci	-
+get	dep-000000000000000c
+clock	2089
+finish	dep-0000000000000012	superseded	healthy	rollback_failed	-
+clock	2168
+start	dep-0000000000000020	res-a	repo-y	deadbeef	~	production	system	-
+by_resource	res-a	3
+by_resource	res-c	-1
+clock	2216
+finish	dep-0000000000000011	superseded	healthy	rolled_back_ok	bundle@img-30,sbom@img-1
+clock	2253
+finish	dep-000000000000000c	failed	degraded	rollback_failed	sbom@img-27
+clock	2343
+start	dep-0000000000000021	res-c	repo-x	deadbeef	sha256-4	staging	system	build=v643,ci=v12,ticket=v493
+clock	2410
+start	dep-0000000000000022	res-b	repo-y	deadbeef	sha256-7	staging	ci	ticket=v56
+clock	2419
+finish	dep-0000000000000020	superseded	healthy	rolled_back_ok	sbom@img-16,image@img-96
+clock	2456
+start	dep-0000000000000023	res-a	repo-x	abc1234	sha256-1	production	admin	ticket=v937
+clock	2485
+finish	dep-ffffffffffffffff	rolled_back	degraded	~	-
+clock	2535
+finish	dep-0000000000000009	succeeded	~	rolled_back_ok	bundle@img-58
+get	dep-0000000000000009
+clock	2592
+start	dep-0000000000000024	res-b	repo-x	deadbeef	~	production	admin	build=v718,ci=v32
+clock	2607
+finish	dep-000000000000001f	in_progress	degraded	rollback_failed	image@img-1
+clock	2648
+start	dep-0000000000000025	res-a	repo-y	deadbeef	sha256-8	production	system	-
+clock	2665
+finish	dep-0000000000000007	testing	healthy	rollback_failed	-
+clock	2692
+finish	dep-000000000000001c	success	~	~	-
+clock	2751
+start	dep-0000000000000026	res-c	repo-x	abc1234	~	production	admin	build=v112,pr=v302,ticket=v802
+clock	2761
+start	dep-0000000000000027	res-c	repo-y	deadbeef	~	staging	system	ci=v948,pr=v85,ticket=v255
+clock	2815
+start	dep-0000000000000028	res-b	repo-y	c0ffee2	~	staging	ci	-
+clock	2823
+start	dep-0000000000000029	res-c	repo-y	abc1234	~	staging	ci	build=v4
+get	dep-0000000000000019
+get	dep-000000000000001e
+clock	2844
+start	dep-000000000000002a	res-c	repo-y	abc1234	sha256-7	preview	ci	ci=v137,ticket=v729
+clock	2925
+start	dep-000000000000002b	res-b	repo-x	c0ffee2	sha256-9	preview	system	ci=v960
+clock	2991
+start	dep-000000000000002c	res-b	repo-x	~	sha256-6	staging	ci	-
+clock	3089
+start	dep-000000000000002d	res-b	repo-y	c0ffee1	~	staging	system	build=v92,ci=v616,pr=v23
+clock	3139
+start	dep-000000000000002e	res-b	repo-x	deadbeef	sha256-2	staging	system	build=v705,ci=v545
+clock	3166
+start	dep-000000000000002f	res-a	repo-y	c0ffee1	~	staging	ci	pr=v386
+get	dep-000000000000000e
+by_commit	c0ffee1
+clock	3222
+start	dep-0000000000000030	res-c	repo-x	c0ffee1	sha256-5	staging	system	-
+clock	3250
+finish	dep-000000000000000d	superseded	~	rollback_failed	-
+by_resource	res-b	0
+get	dep-000000000000002e
+get	dep-0000000000000019
+clock	3332
+start	dep-0000000000000031	res-a	repo-x	c0ffee2	sha256-7	preview	ci	build=v229
+clock	3425
+start	dep-0000000000000032	res-b	repo-y	c0ffee1	~	production	admin	ci=v665,pr=v560,ticket=v463
+by_commit	c0ffee2
+clock	3507
+start	dep-0000000000000033	res-b	repo-x	~	sha256-4	staging	system	build=v695,ci=v668
+clock	3585
+start	dep-0000000000000034	res-c	repo-x	c0ffee1	~	staging	ci	pr=v244
+clock	3632
+finish	dep-0000000000000025	superseded	degraded	rolled_back_ok	image@img-7,bundle@img-98
+clock	3678
+finish	dep-0000000000000023	testing	healthy	rolled_back_ok	-
+by_resource	res-c	1
+clock	3681
+finish	dep-0000000000000033	pending	~	rolled_back_ok	image@img-4
+clock	3709
+finish	dep-0000000000000007	switching	degraded	~	-
+clock	3767
+start	dep-0000000000000035	res-a	repo-x	c0ffee1	~	production	ci	-
+clock	3805
+start	dep-0000000000000036	res-a	repo-x	~	~	production	system	build=v701,ci=v11,pr=v197
+clock	3823
+finish	dep-000000000000000a	failed	degraded	rolled_back_ok	sbom@img-64,image@img-69
+by_resource	res-a	1
+trace	abc1234
+clock	3850
+start	dep-0000000000000037	res-c	repo-x	abc1234	sha256-3	preview	ci	ci=v823
+get	dep-0000000000000011
+clock	3887
+start	dep-0000000000000038	res-c	repo-y	c0ffee1	~	preview	admin	-
+by_commit	abc1234
+clock	3954
+start	dep-0000000000000039	res-c	repo-x	c0ffee2	~	preview	system	-
+clock	3970
+finish	dep-ffffffffffffffff	health_checking	~	~	image@img-70,sbom@img-79
+clock	3973
+start	dep-000000000000003a	res-c	repo-y	c0ffee1	sha256-4	staging	ci	ci=v90,pr=v422,ticket=v690
+get	dep-0000000000000004
+clock	4021
+start	dep-000000000000003b	res-b	repo-x	~	~	staging	admin	-
+clock	4080
+start	dep-000000000000003c	res-c	repo-x	deadbeef	sha256-2	preview	system	-
+by_commit	deadbeef
+clock	4085
+finish	dep-0000000000000003	superseded	healthy	~	-
+clock	4113
+start	dep-000000000000003d	res-a	repo-x	~	sha256-1	staging	system	build=v326,pr=v365,ticket=v894
+by_resource	res-a	3
+get	dep-0000000000000021
+clock	4127
+finish	dep-0000000000000001	succeeded	degraded	rollback_failed	sbom@img-84,image@img-80
+clock	4143
+finish	dep-ffffffffffffffff	deploying	~	rolled_back_ok	-
+clock	4195
+start	dep-000000000000003e	res-b	repo-y	c0ffee1	sha256-9	production	system	ticket=v466
+clock	4195
+finish	dep-ffffffffffffffff	testing	~	~	-
+clock	4267
+start	dep-000000000000003f	res-a	repo-x	c0ffee1	~	production	ci	build=v911,ci=v43,ticket=v693
+by_resource	res-b	3
+clock	4352
+start	dep-0000000000000040	res-c	repo-x	c0ffee1	sha256-6	preview	system	-
+clock	4366
+finish	dep-0000000000000018	rolled_back	healthy	rollback_failed	bundle@img-24,sbom@img-92
+trace	abc1234
+clock	4433
+start	dep-0000000000000041	res-c	repo-y	~	~	production	system	-
+trace	c0ffee2
+clock	4530
+start	dep-0000000000000042	res-a	repo-y	c0ffee1	~	preview	ci	-
+get	dep-0000000000000005
+clock	4594
+start	dep-0000000000000043	res-b	repo-x	c0ffee1	sha256-6	staging	admin	build=v330
+clock	4643
+finish	dep-0000000000000021	rolled_back	~	rolled_back_ok	bundle@img-29,sbom@img-27
+clock	4721
+start	dep-0000000000000044	res-c	repo-x	~	~	staging	admin	-
+clock	4745
+finish	dep-ffffffffffffffff	success	~	~	image@img-84
+clock	4795
+finish	dep-0000000000000037	testing	degraded	rolled_back_ok	-
+clock	4850
+start	dep-0000000000000045	res-a	repo-y	c0ffee2	~	production	system	pr=v563,ticket=v792
+clock	4886
+finish	dep-0000000000000014	active	healthy	rolled_back_ok	image@img-72,bundle@img-60
+clock	4934
+finish	dep-000000000000001a	health_checking	~	rollback_failed	image@img-61
+clock	4980
+finish	dep-0000000000000028	switching	~	rolled_back_ok	sbom@img-77,sbom@img-30
+clock	5021
+finish	dep-0000000000000036	testing	healthy	rolled_back_ok	sbom@img-95
+clock	5045
+finish	dep-000000000000001d	failed	healthy	rolled_back_ok	-
+by_commit	c0ffee1
+get	dep-0000000000000045
+get	dep-0000000000000041
+new
+clock	5079
+start	dep-0000000000000046	res-a	repo-x	deadbeef	~	preview	ci	build=v156,pr=v670
+clock	5158
+start	dep-0000000000000047	res-b	repo-x	c0ffee1	sha256-4	staging	system	-
+by_resource	res-b	-1
+clock	5207
+start	dep-0000000000000048	res-c	repo-x	deadbeef	~	preview	ci	pr=v690,ticket=v587
+clock	5247
+start	dep-0000000000000049	res-b	repo-y	~	~	staging	ci	build=v879
+clock	5277
+finish	dep-0000000000000047	success	degraded	~	bundle@img-23
+by_commit	abc1234
+clock	5283
+start	dep-000000000000004a	res-b	repo-x	c0ffee2	~	preview	ci	-
+clock	5374
+start	dep-000000000000004b	res-b	repo-x	abc1234	sha256-1	preview	ci	-
+trace	c0ffee1
+get	dep-0000000000000046
+clock	5450
+start	dep-000000000000004c	res-b	repo-y	deadbeef	~	staging	ci	-
+clock	5474
+start	dep-000000000000004d	res-c	repo-x	~	sha256-1	production	admin	build=v286
+clock	5564
+start	dep-000000000000004e	res-b	repo-x	c0ffee2	~	staging	ci	ci=v679,pr=v850,ticket=v866
+clock	5643
+start	dep-000000000000004f	res-c	repo-y	c0ffee1	sha256-8	production	system	ci=v529
+by_resource	res-b	0
+clock	5664
+start	dep-0000000000000050	res-c	repo-x	~	sha256-8	preview	admin	build=v847,ci=v516,ticket=v794
+clock	5675
+finish	dep-0000000000000048	rolling_back	healthy	rollback_failed	-
+clock	5724
+finish	dep-000000000000004f	pending	~	rollback_failed	-
+clock	5750
+start	dep-0000000000000051	res-c	repo-y	~	sha256-2	production	system	ci=v7,ticket=v902
+clock	5779
+start	dep-0000000000000052	res-a	repo-y	c0ffee2	~	production	admin	build=v184,ci=v507,pr=v18
+clock	5874
+start	dep-0000000000000053	res-c	repo-y	~	~	preview	ci	-
+clock	5943
+start	dep-0000000000000054	res-a	repo-x	c0ffee1	~	production	ci	build=v257,ci=v860,ticket=v235
+by_resource	res-a	2
+clock	6022
+start	dep-0000000000000055	res-c	repo-y	c0ffee1	~	staging	admin	-
+clock	6066
+start	dep-0000000000000056	res-b	repo-y	deadbeef	~	preview	ci	-
+clock	6075
+finish	dep-ffffffffffffffff	pending	healthy	~	sbom@img-83
+clock	6091
+start	dep-0000000000000057	res-c	repo-y	c0ffee2	sha256-3	production	admin	ci=v473,pr=v776,ticket=v6
+clock	6119
+start	dep-0000000000000058	res-b	repo-y	deadbeef	sha256-2	staging	ci	-
+clock	6203
+start	dep-0000000000000059	res-a	repo-y	~	~	preview	system	pr=v868
+clock	6262
+start	dep-000000000000005a	res-a	repo-x	abc1234	sha256-5	preview	system	ci=v917,pr=v588
+new
+clock	6307
+finish	dep-ffffffffffffffff	pending	degraded	rolled_back_ok	image@img-59,sbom@img-92
+clock	6311
+finish	dep-ffffffffffffffff	succeeded	degraded	rollback_failed	-
+clock	6334
+finish	dep-ffffffffffffffff	rolled_back	~	rolled_back_ok	-
+clock	6426
+start	dep-000000000000005b	res-b	repo-x	deadbeef	~	staging	system	ticket=v570
+by_resource	res-a	0
+trace	abc1234
+clock	6494
+start	dep-000000000000005c	res-c	repo-y	abc1234	~	staging	system	build=v461
+clock	6508
+finish	dep-000000000000005c	deploying	healthy	~	-
+clock	6514
+start	dep-000000000000005d	res-b	repo-x	c0ffee2	sha256-1	staging	system	build=v844,pr=v170,ticket=v437
+clock	6611
+start	dep-000000000000005e	res-c	repo-y	~	~	staging	ci	-
+clock	6642
+finish	dep-000000000000005c	health_checking	healthy	rolled_back_ok	bundle@img-77
+by_resource	res-c	1
+clock	6675
+finish	dep-000000000000005e	failed	~	rolled_back_ok	image@img-45,bundle@img-87
+clock	6729
+start	dep-000000000000005f	res-a	repo-y	c0ffee1	~	production	admin	build=v623,ticket=v993
+get	dep-000000000000005c
+get	dep-000000000000005e
+clock	6781
+start	dep-0000000000000060	res-a	repo-y	c0ffee2	sha256-8	preview	admin	build=v852,ci=v848,ticket=v552
+clock	6804
+finish	dep-000000000000005b	failed	~	rollback_failed	-
+clock	6845
+start	dep-0000000000000061	res-b	repo-y	deadbeef	~	staging	ci	ci=v252
+clock	6871
+finish	dep-000000000000005f	switching	degraded	rolled_back_ok	-
+clock	6920
+start	dep-0000000000000062	res-c	repo-x	c0ffee1	~	staging	ci	-
+trace	abc1234
+clock	6939
+finish	dep-000000000000005d	in_progress	healthy	rollback_failed	sbom@img-77,sbom@img-93
+by_resource	res-b	2
+trace	abc1234
+new
+clock	7001
+start	dep-0000000000000063	res-c	repo-x	c0ffee2	sha256-2	staging	admin	build=v559
+clock	7072
+start	dep-0000000000000064	res-c	repo-y	abc1234	sha256-4	preview	system	build=v951,ci=v477
+get	dep-0000000000000063
+get	dep-0000000000000063
+clock	7086
+finish	dep-0000000000000063	deploying	degraded	rollback_failed	-
+by_resource	res-c	20
+clock	7123
+start	dep-0000000000000065	res-b	repo-y	c0ffee2	sha256-4	staging	admin	build=v946,pr=v33,ticket=v14
+clock	7172
+finish	dep-0000000000000065	deploying	healthy	~	sbom@img-56,sbom@img-76
+clock	7215
+finish	dep-0000000000000063	success	degraded	rollback_failed	-
+clock	7215
+finish	dep-0000000000000064	switching	healthy	rollback_failed	-
+clock	7232
+start	dep-0000000000000066	res-c	repo-x	c0ffee1	sha256-3	preview	system	build=v828,pr=v479
+get	dep-0000000000000065
+clock	7273
+finish	dep-0000000000000063	succeeded	healthy	rollback_failed	-
+get	dep-0000000000000063
+clock	7289
+start	dep-0000000000000067	res-a	repo-y	~	sha256-5	preview	ci	-
+get	dep-ffffffffffffffff
+clock	7311
+start	dep-0000000000000068	res-c	repo-y	~	sha256-3	production	system	-
+clock	7386
+start	dep-0000000000000069	res-b	repo-y	c0ffee2	sha256-2	preview	ci	-
+by_resource	res-a	0
+clock	7391
+finish	dep-0000000000000065	rolled_back	~	~	sbom@img-42
+clock	7433
+start	dep-000000000000006a	res-c	repo-y	deadbeef	sha256-1	production	system	-
+by_commit	c0ffee2
+clock	7498
+start	dep-000000000000006b	res-a	repo-x	~	~	production	ci	build=v72,ci=v597,pr=v998
+trace	c0ffee2
+get	dep-0000000000000066
+clock	7518
+finish	dep-ffffffffffffffff	building	degraded	rollback_failed	image@img-32,sbom@img-2
+clock	7607
+start	dep-000000000000006c	res-b	repo-x	c0ffee2	sha256-6	staging	admin	-
+clock	7631
+finish	dep-0000000000000067	pending	~	~	-
+trace	abc1234
+clock	7640
+finish	dep-0000000000000065	rolling_back	healthy	~	-
+clock	7678
+finish	dep-0000000000000065	rolled_back	healthy	rollback_failed	image@img-65
+clock	7688
+finish	dep-000000000000006a	deploying	degraded	rollback_failed	image@img-24,image@img-22
+clock	7712
+start	dep-000000000000006d	res-c	repo-x	c0ffee2	sha256-2	preview	admin	-
+clock	7791
+start	dep-000000000000006e	res-b	repo-y	abc1234	sha256-6	production	ci	-
+clock	7800
+finish	dep-0000000000000064	success	healthy	~	-
+clock	7812
+start	dep-000000000000006f	res-b	repo-x	abc1234	~	staging	admin	ticket=v823
+by_resource	res-c	-1
+by_resource	res-b	2
+clock	7836
+start	dep-0000000000000070	res-b	repo-x	deadbeef	sha256-9	staging	ci	pr=v763,ticket=v118
+clock	7837
+finish	dep-0000000000000070	failed	~	rollback_failed	-
+clock	7853
+start	dep-0000000000000071	res-c	repo-y	c0ffee2	~	preview	ci	-
+get	dep-000000000000006f
+clock	7864
+start	dep-0000000000000072	res-c	repo-x	c0ffee2	sha256-4	production	system	-
+clock	7962
+start	dep-0000000000000073	res-b	repo-y	deadbeef	sha256-4	staging	system	build=v921,ticket=v216
+clock	7966
+finish	dep-0000000000000065	succeeded	~	rollback_failed	-
+clock	8013
+start	dep-0000000000000074	res-c	repo-x	abc1234	sha256-2	preview	system	-
+clock	8054
+finish	dep-0000000000000070	failed	~	~	-
+get	dep-0000000000000068
+clock	8133
+start	dep-0000000000000075	res-a	repo-x	c0ffee2	sha256-1	preview	ci	-
+clock	8193
+start	dep-0000000000000076	res-c	repo-x	deadbeef	sha256-6	preview	ci	build=v101,ci=v735,ticket=v861
+by_resource	res-a	0
+clock	8269
+start	dep-0000000000000077	res-c	repo-y	c0ffee1	sha256-1	staging	ci	-
+by_resource	res-a	0
+clock	8350
+start	dep-0000000000000078	res-c	repo-x	c0ffee2	~	preview	system	pr=v844
+clock	8387
+start	dep-0000000000000079	res-b	repo-x	c0ffee1	sha256-2	staging	ci	-
+trace	abc1234
+get	dep-0000000000000064
+clock	8432
+finish	dep-000000000000006f	pending	~	~	sbom@img-65,bundle@img-16
+by_resource	res-a	1
+clock	8467
+finish	dep-000000000000006a	succeeded	degraded	rolled_back_ok	bundle@img-32,sbom@img-53
+by_commit	deadbeef
+clock	8515
+finish	dep-0000000000000074	failed	healthy	~	image@img-7,bundle@img-89
+by_commit	c0ffee1
+clock	8585
+start	dep-000000000000007a	res-b	repo-y	~	sha256-1	production	system	-
+clock	8628
+finish	dep-0000000000000078	pending	healthy	~	bundle@img-28
+get	dep-0000000000000064
+clock	8716
+start	dep-000000000000007b	res-a	repo-y	~	sha256-6	production	system	-
+clock	8750
+start	dep-000000000000007c	res-a	repo-y	~	sha256-5	staging	admin	-
+clock	8776
+finish	dep-0000000000000070	active	healthy	~	-
+clock	8827
+start	dep-000000000000007d	res-b	repo-x	~	~	production	admin	pr=v478
+clock	8848
+finish	dep-0000000000000065	rolled_back	healthy	~	-
+clock	8904
+start	dep-000000000000007e	res-c	repo-x	c0ffee2	sha256-2	staging	system	ci=v830,pr=v3,ticket=v629
+by_resource	res-b	2
+by_resource	res-b	2
+clock	8943
+finish	dep-0000000000000070	health_checking	degraded	~	sbom@img-4,image@img-28
+by_commit	deadbeef
+clock	9030
+start	dep-000000000000007f	res-c	repo-x	deadbeef	~	production	system	-
+clock	9117
+start	dep-0000000000000080	res-a	repo-x	abc1234	sha256-9	staging	admin	ticket=v338
+clock	9177
+start	dep-0000000000000081	res-b	repo-x	c0ffee1	~	preview	system	-
+clock	9205
+finish	dep-ffffffffffffffff	switching	healthy	rolled_back_ok	bundle@img-99,sbom@img-3
+clock	9283
+start	dep-0000000000000082	res-c	repo-x	deadbeef	sha256-9	staging	ci	build=v575,ci=v79,ticket=v773
+clock	9369
+start	dep-0000000000000083	res-b	repo-x	c0ffee1	~	staging	admin	-
+clock	9403
+start	dep-0000000000000084	res-a	repo-x	abc1234	~	production	admin	build=v321,pr=v741
+clock	9423
+finish	dep-000000000000007e	rolling_back	healthy	rollback_failed	-
+new
+clock	9480
+start	dep-0000000000000085	res-c	repo-y	abc1234	sha256-1	production	ci	pr=v71
+clock	9496
+start	dep-0000000000000086	res-c	repo-y	~	sha256-8	preview	admin	build=v399,ci=v105,ticket=v915
+by_resource	res-a	3
+clock	9541
+start	dep-0000000000000087	res-c	repo-x	~	~	staging	ci	pr=v93,ticket=v397
+clock	9541
+finish	dep-0000000000000085	testing	healthy	rollback_failed	-
+clock	9624
+start	dep-0000000000000088	res-a	repo-y	c0ffee1	sha256-6	production	admin	-
+get	dep-0000000000000085
+clock	9652
+finish	dep-0000000000000086	succeeded	~	rolled_back_ok	sbom@img-72,bundle@img-24
+clock	9679
+start	dep-0000000000000089	res-a	repo-x	c0ffee1	~	preview	admin	-
+clock	9693
+finish	dep-0000000000000087	in_progress	degraded	rollback_failed	-
+clock	9718
+finish	dep-0000000000000087	superseded	healthy	rolled_back_ok	-
+clock	9741
+start	dep-000000000000008a	res-a	repo-y	deadbeef	~	production	system	build=v41,ticket=v821
+get	dep-000000000000008a
+clock	9778
+finish	dep-0000000000000088	superseded	degraded	rolled_back_ok	bundle@img-11,image@img-33
+trace	c0ffee1
+clock	9848
+start	dep-000000000000008b	res-a	repo-x	~	sha256-1	preview	admin	-
+clock	9879
+finish	dep-ffffffffffffffff	in_progress	~	rolled_back_ok	-
+clock	9927
+start	dep-000000000000008c	res-b	repo-y	c0ffee2	~	production	system	ci=v639,pr=v303
+clock	9982
+start	dep-000000000000008d	res-a	repo-x	~	sha256-7	production	system	ci=v864
+clock	10062
+start	dep-000000000000008e	res-a	repo-x	~	sha256-1	production	ci	ticket=v949
+trace	deadbeef
+trace	c0ffee1
+clock	10068
+finish	dep-000000000000008b	rolled_back	degraded	rolled_back_ok	bundle@img-71
+by_commit	deadbeef
+clock	10110
+finish	dep-000000000000008e	success	~	~	-
+trace	abc1234
+by_resource	res-c	0
+trace	abc1234
+clock	10137
+start	dep-000000000000008f	res-c	repo-y	~	sha256-7	staging	ci	pr=v957,ticket=v100
+clock	10145
+start	dep-0000000000000090	res-a	repo-y	abc1234	~	staging	system	-
+clock	10168
+finish	dep-0000000000000090	active	healthy	rolled_back_ok	-
+clock	10202
+finish	dep-000000000000008a	in_progress	degraded	rolled_back_ok	bundle@img-60
+clock	10221
+start	dep-0000000000000091	res-a	repo-y	deadbeef	sha256-5	staging	ci	ci=v723,ticket=v336
+by_resource	res-a	20
+clock	10238
+start	dep-0000000000000092	res-c	repo-x	c0ffee1	~	staging	ci	ci=v327,ticket=v953
+clock	10266
+finish	dep-0000000000000087	in_progress	degraded	rolled_back_ok	-
+clock	10269
+finish	dep-0000000000000085	switching	degraded	rolled_back_ok	-
+clock	10271
+finish	dep-000000000000008e	health_checking	~	rolled_back_ok	image@img-82,image@img-34
+clock	10327
+start	dep-0000000000000093	res-a	repo-y	~	sha256-4	staging	system	build=v946,ci=v180,ticket=v321
+clock	10412
+start	dep-0000000000000094	res-a	repo-y	c0ffee1	sha256-9	preview	system	build=v860,ci=v856,pr=v671
+clock	10473
+start	dep-0000000000000095	res-c	repo-y	abc1234	~	preview	system	build=v569,pr=v83,ticket=v564
+clock	10499
+start	dep-0000000000000096	res-c	repo-x	deadbeef	sha256-5	preview	ci	build=v740,pr=v364,ticket=v113
+clock	10549
+finish	dep-0000000000000090	success	~	rollback_failed	image@img-50,bundle@img-41
+clock	10565
+start	dep-0000000000000097	res-c	repo-x	c0ffee1	sha256-2	production	admin	-
+clock	10576
+finish	dep-000000000000008e	building	~	rollback_failed	bundle@img-33,bundle@img-55
+clock	10592
+start	dep-0000000000000098	res-b	repo-x	deadbeef	sha256-4	production	ci	ci=v562,pr=v624
+clock	10608
+finish	dep-0000000000000098	building	~	rollback_failed	image@img-29,image@img-89
+trace	c0ffee1
+clock	10620
+finish	dep-0000000000000098	switching	~	~	-
+clock	10633
+start	dep-0000000000000099	res-a	repo-x	c0ffee1	sha256-6	staging	admin	-
+clock	10641
+finish	dep-0000000000000088	in_progress	~	rolled_back_ok	bundle@img-68,image@img-59
+clock	10646
+start	dep-000000000000009a	res-c	repo-x	deadbeef	sha256-2	staging	admin	-
+get	dep-0000000000000088
+clock	10695
+finish	dep-ffffffffffffffff	rolling_back	~	rolled_back_ok	image@img-81
+by_commit	deadbeef
+clock	10733
+start	dep-000000000000009b	res-c	repo-x	abc1234	~	production	ci	ticket=v476
+clock	10774
+finish	dep-000000000000008c	in_progress	degraded	rollback_failed	bundle@img-33
+by_commit	abc1234
+clock	10852
+start	dep-000000000000009c	res-c	repo-y	deadbeef	~	production	system	pr=v412
+clock	10901
+start	dep-000000000000009d	res-b	repo-x	c0ffee2	sha256-3	production	system	-
+clock	11001
+start	dep-000000000000009e	res-c	repo-y	c0ffee1	sha256-8	preview	system	-
+clock	11054
+start	dep-000000000000009f	res-a	repo-x	c0ffee2	sha256-8	staging	admin	build=v545,ticket=v73
+clock	11109
+start	dep-00000000000000a0	res-b	repo-y	abc1234	~	preview	system	-
+clock	11199
+start	dep-00000000000000a1	res-a	repo-y	c0ffee2	sha256-3	preview	system	-
+clock	11288
+start	dep-00000000000000a2	res-c	repo-x	abc1234	sha256-4	preview	system	-
+clock	11388
+start	dep-00000000000000a3	res-c	repo-x	c0ffee2	~	staging	admin	-
+clock	11445
+start	dep-00000000000000a4	res-c	repo-x	c0ffee1	~	staging	ci	build=v981
+clock	11509
+start	dep-00000000000000a5	res-c	repo-x	c0ffee2	~	staging	ci	build=v13,pr=v152,ticket=v710
+trace	c0ffee2
+by_resource	res-b	20
+clock	11520
+start	dep-00000000000000a6	res-c	repo-x	abc1234	~	staging	admin	build=v786
+clock	11527
+finish	dep-0000000000000089	succeeded	healthy	rolled_back_ok	-
+clock	11568
+finish	dep-0000000000000093	in_progress	degraded	rolled_back_ok	-
+clock	11628
+start	dep-00000000000000a7	res-c	repo-y	c0ffee1	sha256-8	staging	system	build=v37,ci=v174,pr=v502
+by_resource	res-a	0
+clock	11655
+finish	dep-00000000000000a5	failed	healthy	rolled_back_ok	bundle@img-12
+clock	11692
+finish	dep-000000000000009b	superseded	~	rollback_failed	image@img-17
+by_resource	res-b	3
+clock	11695
+start	dep-00000000000000a8	res-c	repo-x	deadbeef	sha256-7	preview	admin	-
+clock	11775
+start	dep-00000000000000a9	res-c	repo-x	c0ffee1	~	production	ci	ticket=v911
+clock	11788
+finish	dep-0000000000000089	success	degraded	rollback_failed	sbom@img-36
+by_resource	res-b	1
+clock	11846
+start	dep-00000000000000aa	res-b	repo-x	c0ffee2	~	staging	admin	build=v854
+by_resource	res-c	0
+clock	11936
+start	dep-00000000000000ab	res-b	repo-y	abc1234	~	preview	system	-
+get	dep-000000000000009d
+clock	11949
+finish	dep-00000000000000a8	testing	healthy	~	bundle@img-22
+get	dep-000000000000009e
+clock	12004
+start	dep-00000000000000ac	res-c	repo-x	c0ffee1	~	staging	system	-
+clock	12069
+start	dep-00000000000000ad	res-c	repo-y	c0ffee2	sha256-4	preview	system	-
+clock	12102
+finish	dep-0000000000000085	in_progress	healthy	rollback_failed	-
+clock	12128
+start	dep-00000000000000ae	res-b	repo-y	c0ffee2	~	staging	ci	-
+clock	12215
+start	dep-00000000000000af	res-b	repo-x	deadbeef	~	preview	ci	-
+by_resource	res-a	3
+clock	12238
+start	dep-00000000000000b0	res-c	repo-y	deadbeef	~	production	ci	-
+get	dep-000000000000009a
+clock	12270
+finish	dep-0000000000000090	pending	healthy	rollback_failed	-
+clock	12302
+start	dep-00000000000000b1	res-a	repo-y	c0ffee2	~	production	system	-
+clock	12322
+finish	dep-00000000000000a0	health_checking	healthy	~	-
+clock	12377
+start	dep-00000000000000b2	res-b	repo-x	c0ffee1	~	production	admin	-
+clock	12399
+finish	dep-0000000000000095	in_progress	healthy	~	sbom@img-40
+clock	12442
+start	dep-00000000000000b3	res-b	repo-y	abc1234	sha256-2	preview	ci	ci=v229,ticket=v127
+clock	12474
+start	dep-00000000000000b4	res-b	repo-x	c0ffee1	~	production	admin	pr=v44,ticket=v177
+clock	12522
+finish	dep-00000000000000af	succeeded	healthy	rollback_failed	sbom@img-45
+get	dep-00000000000000a3
+clock	12611
+start	dep-00000000000000b5	res-a	repo-y	deadbeef	sha256-3	preview	system	-
+clock	12621
+start	dep-00000000000000b6	res-c	repo-x	abc1234	~	preview	ci	-
+clock	12665
+finish	dep-00000000000000b3	health_checking	~	~	-
+clock	12681
+finish	dep-000000000000009b	succeeded	~	~	-
+clock	12763
+start	dep-00000000000000b7	res-b	repo-x	abc1234	sha256-4	preview	ci	build=v98,ci=v887,pr=v196
+trace	deadbeef
