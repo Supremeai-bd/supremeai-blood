@@ -35,13 +35,6 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
-      # TEMP (remove after the capability_registry check passes): surface the compiler errors as annotations,
-      # because the raw job log is not downloadable from the sandbox.
-      - name: TEMP surface check errors
-        if: failure()
-        run: |
-          sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-check.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
-
       - name: Lint
         run: |
           set -o pipefail
