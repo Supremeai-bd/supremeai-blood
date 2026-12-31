@@ -1,0 +1,130 @@
+{"op":"normalize_target","url":"https://relay.example.com"}
+{"op":"normalize_target","url":"https://relay.example.com/"}
+{"op":"normalize_target","url":"https://relay.example.com///"}
+{"op":"normalize_target","url":"https://relay.example.com/v1"}
+{"op":"normalize_target","url":"https://relay.example.com/v1/"}
+{"op":"normalize_target","url":"https://relay.example.com/v1/chat/completions"}
+{"op":"normalize_target","url":"https://relay.example.com/v1/chat/completions/"}
+{"op":"normalize_target","url":"https://relay.example.com/chat"}
+{"op":"normalize_target","url":"https://relay.example.com/chat/"}
+{"op":"normalize_target","url":"https://relay.example.com/dispatch"}
+{"op":"normalize_target","url":"https://relay.example.com/mcp"}
+{"op":"normalize_target","url":"https://relay.example.com/api/chat"}
+{"op":"normalize_target","url":"https://relay.example.com/api/chat/"}
+{"op":"normalize_target","url":"https://relay.example.com/foo/bar/api/chat?token=1&mode=fast"}
+{"op":"normalize_target","url":"https://relay.example.com/v1/chat/completions?foo=bar"}
+{"op":"normalize_target","url":"https://relay.example.com/v1?x=1"}
+{"op":"normalize_target","url":"http://localhost:8080"}
+{"op":"normalize_target","url":"http://127.0.0.1:9000/chat?a=b"}
+{"op":"normalize_target","url":"relay.internal:3000"}
+{"op":"normalize_target","url":"relay.internal:3000/api/chat"}
+{"op":"normalize_target","url":"relay.internal/mcp?z=9"}
+{"op":"normalize_target","url":"https://relay.example.com/mychat"}
+{"op":"normalize_target","url":"https://relay.example.com/v1/chat"}
+{"op":"normalize_target","url":"https://relay.example.com/api/v1/chat"}
+{"op":"normalize_target","url":"httpsx://relay.example.com/chat"}
+{"op":"assemble_sse_completion","text":""}
+{"op":"assemble_sse_completion","text":"plain text without prefix"}
+{"op":"assemble_sse_completion","text":"event: message\ndata: [DONE]\n"}
+{"op":"assemble_sse_completion","text":"data: not-json\ndata: [DONE]\n"}
+{"op":"assemble_sse_completion","text":"data: []\ndata: 123\ndata: \"str\"\ndata: null\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":null}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":false}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":0}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"id\":\"c1\",\"created\":1700000000,\"model\":\"gpt-fast\",\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\ndata: {\"id\":\"c2\",\"created\":999,\"model\":\"other\",\"choices\":[{\"delta\":{\"content\":\"world!\"}}]}\ndata: [DONE]\n"}
+{"op":"assemble_sse_completion","text":": keepalive\r\n  data:   {\"id\":\"crlf-1\",\"choices\":[{\"delta\":{\"content\":\"A\"}}]}  \r\n\r\ndata:{\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\r\ndata: [DONE]\r\n"}
+{"op":"assemble_sse_completion","text":"data: {}\ndata: {\"id\":\"meta-2\",\"model\":\"m2\",\"created\":42,\"supremeai\":{\"route\":\"stealth\"},\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":123}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":true}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":0}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":false}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":\"-end\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":null,\"message\":{\"content\":\"from-msg\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{},\"message\":{\"content\":\"from-empty-delta\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{\"content\":\"c0-\"}},{\"delta\":{\"content\":\"c1\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"id\":null,\"created\":null,\"model\":null,\"supremeai\":null,\"choices\":[{\"delta\":{\"content\":\"n\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {broken\ndata: {\"id\":\"mix\",\"choices\":[{\"delta\":{\"content\":\"good\"}}]}\ndata: {also-broken\n"}
+{"op":"assemble_sse_completion","text":"data: {\"id\":\"bn-1\",\"choices\":[{\"delta\":{\"content\":\"হ্যালো \"}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":\"বিশ্ব\"}}]}\n"}
+{"op":"assemble_sse_completion","text":"data: {\"choices\":[{\"delta\":{}},{\"delta\":{\"content\":\"ok\"}}]}\n"}
+{"op":"parse_relay_response_body","body":""}
+{"op":"parse_relay_response_body","body":"{\"id\":\"j1\",\"choices\":[{\"message\":{\"content\":\"hi\"}}]}"}
+{"op":"parse_relay_response_body","body":"[1,2,3]"}
+{"op":"parse_relay_response_body","body":"\"just-a-string\""}
+{"op":"parse_relay_response_body","body":"42"}
+{"op":"parse_relay_response_body","body":"true"}
+{"op":"parse_relay_response_body","body":"not json and not sse"}
+{"op":"parse_relay_response_body","body":"data: {\"id\":\"sse-fb\",\"choices\":[{\"delta\":{\"content\":\"streamed\"}}]}\ndata: [DONE]\n"}
+{"op":"parse_relay_response_body","body":"data: {broken}\n"}
+{"op":"parse_relay_response_body","body":"<html>502 Bad Gateway</html>"}
+{"op":"parse_stdlib_endpoint","url":""}
+{"op":"parse_stdlib_endpoint","url":"https://relay.example.com"}
+{"op":"parse_stdlib_endpoint","url":"http://relay.example.com"}
+{"op":"parse_stdlib_endpoint","url":"https://relay.example.com:8443/api/chat?a=1"}
+{"op":"parse_stdlib_endpoint","url":"http://localhost:8080/chat"}
+{"op":"parse_stdlib_endpoint","url":"relay.local:9090/v1"}
+{"op":"parse_stdlib_endpoint","url":"relay.local"}
+{"op":"parse_stdlib_endpoint","url":"httpsx://relay.example.com/chat"}
+{"op":"parse_stdlib_endpoint","url":"http://[::1]:8080/chat"}
+{"op":"parse_stdlib_endpoint","url":"http://relay.example.com:notaport/chat"}
+{"op":"parse_stdlib_endpoint","url":"https://relay.example.com/v1/chat/completions"}
+{"op":"build_pooled_headers","secret":null}
+{"op":"build_stdlib_http_request","url":"","secret":null,"body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"https://relay.example.com/api/chat","secret":null,"body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://127.0.0.1:8080/chat","secret":null,"body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://[::1]:8080/chat","secret":null,"body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_pooled_headers","secret":""}
+{"op":"build_stdlib_http_request","url":"","secret":"","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"https://relay.example.com/api/chat","secret":"","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://127.0.0.1:8080/chat","secret":"","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://[::1]:8080/chat","secret":"","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_pooled_headers","secret":"s3cr3t-key"}
+{"op":"build_stdlib_http_request","url":"","secret":"s3cr3t-key","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"https://relay.example.com/api/chat","secret":"s3cr3t-key","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://127.0.0.1:8080/chat","secret":"s3cr3t-key","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://[::1]:8080/chat","secret":"s3cr3t-key","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_pooled_headers","secret":"tok with spaces"}
+{"op":"build_stdlib_http_request","url":"","secret":"tok with spaces","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"https://relay.example.com/api/chat","secret":"tok with spaces","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://127.0.0.1:8080/chat","secret":"tok with spaces","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"build_stdlib_http_request","url":"http://[::1]:8080/chat","secret":"tok with spaces","body":"{\"model\":\"supremeai-fast\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 200 OK\r\n","header_lines":["Content-Type: application/json\r\n","Content-Length: 11\r\n","\r\n"],"body":"{\"ok\":true}"}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 200 OK\r\n","header_lines":["content-length: 0\r\n","\r\n"],"body":""}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 502 Bad Gateway\r\n","header_lines":["Content-Type: text/html\r\n","\r\n"],"body":"<html>502</html>"}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 200 OK\r\n","header_lines":["Content-Type: text/event-stream\r\n","\r\n"],"body":"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n"}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 404 Not Found\r\n","header_lines":["X-Custom: a:b:c\r\n","Content-Length: bad\r\n","\r\n"],"body":"{\"error\":\"not_found\"}"}
+{"op":"parse_stdlib_http_response","status_line":"GARBAGE\r\n","header_lines":["\r\n"],"body":"{}"}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 notnum OK\r\n","header_lines":["\r\n"],"body":"{}"}
+{"op":"parse_stdlib_http_response","status_line":"","header_lines":[],"body":""}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.0 201 Created\n","header_lines":["Content-Length: 5\n","\n"],"body":"[1,2]"}
+{"op":"parse_stdlib_http_response","status_line":"HTTP/1.1 200 OK\r\n","header_lines":["NoColonHeader\r\n","Content-Length: 4\r\n","\r\n"],"body":"true"}
+{"op":"decide_pooled_outcome","url":"","relay_down":false,"transport_ok":true,"status":200,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":false,"status":200,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":200,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":200,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":200,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":200,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":201,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":201,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":201,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":201,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":299,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":299,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":299,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":299,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":302,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":302,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":302,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":302,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":404,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":404,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":404,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":404,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":500,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":500,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":500,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":500,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":503,"body":""}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":503,"body":"{\"id\":\"1\"}"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":503,"body":"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":false,"transport_ok":true,"status":503,"body":"err"}
+{"op":"decide_pooled_outcome","url":"https://relay.example.com/api/chat","relay_down":true,"transport_ok":true,"status":200,"body":""}
