@@ -1,0 +1,403 @@
+/// Port of the lifecycle core of `apps/core/adaptive_engine/capability_registry.py` (supremeai @ 9d5065c).
+///
+/// In scope (pure results):
+/// - the lifecycle states and the transition table (`_ALLOWED_TRANSITIONS`),
+/// - `register` (duplicate signature and duplicate id are rejected),
+/// - `get`, `find_by_signature`, `transition`, `promote`, `archive`, `delete`.
+///
+/// Out of this first slice (see README and UPSTREAM_BUGS.md, capability_registry row):
+/// - the JSON-backed fields (`inputs`, `outputs`, `dependencies`, `permissions`, `resource_requirements`,
+///   `verification_strategy`, `provenance`, `activation_metadata`) and the float metrics (`quality_score`,
+///   `success_rate`, `usage_count`, and `record_usage`), which need a Blood JSON/float model first;
+/// - `list` and `search_for_requirement` (ordering by `created_at` ties, and the search ranking);
+/// - the SQLite schema, the singleton accessor, and `uuid`/`datetime` defaults (ids and clocks are inputs here).
+///
+/// Differences, all deliberate:
+/// - Timestamps are opaque strings passed in as `now` (Python `datetime.now(UTC).isoformat()`).
+///   The same clock drives the Python side of the parity harness.
+/// - Errors are one value, `CapabilityError { why }`. Python has `CapabilityStateError` and `CapabilityExistsError`;
+///   the harness reports both as `err`.
+/// - Upstream keeps `archived_at` when an archived capability goes back to IDEA (UB-020). Kept as in Python.
+namespace capability_registry
+
+@derive(Copy, Eq) pub enum LifecycleState {
+    IDEA,
+    DISCOVERED,
+    PROPOSED,
+    APPROVAL_PENDING,
+    APPROVED,
+    BUILDING,
+    VALIDATING,
+    ACTIVE,
+    MEASURED,
+    DEPRECATED,
+    ARCHIVED,
+    BLOCKED,
+}
+
+@derive(Copy, Eq) pub enum RuntimeTier {
+    HOT,
+    WARM,
+    COLD,
+}
+
+/// One capability entry. Only the scalar and string fields are modelled in this slice (see the header).
+pub struct Capability {
+    pub capability_id: str,
+    pub name: str,
+    pub purpose: str,
+    pub version: str,
+    pub signature: str,
+    pub category: str,
+    pub execution_method: str,
+    pub security_level: str,
+    pub lifecycle_state: LifecycleState,
+    pub runtime_tier: RuntimeTier,
+    pub source: str,
+    pub owner: str,
+    pub tenant_id: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+    pub promoted_at: Option<str>,
+    pub archived_at: Option<str>,
+}
+
+pub struct CapabilityError {
+    pub why: str,
+}
+
+/// The in-memory registry: insertion order is kept (Python `ORDER BY created_at DESC` is out of this slice).
+pub struct Registry {
+    pub items: Vec<Capability>,
+}
+
+pub fn LifecycleState.as_str(s: LifecycleState) -> str {
+    match s {
+        .IDEA => "IDEA",
+        .DISCOVERED => "DISCOVERED",
+        .PROPOSED => "PROPOSED",
+        .APPROVAL_PENDING => "APPROVAL_PENDING",
+        .APPROVED => "APPROVED",
+        .BUILDING => "BUILDING",
+        .VALIDATING => "VALIDATING",
+        .ACTIVE => "ACTIVE",
+        .MEASURED => "MEASURED",
+        .DEPRECATED => "DEPRECATED",
+        .ARCHIVED => "ARCHIVED",
+        .BLOCKED => "BLOCKED",
+    }
+}
+
+pub fn RuntimeTier.as_str(t: RuntimeTier) -> str {
+    match t {
+        .HOT => "HOT",
+        .WARM => "WARM",
+        .COLD => "COLD",
+    }
+}
+
+priv fn all_states() -> Vec<LifecycleState> {
+    let out: Vec<LifecycleState> = []
+    out.push(.IDEA)
+    out.push(.DISCOVERED)
+    out.push(.PROPOSED)
+    out.push(.APPROVAL_PENDING)
+    out.push(.APPROVED)
+    out.push(.BUILDING)
+    out.push(.VALIDATING)
+    out.push(.ACTIVE)
+    out.push(.MEASURED)
+    out.push(.DEPRECATED)
+    out.push(.ARCHIVED)
+    out.push(.BLOCKED)
+    out
+}
+
+/// Python `LifecycleState(value)`: the exact upper-case names only.
+pub fn LifecycleState.parse(s: str) -> Option<LifecycleState> {
+    for st in all_states() {
+        if LifecycleState.as_str(st) == s {
+            return .Some(st)
+        }
+    }
+    .None
+}
+
+/// Python `CapabilityRuntimeTier(value)`: the exact upper-case names only.
+pub fn RuntimeTier.parse(s: str) -> Option<RuntimeTier> {
+    if s == "HOT" {
+        return .Some(.HOT)
+    }
+    if s == "WARM" {
+        return .Some(.WARM)
+    }
+    if s == "COLD" {
+        return .Some(.COLD)
+    }
+    .None
+}
+
+/// Python `_ALLOWED_TRANSITIONS[from]`, in table order.
+priv fn targets(from: LifecycleState) -> Vec<LifecycleState> {
+    let out: Vec<LifecycleState> = []
+    match from {
+        .IDEA => {
+            out.push(.DISCOVERED)
+            out.push(.PROPOSED)
+            out.push(.BLOCKED)
+        },
+        .DISCOVERED => {
+            out.push(.PROPOSED)
+            out.push(.BLOCKED)
+        },
+        .PROPOSED => {
+            out.push(.APPROVAL_PENDING)
+            out.push(.BLOCKED)
+        },
+        .APPROVAL_PENDING => {
+            out.push(.APPROVED)
+            out.push(.BLOCKED)
+        },
+        .APPROVED => {
+            out.push(.BUILDING)
+            out.push(.BLOCKED)
+        },
+        .BUILDING => {
+            out.push(.VALIDATING)
+            out.push(.BLOCKED)
+        },
+        .VALIDATING => {
+            out.push(.ACTIVE)
+            out.push(.BLOCKED)
+        },
+        .ACTIVE => {
+            out.push(.MEASURED)
+            out.push(.DEPRECATED)
+            out.push(.BLOCKED)
+        },
+        .MEASURED => {
+            out.push(.ACTIVE)
+            out.push(.DEPRECATED)
+            out.push(.ARCHIVED)
+        },
+        .DEPRECATED => {
+            out.push(.ARCHIVED)
+        },
+        .ARCHIVED => {
+            out.push(.IDEA)
+        },
+        .BLOCKED => {
+            out.push(.PROPOSED)
+            out.push(.ARCHIVED)
+        },
+    }
+    out
+}
+
+priv fn allowed(from: LifecycleState, to: LifecycleState) -> bool {
+    for t in targets(from) {
+        if t == to {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_archived(s: LifecycleState) -> bool {
+    match s {
+        .ARCHIVED => true,
+        _ => false,
+    }
+}
+
+priv fn is_measured(s: LifecycleState) -> bool {
+    match s {
+        .MEASURED => true,
+        _ => false,
+    }
+}
+
+/// Python `promote`: only MEASURED or ACTIVE capabilities may move to HOT.
+priv fn promotable(s: LifecycleState) -> bool {
+    match s {
+        .MEASURED => true,
+        .ACTIVE => true,
+        _ => false,
+    }
+}
+
+/// Index of the first capability with this id, if any.
+priv fn idx_of(r: Registry, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < r.items.len() {
+        if r.items[i].capability_id == id {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// Index of the first capability with this signature, if any (signatures are unique in practice).
+priv fn idx_of_sig(r: Registry, sig: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < r.items.len() {
+        if r.items[i].signature == sig {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+priv fn has_id(r: Registry, id: str) -> bool {
+    let i: u64 = 0
+    while i < r.items.len() {
+        if r.items[i].capability_id == id {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn has_sig(r: Registry, sig: str) -> bool {
+    let i: u64 = 0
+    while i < r.items.len() {
+        if r.items[i].signature == sig {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+/// Python `_get_or_raise`: the index of a known id; the caller has already checked it exists.
+priv fn index_or_fail(r: Registry, id: str) -> u64 fails { CapabilityError } {
+    if idx_of(r.clone(), id) is .None {
+        fail CapabilityError { why: "capability not found" }
+    }
+    match idx_of(r, id) {
+        .Some(i) => i,
+        .None => 0,
+    }
+}
+
+/// Rebuilds the vector with element `i` replaced by `fresh`. No element is cloned inside a loop.
+priv fn replace_at(mut r: Registry, i: u64, fresh: Capability) {
+    let n = r.items.len()
+    let pre = r.items.slice(0, i)
+    let post = r.items.slice(i + 1, n)
+    let out: Vec<Capability> = []
+    for x in pre {
+        out.push(x)
+    }
+    out.push(fresh)
+    for x in post {
+        out.push(x)
+    }
+    r.items = out
+}
+
+/// Rebuilds the vector without element `i`.
+priv fn remove_at(mut r: Registry, i: u64) {
+    let n = r.items.len()
+    let pre = r.items.slice(0, i)
+    let post = r.items.slice(i + 1, n)
+    let out: Vec<Capability> = []
+    for x in pre {
+        out.push(x)
+    }
+    for x in post {
+        out.push(x)
+    }
+    r.items = out
+}
+
+pub fn Registry.empty() -> Registry {
+    let items: Vec<Capability> = []
+    Registry { items: items }
+}
+
+/// Python `CapabilityRegistry.register`: rejects a duplicate signature (explosion guard) and a duplicate id
+/// (the SQLite primary key). Nothing is stored on rejection.
+pub fn Registry.register(mut r: Registry, c: Capability) fails { CapabilityError } {
+    if has_sig(r.clone(), c.signature.clone()) {
+        fail CapabilityError { why: "signature already exists" }
+    }
+    if has_id(r.clone(), c.capability_id.clone()) {
+        fail CapabilityError { why: "capability id already exists" }
+    }
+    r.items.push(c)
+}
+
+/// Python `CapabilityRegistry.get`.
+pub fn Registry.get(r: Registry, id: str) -> Option<Capability> {
+    match idx_of(r.clone(), id) {
+        .Some(i) => .Some(r.items[i].clone()),
+        .None => .None,
+    }
+}
+
+/// Python `CapabilityRegistry.find_by_signature`.
+pub fn Registry.find_by_signature(r: Registry, sig: str) -> Option<Capability> {
+    match idx_of_sig(r.clone(), sig) {
+        .Some(i) => .Some(r.items[i].clone()),
+        .None => .None,
+    }
+}
+
+/// Python `CapabilityRegistry.transition`. `now` is the timestamp for `updated_at` (and for `promoted_at` on
+/// MEASURED, `archived_at` on ARCHIVED). Returns the updated capability.
+pub fn Registry.transition(mut r: Registry, id: str, to: LifecycleState, now: str) -> Capability fails { CapabilityError } {
+    let i = index_or_fail(r.clone(), id)
+    let c = r.items[i].clone()
+    if !allowed(c.lifecycle_state, to) {
+        fail CapabilityError { why: "illegal lifecycle transition" }
+    }
+    let nc = c
+    nc.lifecycle_state = to
+    nc.updated_at = now.clone()
+    if is_measured(to) {
+        nc.promoted_at = .Some(now.clone())
+    }
+    if is_archived(to) {
+        nc.archived_at = .Some(now.clone())
+    }
+    let result = nc.clone()
+    replace_at(mut r, i, nc)
+    result
+}
+
+/// Python `CapabilityRegistry.promote`: a MEASURED or ACTIVE capability moves to the HOT runtime tier.
+pub fn Registry.promote(mut r: Registry, id: str, now: str) -> Capability fails { CapabilityError } {
+    let i = index_or_fail(r.clone(), id)
+    let c = r.items[i].clone()
+    if !promotable(c.lifecycle_state) {
+        fail CapabilityError { why: "must be MEASURED or ACTIVE" }
+    }
+    let nc = c
+    nc.runtime_tier = .HOT
+    nc.updated_at = now.clone()
+    let result = nc.clone()
+    replace_at(mut r, i, nc)
+    result
+}
+
+/// Python `CapabilityRegistry.archive`: a transition to ARCHIVED.
+pub fn Registry.archive(mut r: Registry, id: str, now: str) -> Capability fails { CapabilityError } {
+    Registry.transition(mut r, id, .ARCHIVED, now)?
+}
+
+/// Python `CapabilityRegistry.delete`: false for an unknown id; only an ARCHIVED capability may be removed.
+pub fn Registry.delete(mut r: Registry, id: str) -> bool fails { CapabilityError } {
+    if idx_of(r.clone(), id) is .None {
+        return false
+    }
+    let i = index_or_fail(r.clone(), id)
+    if !is_archived(r.items[i].lifecycle_state) {
+        fail CapabilityError { why: "capability must be ARCHIVED before delete" }
+    }
+    remove_at(mut r, i)
+    true
+}

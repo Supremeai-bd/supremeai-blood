@@ -1,0 +1,162 @@
+/// Parity harness for the capability_registry port. Script lines (TAB-separated), one output line each:
+///   reg<TAB>ID<TAB>SIG<TAB>STATE<TAB>TIER<TAB>TENANT|-<TAB>NOW   -> ok | err
+///   get<TAB>ID                                               -> ID|STATE|TIER|UPDATED|PROMOTED|ARCHIVED | none
+///   sig<TAB>SIG                                              -> ID | none
+///   trans<TAB>ID<TAB>TO<TAB>NOW                              -> record | err
+///   promote<TAB>ID<TAB>NOW                                   -> record | err
+///   archive<TAB>ID<TAB>NOW                                   -> record | err
+///   delete<TAB>ID                                            -> true | false | err
+/// `-` in PROMOTED and ARCHIVED means None. Format matches `compare/run_capability_registry_python.py`.
+namespace capability_registry_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn opt_str(v: Option<str>) -> str {
+    match v {
+        .Some(x) => x,
+        .None => "-",
+    }
+}
+
+priv fn fmt(c: capability_registry.Capability) -> str {
+    let st = capability_registry.LifecycleState.as_str(c.lifecycle_state)
+    let tr = capability_registry.RuntimeTier.as_str(c.runtime_tier)
+    let p = opt_str(c.promoted_at.clone())
+    let a = opt_str(c.archived_at.clone())
+    "${c.capability_id}|${st}|${tr}|${c.updated_at}|${p}|${a}"
+}
+
+priv fn state_of(s: str) -> capability_registry.LifecycleState fails { capability_registry.CapabilityError } {
+    if capability_registry.LifecycleState.parse(s) is .None {
+        fail capability_registry.CapabilityError { why: "unknown lifecycle state" }
+    }
+    match capability_registry.LifecycleState.parse(s) {
+        .Some(x) => x,
+        .None => .IDEA,
+    }
+}
+
+priv fn tier_of(s: str) -> capability_registry.RuntimeTier fails { capability_registry.CapabilityError } {
+    if capability_registry.RuntimeTier.parse(s) is .None {
+        fail capability_registry.CapabilityError { why: "unknown runtime tier" }
+    }
+    match capability_registry.RuntimeTier.parse(s) {
+        .Some(x) => x,
+        .None => .WARM,
+    }
+}
+
+priv fn op_reg(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let cid = f[1].clone()
+    let sig = f[2].clone()
+    let st = state_of(f[3].clone())?
+    let tier = tier_of(f[4].clone())?
+    let tenant: Option<str> = .None
+    if f[5] != "-" {
+        tenant = .Some(f[5].clone())
+    }
+    let now = f[6].clone()
+    let c = capability_registry.Capability {
+        capability_id: cid.clone(),
+        name: "name-${cid}",
+        purpose: "purpose-${cid}",
+        version: "0.1.0",
+        signature: sig,
+        category: "general",
+        execution_method: "in_process",
+        security_level: "standard",
+        lifecycle_state: st,
+        runtime_tier: tier,
+        source: "internal",
+        owner: "system",
+        tenant_id: tenant,
+        created_at: now.clone(),
+        updated_at: now,
+        promoted_at: .None,
+        archived_at: .None,
+    }
+    capability_registry.Registry.register(mut reg, c)?
+    "ok"
+}
+
+priv fn op_get(reg: capability_registry.Registry, f: [str]) -> str {
+    match capability_registry.Registry.get(reg, f[1].clone()) {
+        .Some(c) => fmt(c),
+        .None => "none",
+    }
+}
+
+priv fn op_sig(reg: capability_registry.Registry, f: [str]) -> str {
+    match capability_registry.Registry.find_by_signature(reg, f[1].clone()) {
+        .Some(c) => c.capability_id.clone(),
+        .None => "none",
+    }
+}
+
+priv fn op_trans(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let to = state_of(f[2].clone())?
+    let c = capability_registry.Registry.transition(mut reg, f[1].clone(), to, f[3].clone())?
+    fmt(c)
+}
+
+priv fn op_promote(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let c = capability_registry.Registry.promote(mut reg, f[1].clone(), f[2].clone())?
+    fmt(c)
+}
+
+priv fn op_archive(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let c = capability_registry.Registry.archive(mut reg, f[1].clone(), f[2].clone())?
+    fmt(c)
+}
+
+priv fn op_delete(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    if capability_registry.Registry.delete(mut reg, f[1].clone())? {
+        return "true"
+    }
+    "false"
+}
+
+priv fn run(text: str) -> str {
+    let reg = capability_registry.Registry.empty()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "reg" {
+                out.push(op_reg(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "get" {
+                out.push(op_get(reg, f))
+            } else if op == "sig" {
+                out.push(op_sig(reg, f))
+            } else if op == "trans" {
+                out.push(op_trans(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "promote" {
+                out.push(op_promote(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "archive" {
+                out.push(op_archive(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "delete" {
+                out.push(op_delete(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

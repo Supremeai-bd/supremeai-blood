@@ -24,5 +24,8 @@ suite mcp_client compare/corpus/mcp_client.txt compare/run_mcp_client_python.py 
 
 suite tower_authz compare/corpus/tower_authz.txt compare/run_tower_authz_python.py tower_authz_harness.main
 
+# capability_registry (lifecycle core, in-memory; JSON and float fields out of this slice).
+suite capability_registry compare/corpus/capability_registry.txt compare/run_capability_registry_python.py capability_registry_harness.main
+
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main
 suite mcp_allowlist compare/corpus/mcp_allowlist.txt compare/run_mcp_allowlist_python.py mcp_allowlist_harness.main
