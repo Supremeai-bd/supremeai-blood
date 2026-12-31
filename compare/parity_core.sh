@@ -38,3 +38,6 @@ suite health_model compare/corpus/health_model.txt compare/run_health_model_pyth
 
 # resource_registry (pure part: in-memory CRUD with SQL-equivalent results, adapter table, control dispatch; SQLite schema and JSON columns out of slice).
 suite resource_registry compare/corpus/resource_registry.txt compare/run_resource_registry_python.py resource_registry_harness.main
+
+# approval_workflow (pure part: propose/dedup/cooldown, decide, execute, lists, requires_approval; SQL schema and JSON columns out of slice).
+suite approval_workflow compare/corpus/approval_workflow.txt compare/run_approval_workflow_python.py approval_workflow_harness.main

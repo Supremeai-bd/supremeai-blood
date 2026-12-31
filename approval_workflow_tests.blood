@@ -1,0 +1,119 @@
+/// Unit tests for the approval_workflow port. Expected values come from the upstream Python reference.
+namespace approval_workflow
+
+priv fn prop(move pid: str, move dedup: Option<str>, move created: str, move expires: str) -> Proposal {
+    Proposal {
+        proposal_id: pid,
+        kind: .LEARNING_PROPOSAL,
+        priority: .MEDIUM,
+        state: .PENDING,
+        risk_level: "medium",
+        dedup_key: dedup,
+        tenant_id: .None,
+        created_at: created,
+        expires_at: expires,
+        resolved_by: .None,
+        resolved_at: .None,
+        decision_reason: .None,
+    }
+}
+
+test "the wire spellings are exact" {
+    assert ProposalKind.parse("DEPLOYMENT").is_some()
+    assert ProposalKind.parse("deployment").is_none()
+    assert ProposalPriority.parse("CRITICAL").is_some()
+    assert ProposalPriority.parse("critical").is_none()
+    assert ProposalState.parse("EXPIRED").is_some()
+    assert ProposalState.parse("approved").is_none()
+}
+
+test "iso_shift handles the hour, the day and a leap day" {
+    assert iso_shift("2026-01-01T00:00:00+00:00", -3600) == "2025-12-31T23:00:00+00:00"
+    assert iso_shift("2026-01-01T00:00:00+00:00", 86400) == "2026-01-02T00:00:00+00:00"
+    assert iso_shift("2028-02-28T23:59:59+00:00", 1) == "2028-02-29T00:00:00+00:00"
+}
+
+test "a pending proposal with the same dedup key is reused, even after its expiry" {
+    let w = Workflow.empty()
+    let first = prop("p1", .Some("k"), "2026-01-01T00:00:01+00:00", "2026-01-02T00:00:00+00:00")
+    match Workflow.propose(mut w, move first, "2026-01-01T00:00:01+00:00") {
+        .Stored(r) => assert r.proposal_id == "p1",
+        .Reused(_) => assert false,
+        .Suppressed(_) => assert false,
+        .Integrity => assert false,
+    }
+    let second = prop("p2", .Some("k"), "2026-06-01T00:00:01+00:00", "2026-06-02T00:00:00+00:00")
+    match Workflow.propose(mut w, move second, "2026-06-01T00:00:01+00:00") {
+        .Reused(r) => assert r.proposal_id == "p1",
+        .Stored(_) => assert false,
+        .Suppressed(_) => assert false,
+        .Integrity => assert false,
+    }
+}
+
+test "a decision inside the hour suppresses the same dedup key, and the suppressed record is not stored" {
+    let w = Workflow.empty()
+    let first = prop("p1", .Some("k"), "2026-01-01T00:00:01+00:00", "2026-01-02T00:00:00+00:00")
+    let _s = Workflow.propose(mut w, move first, "2026-01-01T00:00:01+00:00")
+    let _d = Workflow.decide(mut w, "p1", .APPROVED, .None, "admin", "2026-01-01T00:10:00+00:00")
+    let again = prop("p2", .Some("k"), "2026-01-01T00:20:00+00:00", "2026-01-02T00:20:00+00:00")
+    match Workflow.propose(mut w, move again, "2026-01-01T00:20:00+00:00") {
+        .Suppressed(r) => {
+            assert r.state == .SUPERSEDED
+            assert r.expires_at == "2026-01-02T00:20:00+00:00"
+        },
+        .Stored(_) => assert false,
+        .Reused(_) => assert false,
+        .Integrity => assert false,
+    }
+    assert Workflow.get(w, "p2").is_none()
+}
+
+test "a duplicate proposal id is refused" {
+    let w = Workflow.empty()
+    let a = prop("p1", .None, "2026-01-01T00:00:01+00:00", "2026-01-02T00:00:00+00:00")
+    let _s = Workflow.propose(mut w, move a, "2026-01-01T00:00:01+00:00")
+    let b = prop("p1", .None, "2026-01-01T00:00:02+00:00", "2026-01-02T00:00:00+00:00")
+    match Workflow.propose(mut w, move b, "2026-01-01T00:00:02+00:00") {
+        .Integrity => assert true,
+        .Stored(_) => assert false,
+        .Reused(_) => assert false,
+        .Suppressed(_) => assert false,
+    }
+}
+
+test "a decision after expiry is refused; a decision before expiry works, and a second one is refused" {
+    let w = Workflow.empty()
+    let a = prop("p1", .None, "2026-01-01T00:00:01+00:00", "2026-01-01T00:00:05+00:00")
+    let _s = Workflow.propose(mut w, move a, "2026-01-01T00:00:01+00:00")
+    match Workflow.decide(mut w, "p1", .REJECTED, .None, "admin", "2026-01-01T00:01:00+00:00") {
+        .Expired => assert true,
+        .Decided(_) => assert false,
+        .NotFound => assert false,
+        .AlreadyResolved => assert false,
+    }
+    match Workflow.get(w, "p1") {
+        .Some(r) => assert r.state == .PENDING,
+        .None => assert false,
+    }
+    let b = prop("p2", .None, "2026-01-01T00:00:02+00:00", "2026-01-01T00:00:09+00:00")
+    let _t = Workflow.propose(mut w, move b, "2026-01-01T00:00:02+00:00")
+    match Workflow.decide(mut w, "p2", .REJECTED, .None, "admin", "2026-01-01T00:00:03+00:00") {
+        .Decided(r) => assert r.state == .REJECTED,
+        .NotFound => assert false,
+        .AlreadyResolved => assert false,
+        .Expired => assert false,
+    }
+    match Workflow.decide(mut w, "p2", .APPROVED, .None, "admin", "2026-01-01T00:00:04+00:00") {
+        .AlreadyResolved => assert true,
+        .Decided(_) => assert false,
+        .NotFound => assert false,
+        .Expired => assert false,
+    }
+}
+
+test "requires_approval uses the risk level or the kind" {
+    assert requires_approval("HIGH", .LEARNING_PROPOSAL)
+    assert requires_approval("low", .DB_MIGRATION)
+    assert !requires_approval("low", .LEARNING_PROPOSAL)
+}

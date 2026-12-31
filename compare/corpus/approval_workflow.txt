@@ -1,0 +1,1471 @@
+reset
+reset
+now	2026-01-01T00:00:00+00:00
+prop	p0_4	LEARNING_PROPOSAL	MEDIUM	medium	k2	-	2026-01-01T00:00:01+00:00	2026-01-02T00:00:00+00:00	title
+now	2026-01-01T00:05:00+00:00
+decide	p0_4	DEFERRED	admin	-	scope-a
+pending	limit=1
+prop	p0_0	NEW_CAPABILITY	CRITICAL	destructive	k3	t2	2026-01-01T00:00:02+00:00	2025-12-31T23:55:00+00:00	title
+prop	p0_0	LEARNING_PROPOSAL	CRITICAL	Production	-	-	2026-01-01T00:00:03+00:00	2026-01-01T00:15:00+00:00	title
+prop	p0_3	CAPABILITY_PROMOTION	HIGH	medium	k2	t1	2026-01-01T00:00:04+00:00	2026-01-02T00:05:00+00:00	title
+prop	p0_2	HIGH_RISK_ACTION	HIGH	destructive	-	t1	2026-01-01T00:00:05+00:00	2026-01-02T00:05:00+00:00	title
+pending	limit=-1
+now	2026-01-01T00:05:30+00:00
+decide	p0_4	REJECTED	admin	ok	-
+now	2026-01-01T00:06:30+00:00
+prop	p0_c5	CAPABILITY_PROMOTION	CRITICAL	none	k3	-	2026-01-01T00:00:06+00:00	2026-01-02T00:06:30+00:00	title
+now	2026-01-01T00:06:31+00:00
+decide	p0_4	REJECTED	admin	ok	scope-a
+prop	p0_0	LEARNING_PROPOSAL	MEDIUM	Production	k3	-	2026-01-01T00:00:07+00:00	2025-12-31T23:56:31+00:00	title
+execute	p0_0	bot
+pending	limit=3
+now	2026-01-01T00:11:31+00:00
+decide	p0_2	APPROVED	admin	-	-
+decisions	dedup_key=k1	limit=5
+decisions	limit=5
+now	2026-01-01T00:11:32+00:00
+decide	p0_4	REJECTED	admin	-	-
+now	2026-01-01T01:18:12+00:00
+now	2026-01-01T01:18:42+00:00
+decide	p0_0	REJECTED	admin	ok	-
+now	2026-01-01T01:19:42+00:00
+prop	p0_c7	SECRET_ROTATION	CRITICAL	privileged	k2	-	2026-01-01T00:00:08+00:00	2026-01-02T01:19:42+00:00	title
+now	2026-01-01T01:20:42+00:00
+prop	p0_c8	CAPABILITY_ARCHIVE	LOW	low	k1	-	2026-01-01T00:00:09+00:00	2026-01-02T01:20:42+00:00	title
+pending	limit=1
+now	2026-01-01T02:10:42+00:00
+pending	kind=DEPLOYMENT	tenant_id=t2	limit=3
+execute	p0_2	bot
+prop	p0_0	DEPLOYMENT	HIGH	none	-	t2	2026-01-01T00:00:10+00:00	2026-01-02T02:10:42+00:00	title
+now	2026-01-01T02:30:42+00:00
+requires	privileged	DEPLOYMENT
+requires	privileged	NEW_CAPABILITY
+now	2026-01-01T02:31:42+00:00
+requires	privileged	CAPABILITY_PROMOTION
+get	p0_2
+reset
+now	2026-01-02T06:00:00+00:00
+requires	Production	CAPABILITY_ARCHIVE
+decisions	dedup_key=k1	proposal_id=p1_2	limit=100
+decisions	dedup_key=k2	limit=5
+now	2026-01-02T06:50:00+00:00
+decisions	proposal_id=p1_4	limit=5
+requires	high	CAPABILITY_ARCHIVE
+pending	tenant_id=t1	limit=1
+decisions	proposal_id=p1_2	limit=100
+now	2026-01-02T06:50:30+00:00
+decide	p1_2	REJECTED	admin	-	scope-a
+now	2026-01-02T06:51:00+00:00
+decide	p1_2	MAYBE	admin	-	-
+requires	none	DEPLOYMENT
+pending	kind=HIGH_RISK_ACTION	tenant_id=t1	limit=1
+prop	p1_1	CAPABILITY_ARCHIVE	LOW	low	-	t1	2026-01-01T00:00:11+00:00	2026-01-02T07:01:00+00:00	title
+now	2026-01-02T06:56:00+00:00
+decide	p1_4	REJECTED	admin	ok	scope-a
+now	2026-01-02T06:57:00+00:00
+now	2026-01-02T07:02:00+00:00
+decide	p1_1	DEFERRED	admin	-	-
+now	2026-01-02T07:02:30+00:00
+decide	p1_2	DEFERRED	admin	ok	scope-a
+now	2026-01-02T07:07:30+00:00
+decide	p1_1	REJECTED	admin	-	scope-a
+now	2026-01-02T09:07:30+00:00
+now	2026-01-02T09:12:30+00:00
+decide	p1_1	EXPIRED	admin	ok	-
+decisions	dedup_key=k1	proposal_id=p1_0	limit=100
+requires	high	DEPLOYMENT
+execute	p1_1	bot
+now	2026-01-02T09:13:30+00:00
+prop	p1_c11	LEARNING_PROPOSAL	LOW	critical	k1	-	2026-01-01T00:00:12+00:00	2026-01-03T09:13:30+00:00	title
+now	2026-01-02T10:13:30+00:00
+requires	Production	LEARNING_PROPOSAL
+execute	p1_1	bot
+prop	p1_2	CAPABILITY_PROMOTION	CRITICAL	Production	k3	t2	2026-01-01T00:00:13+00:00	2026-01-02T10:03:30+00:00	title
+requires	medium	DB_MIGRATION
+get	p1_4
+reset
+now	2026-01-03T12:00:00+00:00
+now	2026-01-03T12:00:01+00:00
+decide	p2_4	DEFERRED	admin	ok	-
+now	2026-01-03T12:00:02+00:00
+decide	p2_4	DEFERRED	admin	ok	-
+requires	critical	DEPLOYMENT
+prop	p2_3	SECRET_ROTATION	LOW	low	k1	-	2026-01-01T00:00:14+00:00	2026-01-04T12:00:02+00:00	title
+now	2026-01-03T12:05:02+00:00
+decide	p2_3	APPROVED	admin	-	scope-a
+get	p2_2
+pending	limit=3
+get	p2_0
+decisions	dedup_key=k1	limit=1
+now	2026-01-03T12:55:02+00:00
+now	2026-01-03T12:55:03+00:00
+decide	p2_3	APPROVED	admin	ok	scope-a
+get	p2_2
+now	2026-01-03T13:00:03+00:00
+decide	p2_4	APPROVED	admin	-	-
+execute	p2_3	bot
+execute	p2_3	bot
+now	2026-01-03T13:00:04+00:00
+decide	p2_3	REJECTED	admin	-	-
+prop	p2_0	DB_MIGRATION	LOW	Production	k1	-	2026-01-01T00:00:15+00:00	2026-01-03T13:10:04+00:00	title
+now	2026-01-03T13:20:04+00:00
+get	p2_2
+requires	medium	NEW_SOURCE
+now	2026-01-03T13:20:05+00:00
+decide	p2_0	APPROVED	admin	ok	-
+now	2026-01-03T14:26:45+00:00
+execute	p2_0	bot
+now	2026-01-03T14:56:45+00:00
+prop	p2_c15	DB_MIGRATION	HIGH	destructive	k1	-	2026-01-01T00:00:16+00:00	2026-01-04T14:56:45+00:00	title
+requires	destructive	CAPABILITY_ARCHIVE
+execute	p2_3	bot
+pending	kind=SECRET_ROTATION	priority=HIGH	limit=3
+requires	privileged	CAPABILITY_ARCHIVE
+requires	destructive	LEARNING_PROPOSAL
+now	2026-01-03T16:56:45+00:00
+now	2026-01-03T16:57:15+00:00
+decide	p2_c15	REJECTED	admin	ok	scope-a
+execute	p2_0	bot
+pending	limit=3
+reset
+now	2026-01-04T18:00:00+00:00
+now	2026-01-04T18:00:01+00:00
+decide	p3_0	REJECTED	admin	ok	scope-a
+now	2026-01-04T18:00:31+00:00
+decide	p3_3	REJECTED	admin	-	scope-a
+now	2026-01-04T18:01:31+00:00
+prop	p3_c16	SECRET_ROTATION	CRITICAL	none	k3	-	2026-01-01T00:00:17+00:00	2026-01-05T18:01:31+00:00	title
+pending	kind=HIGH_RISK_ACTION	tenant_id=t1	limit=3
+now	2026-01-04T18:06:31+00:00
+decide	p3_c16	MAYBE	admin	ok	-
+requires	high	NEW_CAPABILITY
+pending	tenant_id=t2	limit=50
+now	2026-01-04T18:06:32+00:00
+decide	p3_c16	APPROVED	admin	-	-
+decisions	limit=100
+requires	destructive	CAPABILITY_PROMOTION
+requires	none	LEARNING_PROPOSAL
+now	2026-01-04T18:06:33+00:00
+decide	p3_c16	APPROVED	admin	-	-
+execute	p3_c16	bot
+prop	p3_4	HIGH_RISK_ACTION	MEDIUM	medium	k1	t1	2026-01-01T00:00:18+00:00	2026-01-04T17:56:33+00:00	title
+requires	Production	HIGH_RISK_ACTION
+decisions	dedup_key=k2	proposal_id=p3_1	limit=1
+requires	Production	DEPLOYMENT
+requires	critical	CAPABILITY_ARCHIVE
+prop	p3_0	CAPABILITY_PROMOTION	LOW	destructive	k3	-	2026-01-01T00:00:19+00:00	2026-01-04T17:56:33+00:00	title
+pending	priority=LOW	limit=1
+now	2026-01-04T20:06:33+00:00
+now	2026-01-04T20:07:33+00:00
+prop	p3_c19	DB_MIGRATION	HIGH	high	k3	-	2026-01-01T00:00:20+00:00	2026-01-05T20:07:33+00:00	title
+now	2026-01-04T20:08:33+00:00
+prop	p3_c20	NEW_SOURCE	HIGH	none	k3	-	2026-01-01T00:00:21+00:00	2026-01-05T20:08:33+00:00	title
+requires	none	HIGH_RISK_ACTION
+prop	p3_0	NEW_CAPABILITY	LOW	privileged	k2	t1	2026-01-01T00:00:22+00:00	2026-01-05T20:08:33+00:00	title
+prop	p3_4	SECRET_ROTATION	CRITICAL	destructive	-	t2	2026-01-01T00:00:23+00:00	2026-01-04T20:18:33+00:00	title
+prop	p3_3	SECRET_ROTATION	MEDIUM	high	k3	t1	2026-01-01T00:00:24+00:00	2026-01-04T19:58:33+00:00	title
+pending	limit=1
+reset
+now	2026-01-06T00:00:00+00:00
+prop	p4_0	DB_MIGRATION	HIGH	critical	k2	-	2026-01-01T00:00:25+00:00	2026-01-06T00:30:00+00:00	title
+prop	p4_4	NEW_CAPABILITY	LOW	high	k3	-	2026-01-01T00:00:26+00:00	2026-01-06T00:30:00+00:00	title
+requires	privileged	CAPABILITY_PROMOTION
+pending	kind=DEPLOYMENT	priority=MEDIUM	limit=-1
+prop	p4_2	SECRET_ROTATION	URGENT	medium	k1	-	2026-01-01T00:00:27+00:00	2026-01-05T23:50:00+00:00	title
+decisions	proposal_id=p4_0	limit=100
+decisions	proposal_id=p4_1	limit=1
+prop	p4_4	HIGH_RISK_ACTION	LOW	critical	k3	t2	2026-01-01T00:00:28+00:00	2026-01-06T00:10:00+00:00	title
+pending	limit=50
+prop	p4_2	CAPABILITY_PROMOTION	HIGH	high	k1	t2	2026-01-01T00:00:29+00:00	2026-01-06T00:30:00+00:00	title
+get	p4_4
+get	p4_2
+prop	p4_2	NEW_SOURCE	LOW	medium	k1	-	2026-01-01T00:00:30+00:00	2026-01-05T23:50:00+00:00	title
+get	p4_3
+now	2026-01-06T01:00:00+00:00
+prop	p4_2	NEW_SOURCE	HIGH	Production	k2	t1	2026-01-01T00:00:31+00:00	2026-01-06T01:30:00+00:00	title
+requires	none	DEPLOYMENT
+now	2026-01-06T01:50:00+00:00
+decisions	proposal_id=p4_1	limit=1
+pending	limit=1
+pending	limit=3
+prop	p4_0	NEW_CAPABILITY	HIGH	low	k3	t2	2026-01-01T00:00:32+00:00	2026-01-06T02:00:00+00:00	title
+execute	p4_2	bot
+now	2026-01-06T01:50:01+00:00
+decide	p4_2	REJECTED	admin	ok	scope-a
+pending	kind=NEW_CAPABILITY	priority=HIGH	limit=1
+now	2026-01-06T01:50:02+00:00
+decide	p4_0	DEFERRED	admin	ok	scope-a
+pending	priority=CRITICAL	limit=1
+now	2026-01-06T01:50:32+00:00
+decide	p4_2	APPROVED	admin	-	-
+pending	tenant_id=t2	limit=3
+reset
+now	2026-01-07T06:00:00+00:00
+requires	privileged	CAPABILITY_PROMOTION
+pending	priority=LOW	tenant_id=t1	limit=1
+get	p5_0
+now	2026-01-07T08:00:00+00:00
+pending	tenant_id=t1	limit=0
+requires	low	HIGH_RISK_ACTION
+decisions	dedup_key=k1	limit=100
+now	2026-01-07T10:00:00+00:00
+requires	critical	DEPLOYMENT
+prop	p5_3	SECRET_ROTATION	LOW	critical	k2	t2	2026-01-01T00:00:33+00:00	2026-01-07T10:30:00+00:00	title
+requires	destructive	SECRET_ROTATION
+now	2026-01-07T10:00:30+00:00
+decide	p5_1	DEFERRED	admin	-	-
+now	2026-01-07T10:01:30+00:00
+requires	critical	NEW_CAPABILITY
+get	p5_4
+now	2026-01-07T10:02:00+00:00
+decide	p5_3	REJECTED	admin	-	scope-a
+now	2026-01-07T11:08:40+00:00
+now	2026-01-07T11:13:40+00:00
+decide	p5_3	EXPIRED	admin	ok	scope-a
+requires	privileged	SECRET_ROTATION
+requires	none	CAPABILITY_PROMOTION
+now	2026-01-07T11:13:41+00:00
+decide	p5_4	APPROVED	admin	-	scope-a
+now	2026-01-07T11:13:42+00:00
+decide	p5_3	REJECTED	admin	-	scope-a
+now	2026-01-07T11:18:42+00:00
+decide	p5_3	DEFERRED	admin	ok	-
+reset
+now	2026-01-08T12:00:00+00:00
+prop	p6_1	CAPABILITY_ARCHIVE	LOW	none	k3	t2	2026-01-01T00:00:34+00:00	2026-01-08T12:10:00+00:00	title
+get	p6_1
+pending	kind=LEARNING_PROPOSAL	tenant_id=t1	limit=1
+prop	p6_0	CAPABILITY_PROMOTION	CRITICAL	medium	k3	-	2026-01-01T00:00:35+00:00	2026-01-09T12:00:00+00:00	title
+pending	priority=LOW	limit=50
+pending	priority=CRITICAL	limit=3
+prop	p6_3	NEW_SOURCE	CRITICAL	medium	k3	t1	2026-01-01T00:00:36+00:00	2026-01-08T12:10:00+00:00	title
+get	p6_0
+requires	Production	DEPLOYMENT
+decisions	dedup_key=k3	limit=1
+decisions	dedup_key=k1	limit=1
+now	2026-01-08T12:00:01+00:00
+decide	p6_0	REJECTED	admin	ok	scope-a
+decisions	proposal_id=p6_1	limit=100
+get	p6_4
+pending	kind=LEARNING_PROPOSAL	tenant_id=t2	limit=3
+decisions	proposal_id=p6_3	limit=5
+pending	limit=0
+requires	privileged	DEPLOYMENT
+pending	priority=MEDIUM	limit=0
+pending	kind=CAPABILITY_PROMOTION	limit=3
+now	2026-01-08T12:05:01+00:00
+decide	p6_3	APPROVED	admin	-	scope-a
+prop	p6_0	CAPABILITY_ARCHIVE	MEDIUM	Production	-	t2	2026-01-01T00:00:37+00:00	2026-01-08T11:55:01+00:00	title
+pending	limit=0
+now	2026-01-08T13:05:01+00:00
+pending	tenant_id=t1	limit=1
+reset
+now	2026-01-09T18:00:00+00:00
+pending	priority=CRITICAL	tenant_id=t1	limit=1
+execute	p7_0	bot
+prop	p7_4	CAPABILITY_PROMOTION	CRITICAL	none	k1	-	2026-01-01T00:00:38+00:00	2026-01-09T18:30:00+00:00	title
+get	p7_2
+execute	p7_4	bot
+now	2026-01-09T18:50:00+00:00
+decisions	dedup_key=k1	limit=1
+now	2026-01-09T18:50:01+00:00
+decide	p7_4	REJECTED	admin	ok	-
+get	p7_1
+prop	p7_2	NEW_CAPABILITY	LOW	none	k3	t2	2026-01-01T00:00:39+00:00	2026-01-09T18:40:01+00:00	title
+get	p7_3
+execute	p7_2	bot
+decisions	proposal_id=p7_1	limit=5
+prop	p7_4	CAPABILITY_ARCHIVE	HIGH	low	k3	-	2026-01-01T00:00:40+00:00	2026-01-10T18:50:01+00:00	title
+now	2026-01-09T18:51:01+00:00
+prop	p7_c40	SECRET_ROTATION	LOW	high	k2	-	2026-01-01T00:00:41+00:00	2026-01-10T18:51:01+00:00	title
+prop	p7_0	CAPABILITY_PROMOTION	LOW	high	k3	t1	2026-01-01T00:00:42+00:00	2026-01-09T19:01:01+00:00	title
+pending	limit=-1
+now	2026-01-09T18:56:01+00:00
+decide	p7_0	APPROVED	admin	-	-
+pending	kind=CAPABILITY_PROMOTION	limit=50
+requires	medium	NEW_SOURCE
+now	2026-01-09T19:26:01+00:00
+prop	p7_c42	NEW_CAPABILITY	MEDIUM	privileged	k2	-	2026-01-01T00:00:43+00:00	2026-01-10T19:26:01+00:00	title
+get	p7_3
+requires	medium	SECRET_ROTATION
+now	2026-01-09T21:26:01+00:00
+execute	p7_4	bot
+pending	limit=3
+pending	limit=-1
+execute	p7_c42	bot
+now	2026-01-09T21:56:01+00:00
+prop	p7_c43	CAPABILITY_PROMOTION	LOW	critical	k2	-	2026-01-01T00:00:44+00:00	2026-01-10T21:56:01+00:00	title
+requires	none	NEW_CAPABILITY
+prop	p7_1	NEW_SOURCE	CRITICAL	medium	k2	-	2026-01-01T00:00:45+00:00	2026-01-10T21:56:01+00:00	title
+reset
+now	2026-01-11T00:00:00+00:00
+pending	priority=LOW	limit=-1
+now	2026-01-11T00:01:00+00:00
+now	2026-01-11T00:01:30+00:00
+decide	p8_2	REJECTED	admin	-	scope-a
+prop	p8_0	LEARNING_PROPOSAL	LOW	none	k1	t2	2026-01-01T00:00:46+00:00	2026-01-12T00:01:30+00:00	title
+requires	medium	NEW_SOURCE
+get	p8_4
+decisions	limit=5
+execute	p8_0	bot
+prop	p8_1	NEW_CAPABILITY	HIGH	high	-	-	2026-01-01T00:00:47+00:00	2026-01-11T00:11:30+00:00	title
+requires	low	NEW_CAPABILITY
+get	p8_3
+now	2026-01-11T00:02:30+00:00
+decisions	proposal_id=p8_1	limit=100
+prop	p8_0	HIGH_RISK_ACTION	HIGH	destructive	k2	t2	2026-01-01T00:00:48+00:00	2026-01-12T00:02:30+00:00	title
+now	2026-01-11T00:02:31+00:00
+decide	p8_0	REJECTED	admin	-	-
+now	2026-01-11T00:32:31+00:00
+prop	p8_c48	LEARNING_PROPOSAL	CRITICAL	destructive	k1	-	2026-01-01T00:00:49+00:00	2026-01-12T00:32:31+00:00	title
+now	2026-01-11T00:37:31+00:00
+decide	p8_c48	REJECTED	admin	ok	-
+now	2026-01-11T01:27:31+00:00
+now	2026-01-11T01:27:32+00:00
+decide	p8_0	DEFERRED	admin	ok	-
+prop	p8_2	DB_MIGRATION	LOW	low	k1	t1	2026-01-01T00:00:50+00:00	2026-01-12T01:27:32+00:00	title
+requires	none	HIGH_RISK_ACTION
+now	2026-01-11T01:27:33+00:00
+decide	p8_1	APPROVED	admin	ok	-
+requires	critical	DB_MIGRATION
+decisions	limit=1
+requires	Production	SECRET_ROTATION
+now	2026-01-11T01:27:34+00:00
+decide	p8_1	APPROVED	admin	-	scope-a
+reset
+now	2026-01-12T06:00:00+00:00
+pending	kind=LEARNING_PROPOSAL	limit=-1
+get	p9_1
+prop	p9_3	SECRET_ROTATION	MEDIUM	destructive	-	-	2026-01-01T00:00:51+00:00	2026-01-13T06:00:00+00:00	title
+prop	p9_0	HIGH_RISK_ACTION	CRITICAL	destructive	k1	t2	2026-01-01T00:00:52+00:00	2026-01-12T05:50:00+00:00	title
+now	2026-01-12T07:00:00+00:00
+now	2026-01-12T07:05:00+00:00
+decide	p9_0	DEFERRED	admin	ok	-
+prop	p9_3	SECRET_ROTATION	LOW	critical	k2	t1	2026-01-01T00:00:53+00:00	2026-01-12T07:15:00+00:00	title
+requires	high	CAPABILITY_ARCHIVE
+decisions	limit=1
+now	2026-01-12T07:05:30+00:00
+decide	p9_3	APPROVED	admin	ok	-
+now	2026-01-12T07:10:30+00:00
+decide	p9_3	DEFERRED	admin	-	scope-a
+decisions	proposal_id=p9_0	limit=5
+execute	p9_0	bot
+now	2026-01-12T07:40:30+00:00
+prop	p9_c53	LEARNING_PROPOSAL	MEDIUM	none	k2	-	2026-01-01T00:00:54+00:00	2026-01-13T07:40:30+00:00	title
+requires	Production	SECRET_ROTATION
+prop	p9_4	LEARNING_PROPOSAL	HIGH	Production	k1	-	2026-01-01T00:00:55+00:00	2026-01-13T07:40:30+00:00	title
+get	p9_3
+prop	p9_2	CAPABILITY_ARCHIVE	LOW	high	k1	t2	2026-01-01T00:00:56+00:00	2026-01-13T07:40:30+00:00	title
+get	p9_2
+prop	p9_1	DB_MIGRATION	CRITICAL	none	k1	-	2026-01-01T00:00:57+00:00	2026-01-12T07:30:30+00:00	title
+now	2026-01-12T07:40:31+00:00
+decide	p9_2	DEFERRED	admin	-	scope-a
+decisions	proposal_id=p9_4	limit=1
+now	2026-01-12T07:41:01+00:00
+decide	p9_2	DEFERRED	admin	ok	scope-a
+prop	p9_0	HIGH_RISK_ACTION	LOW	low	-	t1	2026-01-01T00:00:58+00:00	2026-01-12T08:11:01+00:00	title
+requires	high	NEW_CAPABILITY
+now	2026-01-12T07:41:31+00:00
+decide	p9_2	REJECTED	admin	ok	scope-a
+pending	priority=MEDIUM	limit=0
+pending	kind=NEW_SOURCE	limit=1
+pending	limit=0
+reset
+now	2026-01-13T12:00:00+00:00
+prop	p10_3	NEW_SOURCE	LOW	low	-	t1	2026-01-01T00:00:59+00:00	2026-01-13T12:30:00+00:00	title
+get	p10_4
+requires	medium	CAPABILITY_ARCHIVE
+execute	p10_3	bot
+requires	medium	DEPLOYMENT
+now	2026-01-13T12:00:01+00:00
+decide	p10_3	APPROVED	admin	ok	-
+get	p10_4
+pending	limit=1
+requires	none	CAPABILITY_ARCHIVE
+now	2026-01-13T12:50:01+00:00
+decisions	proposal_id=p10_2	limit=5
+requires	critical	DEPLOYMENT
+pending	priority=HIGH	tenant_id=t1	limit=0
+now	2026-01-13T13:40:01+00:00
+pending	kind=CAPABILITY_PROMOTION	priority=HIGH	limit=3
+get	p10_2
+requires	none	SECRET_ROTATION
+prop	p10_2	NEW_CAPABILITY	URGENT	high	k1	t2	2026-01-01T00:01:00+00:00	2026-01-13T14:10:01+00:00	title
+now	2026-01-13T14:00:01+00:00
+decisions	limit=5
+get	p10_0
+requires	low	NEW_SOURCE
+decisions	limit=100
+requires	high	DEPLOYMENT
+prop	p10_4	HIGH_RISK_ACTION	LOW	medium	k1	t2	2026-01-01T00:01:01+00:00	2026-01-14T14:00:01+00:00	title
+now	2026-01-13T14:01:01+00:00
+prop	p10_0	CAPABILITY_ARCHIVE	MEDIUM	none	k2	-	2026-01-01T00:01:02+00:00	2026-01-13T13:51:01+00:00	title
+prop	p10_4	SECRET_ROTATION	HIGH	high	k1	t1	2026-01-01T00:01:03+00:00	2026-01-14T14:01:01+00:00	title
+reset
+now	2026-01-14T18:00:00+00:00
+prop	p11_0	LEARNING_PROPOSAL	CRITICAL	destructive	-	-	2026-01-01T00:01:04+00:00	2026-01-14T18:30:00+00:00	title
+prop	p11_1	SECRET_ROTATION	LOW	destructive	k1	-	2026-01-01T00:01:05+00:00	2026-01-15T18:00:00+00:00	title
+now	2026-01-14T19:06:40+00:00
+decisions	limit=5
+requires	Production	DEPLOYMENT
+requires	destructive	CAPABILITY_PROMOTION
+prop	p11_2	NEW_CAPABILITY	CRITICAL	Production	-	-	2026-01-01T00:01:06+00:00	2026-01-15T19:06:40+00:00	title
+requires	high	NEW_CAPABILITY
+prop	p11_0	HIGH_RISK_ACTION	HIGH	critical	k2	t2	2026-01-01T00:01:07+00:00	2026-01-14T19:36:40+00:00	title
+get	p11_4
+now	2026-01-14T19:56:40+00:00
+requires	none	SECRET_ROTATION
+prop	p11_4	CAPABILITY_ARCHIVE	CRITICAL	Production	k2	t1	2026-01-01T00:01:08+00:00	2026-01-15T19:56:40+00:00	title
+execute	p11_0	bot
+pending	tenant_id=t1	limit=1
+get	p11_0
+requires	none	NEW_CAPABILITY
+prop	p11_1	DEPLOYMENT	LOW	privileged	k1	t1	2026-01-01T00:01:09+00:00	2026-01-14T20:06:40+00:00	title
+pending	limit=-1
+requires	high	DEPLOYMENT
+get	p11_4
+requires	critical	CAPABILITY_ARCHIVE
+pending	tenant_id=t2	limit=1
+prop	p11_2	DEPLOYMENT	CRITICAL	critical	k2	t1	2026-01-01T00:01:10+00:00	2026-01-15T19:56:40+00:00	title
+pending	priority=MEDIUM	limit=50
+execute	p11_0	bot
+requires	none	NEW_SOURCE
+decisions	limit=5
+requires	destructive	CAPABILITY_ARCHIVE
+decisions	proposal_id=p11_0	limit=100
+pending	kind=NEW_SOURCE	tenant_id=t2	limit=50
+execute	p11_1	bot
+reset
+now	2026-01-16T00:00:00+00:00
+now	2026-01-16T00:01:00+00:00
+prop	p12_2	HIGH_RISK_ACTION	LOW	destructive	k3	-	2026-01-01T00:01:11+00:00	2026-01-17T00:01:00+00:00	title
+requires	Production	NEW_CAPABILITY
+now	2026-01-16T00:01:30+00:00
+decide	p12_2	APPROVED	admin	-	scope-a
+now	2026-01-16T00:01:31+00:00
+decide	p12_2	APPROVED	admin	ok	scope-a
+prop	p12_0	CAPABILITY_ARCHIVE	LOW	destructive	k2	-	2026-01-01T00:01:12+00:00	2026-01-16T00:31:31+00:00	title
+prop	p12_4	NEW_SOURCE	MEDIUM	high	-	t2	2026-01-01T00:01:13+00:00	2026-01-16T00:31:31+00:00	title
+execute	p12_2	bot
+now	2026-01-16T01:01:31+00:00
+prop	p12_0	NEW_SOURCE	HIGH	low	k1	t1	2026-01-01T00:01:14+00:00	2026-01-17T01:01:31+00:00	title
+prop	p12_4	SECRET_ROTATION	MEDIUM	none	k3	t1	2026-01-01T00:01:15+00:00	2026-01-16T01:31:31+00:00	title
+requires	destructive	DEPLOYMENT
+get	p12_2
+pending	priority=HIGH	limit=3
+get	p12_2
+decisions	limit=5
+prop	p12_4	CAPABILITY_PROMOTION	CRITICAL	critical	k1	-	2026-01-01T00:01:16+00:00	2026-01-16T01:31:31+00:00	title
+now	2026-01-16T01:02:01+00:00
+decide	p12_0	EXECUTED	admin	-	scope-a
+requires	privileged	SECRET_ROTATION
+pending	kind=DEPLOYMENT	priority=MEDIUM	limit=1
+decisions	limit=100
+prop	p12_3	LEARNING_PROPOSAL	HIGH	Production	-	-	2026-01-01T00:01:17+00:00	2026-01-17T01:02:01+00:00	title
+pending	tenant_id=t2	limit=3
+now	2026-01-16T01:07:01+00:00
+decide	p12_0	REJECTED	admin	-	-
+get	p12_1
+execute	p12_4	bot
+now	2026-01-16T01:12:01+00:00
+decide	p12_0	MAYBE	admin	-	scope-a
+pending	kind=CAPABILITY_ARCHIVE	tenant_id=t1	limit=0
+requires	Production	CAPABILITY_PROMOTION
+prop	p12_0	LEARNING_PROPOSAL	MEDIUM	medium	k3	-	2026-01-01T00:01:18+00:00	2026-01-16T01:42:01+00:00	title
+execute	p12_4	bot
+prop	p12_2	HIGH_RISK_ACTION	HIGH	none	k1	t1	2026-01-01T00:01:19+00:00	2026-01-16T01:22:01+00:00	title
+reset
+now	2026-01-17T06:00:00+00:00
+get	p13_1
+pending	priority=CRITICAL	limit=50
+requires	medium	CAPABILITY_PROMOTION
+pending	priority=CRITICAL	limit=3
+requires	privileged	LEARNING_PROPOSAL
+execute	p13_4	bot
+decisions	limit=5
+pending	kind=HIGH_RISK_ACTION	priority=MEDIUM	tenant_id=t1	limit=1
+now	2026-01-17T07:06:40+00:00
+prop	p13_0	CAPABILITY_PROMOTION	MEDIUM	none	k2	t2	2026-01-01T00:01:20+00:00	2026-01-17T07:36:40+00:00	title
+pending	kind=DEPLOYMENT	priority=CRITICAL	limit=1
+requires	high	SECRET_ROTATION
+get	p13_1
+prop	p13_2	HIGH_RISK_ACTION	MEDIUM	medium	-	-	2026-01-01T00:01:21+00:00	2026-01-17T07:16:40+00:00	title
+prop	p13_1	CAPABILITY_PROMOTION	HIGH	destructive	k1	-	2026-01-01T00:01:22+00:00	2026-01-17T06:56:40+00:00	title
+pending	limit=0
+now	2026-01-17T07:06:41+00:00
+decide	p13_1	EXECUTED	admin	ok	scope-a
+execute	p13_2	bot
+prop	p13_1	NEW_SOURCE	CRITICAL	destructive	k3	t1	2026-01-01T00:01:23+00:00	2026-01-17T07:16:41+00:00	title
+pending	priority=LOW	tenant_id=t2	limit=1
+requires	Production	NEW_SOURCE
+requires	destructive	LEARNING_PROPOSAL
+pending	priority=MEDIUM	tenant_id=t2	limit=3
+pending	priority=MEDIUM	limit=50
+pending	kind=NEW_CAPABILITY	limit=3
+now	2026-01-17T07:07:11+00:00
+decide	p13_2	EXPIRED	admin	ok	scope-a
+now	2026-01-17T07:57:11+00:00
+pending	priority=LOW	limit=-1
+pending	limit=3
+get	p13_2
+now	2026-01-17T09:03:51+00:00
+reset
+now	2026-01-18T12:00:00+00:00
+decisions	limit=5
+requires	high	DEPLOYMENT
+now	2026-01-18T12:05:00+00:00
+decide	p14_2	REJECTED	admin	-	-
+requires	destructive	DB_MIGRATION
+decisions	limit=5
+now	2026-01-18T12:05:01+00:00
+decide	p14_1	APPROVED	admin	ok	scope-a
+now	2026-01-18T12:05:02+00:00
+decide	p14_0	REJECTED	admin	ok	scope-a
+prop	p14_1	NEW_CAPABILITY	MEDIUM	low	k1	t1	2026-01-01T00:01:24+00:00	2026-01-18T12:35:02+00:00	title
+decisions	proposal_id=p14_1	limit=5
+now	2026-01-18T12:05:03+00:00
+decide	p14_4	APPROVED	admin	-	-
+now	2026-01-18T13:05:03+00:00
+prop	p14_4	LEARNING_PROPOSAL	MEDIUM	Production	k2	-	2026-01-01T00:01:25+00:00	2026-01-18T13:35:03+00:00	title
+prop	p14_3	LEARNING_PROPOSAL	HIGH	low	k2	t2	2026-01-01T00:01:26+00:00	2026-01-18T12:55:03+00:00	title
+prop	p14_2	SECRET_ROTATION	LOW	medium	-	t2	2026-01-01T00:01:27+00:00	2026-01-19T13:05:03+00:00	title
+decisions	dedup_key=k3	limit=1
+pending	limit=50
+requires	high	LEARNING_PROPOSAL
+now	2026-01-18T13:35:03+00:00
+prop	p14_c87	CAPABILITY_ARCHIVE	MEDIUM	high	k2	-	2026-01-01T00:01:28+00:00	2026-01-19T13:35:03+00:00	title
+now	2026-01-18T13:35:04+00:00
+decide	p14_1	REJECTED	admin	ok	scope-a
+decisions	proposal_id=p14_4	limit=1
+pending	kind=CAPABILITY_PROMOTION	limit=0
+now	2026-01-18T15:35:04+00:00
+decisions	dedup_key=k2	proposal_id=p14_1	limit=5
+pending	limit=3
+now	2026-01-18T15:36:04+00:00
+prop	p14_c88	DEPLOYMENT	CRITICAL	none	k2	-	2026-01-01T00:01:29+00:00	2026-01-19T15:36:04+00:00	title
+requires	low	DEPLOYMENT
+execute	p14_2	bot
+execute	p14_4	bot
+requires	medium	CAPABILITY_PROMOTION
+now	2026-01-18T16:36:04+00:00
+decisions	proposal_id=p14_0	limit=1
+prop	p14_3	LEARNING_PROPOSAL	HIGH	Production	k1	t1	2026-01-01T00:01:30+00:00	2026-01-18T16:26:04+00:00	title
+decisions	limit=1
+reset
+now	2026-01-19T18:00:00+00:00
+prop	p15_2	CAPABILITY_PROMOTION	LOW	low	-	t1	2026-01-01T00:01:31+00:00	2026-01-19T18:10:00+00:00	title
+requires	Production	SECRET_ROTATION
+prop	p15_0	CAPABILITY_ARCHIVE	CRITICAL	Production	k3	-	2026-01-01T00:01:32+00:00	2026-01-19T18:10:00+00:00	title
+prop	p15_1	NEW_CAPABILITY	MEDIUM	none	-	t1	2026-01-01T00:01:33+00:00	2026-01-19T18:10:00+00:00	title
+requires	low	LEARNING_PROPOSAL
+pending	tenant_id=t1	limit=1
+execute	p15_2	bot
+now	2026-01-19T19:06:40+00:00
+requires	medium	SECRET_ROTATION
+pending	kind=CAPABILITY_ARCHIVE	tenant_id=t2	limit=-1
+decisions	proposal_id=p15_0	limit=1
+decisions	dedup_key=k1	limit=5
+requires	privileged	NEW_CAPABILITY
+prop	p15_1	SECRET_ROTATION	LOW	high	k1	-	2026-01-01T00:01:34+00:00	2026-01-19T19:16:40+00:00	title
+pending	kind=CAPABILITY_ARCHIVE	limit=0
+prop	p15_3	SECRET_ROTATION	HIGH	critical	k3	t2	2026-01-01T00:01:35+00:00	2026-01-19T19:16:40+00:00	title
+execute	p15_2	bot
+prop	p15_2	LEARNING_PROPOSAL	MEDIUM	none	-	t2	2026-01-01T00:01:36+00:00	2026-01-19T18:56:40+00:00	title
+pending	priority=MEDIUM	limit=0
+pending	priority=MEDIUM	limit=0
+now	2026-01-19T20:06:40+00:00
+now	2026-01-19T20:11:40+00:00
+decide	p15_1	DEFERRED	admin	-	scope-a
+now	2026-01-19T20:11:41+00:00
+decide	p15_0	DEFERRED	admin	-	scope-a
+decisions	dedup_key=k2	limit=1
+now	2026-01-19T20:12:41+00:00
+prop	p15_c96	DB_MIGRATION	LOW	destructive	k2	-	2026-01-01T00:01:37+00:00	2026-01-20T20:12:41+00:00	title
+prop	p15_0	NEW_SOURCE	MEDIUM	destructive	-	t2	2026-01-01T00:01:38+00:00	2026-01-20T20:12:41+00:00	title
+pending	priority=HIGH	tenant_id=t1	limit=-1
+reset
+now	2026-01-21T00:00:00+00:00
+now	2026-01-21T00:20:00+00:00
+now	2026-01-21T00:40:00+00:00
+prop	p16_4	CAPABILITY_PROMOTION	MEDIUM	none	k2	-	2026-01-01T00:01:39+00:00	2026-01-21T00:30:00+00:00	title
+now	2026-01-21T01:00:00+00:00
+pending	kind=NEW_SOURCE	limit=-1
+prop	p16_4	NEW_SOURCE	URGENT	low	k2	t1	2026-01-01T00:01:40+00:00	2026-01-21T00:50:00+00:00	title
+now	2026-01-21T02:00:00+00:00
+prop	p16_4	CAPABILITY_ARCHIVE	CRITICAL	high	k1	-	2026-01-01T00:01:41+00:00	2026-01-21T02:10:00+00:00	title
+prop	p16_3	CAPABILITY_ARCHIVE	CRITICAL	critical	k1	-	2026-01-01T00:01:42+00:00	2026-01-21T02:30:00+00:00	title
+pending	kind=DB_MIGRATION	priority=MEDIUM	limit=0
+execute	p16_4	bot
+pending	priority=LOW	limit=50
+pending	kind=DB_MIGRATION	limit=-1
+pending	kind=CAPABILITY_PROMOTION	priority=MEDIUM	limit=1
+now	2026-01-21T02:00:30+00:00
+decide	p16_4	REJECTED	admin	-	scope-a
+now	2026-01-21T02:05:30+00:00
+decide	p16_4	REJECTED	admin	-	-
+now	2026-01-21T02:10:30+00:00
+decide	p16_4	REJECTED	admin	ok	-
+decisions	limit=5
+now	2026-01-21T02:40:30+00:00
+prop	p16_c102	SECRET_ROTATION	HIGH	Production	k1	-	2026-01-01T00:01:43+00:00	2026-01-22T02:40:30+00:00	title
+decisions	proposal_id=p16_3	limit=1
+now	2026-01-21T03:40:30+00:00
+get	p16_3
+now	2026-01-21T04:47:10+00:00
+now	2026-01-21T06:47:10+00:00
+prop	p16_2	SECRET_ROTATION	MEDIUM	destructive	k2	-	2026-01-01T00:01:44+00:00	2026-01-21T07:17:10+00:00	title
+now	2026-01-21T06:47:40+00:00
+decide	p16_4	DEFERRED	admin	ok	scope-a
+pending	kind=LEARNING_PROPOSAL	limit=1
+decisions	limit=100
+now	2026-01-21T06:52:40+00:00
+decide	p16_2	APPROVED	admin	ok	-
+requires	medium	NEW_CAPABILITY
+prop	p16_0	DEPLOYMENT	MEDIUM	privileged	k3	t1	2026-01-01T00:01:45+00:00	2026-01-22T06:52:40+00:00	title
+prop	p16_1	LEARNING_PROPOSAL	CRITICAL	critical	k3	t1	2026-01-01T00:01:46+00:00	2026-01-22T06:52:40+00:00	title
+execute	p16_1	bot
+decisions	dedup_key=k3	limit=1
+reset
+now	2026-01-22T06:00:00+00:00
+decisions	limit=100
+prop	p17_3	CAPABILITY_PROMOTION	LOW	critical	k3	-	2026-01-01T00:01:47+00:00	2026-01-22T05:50:00+00:00	title
+pending	tenant_id=t2	limit=0
+pending	limit=50
+now	2026-01-22T06:00:30+00:00
+decide	p17_3	REJECTED	admin	ok	-
+now	2026-01-22T08:00:30+00:00
+pending	priority=LOW	limit=0
+now	2026-01-22T08:05:30+00:00
+decide	p17_3	REJECTED	admin	-	-
+pending	priority=LOW	tenant_id=t1	limit=50
+execute	p17_3	bot
+prop	p17_4	DEPLOYMENT	LOW	critical	k3	-	2026-01-01T00:01:48+00:00	2026-01-22T08:35:30+00:00	title
+get	p17_3
+decisions	limit=5
+pending	priority=HIGH	limit=0
+now	2026-01-22T08:06:00+00:00
+decide	p17_3	REJECTED	admin	ok	-
+pending	tenant_id=t2	limit=3
+now	2026-01-22T08:36:00+00:00
+prop	p17_c108	HIGH_RISK_ACTION	LOW	high	k2	-	2026-01-01T00:01:49+00:00	2026-01-23T08:36:00+00:00	title
+now	2026-01-22T09:06:00+00:00
+prop	p17_c109	SECRET_ROTATION	MEDIUM	destructive	k2	-	2026-01-01T00:01:50+00:00	2026-01-23T09:06:00+00:00	title
+now	2026-01-22T09:06:01+00:00
+decide	p17_0	APPROVED	admin	-	-
+now	2026-01-22T09:06:02+00:00
+decide	p17_0	APPROVED	admin	-	scope-a
+prop	p17_2	NEW_CAPABILITY	HIGH	medium	k2	-	2026-01-01T00:01:51+00:00	2026-01-22T08:56:02+00:00	title
+prop	p17_3	CAPABILITY_ARCHIVE	LOW	medium	-	t1	2026-01-01T00:01:52+00:00	2026-01-22T08:56:02+00:00	title
+requires	Production	NEW_SOURCE
+now	2026-01-22T10:06:02+00:00
+decisions	proposal_id=p17_2	limit=1
+get	p17_2
+get	p17_2
+execute	p17_c109	bot
+prop	p17_2	CAPABILITY_ARCHIVE	CRITICAL	low	-	-	2026-01-01T00:01:53+00:00	2026-01-22T10:36:02+00:00	title
+pending	kind=LEARNING_PROPOSAL	tenant_id=t1	limit=0
+reset
+now	2026-01-23T12:00:00+00:00
+now	2026-01-23T12:05:00+00:00
+decide	p18_3	PENDING	admin	-	-
+prop	p18_2	HIGH_RISK_ACTION	MEDIUM	Production	k1	t1	2026-01-01T00:01:54+00:00	2026-01-23T12:15:00+00:00	title
+now	2026-01-23T13:05:00+00:00
+now	2026-01-23T13:10:00+00:00
+decide	p18_4	REJECTED	admin	ok	scope-a
+now	2026-01-23T13:10:30+00:00
+decide	p18_2	APPROVED	admin	ok	-
+prop	p18_0	SECRET_ROTATION	LOW	destructive	-	t2	2026-01-01T00:01:55+00:00	2026-01-23T13:20:30+00:00	title
+decisions	limit=1
+requires	critical	CAPABILITY_PROMOTION
+prop	p18_1	HIGH_RISK_ACTION	CRITICAL	high	k2	-	2026-01-01T00:01:56+00:00	2026-01-23T13:20:30+00:00	title
+pending	kind=CAPABILITY_ARCHIVE	priority=HIGH	limit=-1
+now	2026-01-23T13:11:00+00:00
+decide	p18_2	DEFERRED	admin	-	-
+execute	p18_0	bot
+requires	critical	CAPABILITY_ARCHIVE
+now	2026-01-23T13:11:01+00:00
+decide	p18_2	REJECTED	admin	-	-
+get	p18_4
+now	2026-01-23T13:41:01+00:00
+prop	p18_c116	DEPLOYMENT	CRITICAL	privileged	k2	-	2026-01-01T00:01:57+00:00	2026-01-24T13:41:01+00:00	title
+now	2026-01-23T13:46:01+00:00
+decide	p18_c116	REJECTED	admin	ok	-
+decisions	dedup_key=k2	limit=5
+get	p18_3
+decisions	limit=5
+get	p18_0
+prop	p18_1	DB_MIGRATION	URGENT	low	k2	t2	2026-01-01T00:01:58+00:00	2026-01-23T13:56:01+00:00	title
+decisions	proposal_id=p18_1	limit=5
+now	2026-01-23T13:46:31+00:00
+decide	p18_0	APPROVED	admin	ok	scope-a
+now	2026-01-23T13:47:31+00:00
+prop	p18_c118	DEPLOYMENT	HIGH	low	k3	-	2026-01-01T00:01:59+00:00	2026-01-24T13:47:31+00:00	title
+reset
+now	2026-01-24T18:00:00+00:00
+prop	p19_2	NEW_SOURCE	HIGH	low	-	t1	2026-01-01T00:02:00+00:00	2026-01-25T18:00:00+00:00	title
+requires	destructive	NEW_CAPABILITY
+pending	priority=HIGH	limit=3
+pending	priority=MEDIUM	limit=3
+requires	none	NEW_SOURCE
+pending	priority=CRITICAL	limit=50
+now	2026-01-24T18:05:00+00:00
+decide	p19_3	DEFERRED	admin	-	scope-a
+now	2026-01-24T20:05:00+00:00
+execute	p19_2	bot
+now	2026-01-24T20:06:00+00:00
+prop	p19_c120	HIGH_RISK_ACTION	HIGH	high	k3	-	2026-01-01T00:02:01+00:00	2026-01-25T20:06:00+00:00	title
+now	2026-01-24T20:06:30+00:00
+decide	p19_c120	EXPIRED	admin	ok	scope-a
+get	p19_3
+now	2026-01-24T22:06:30+00:00
+now	2026-01-24T22:07:00+00:00
+decide	p19_c120	APPROVED	admin	-	scope-a
+pending	limit=0
+get	p19_3
+get	p19_4
+now	2026-01-24T22:07:01+00:00
+decide	p19_2	APPROVED	admin	ok	-
+pending	tenant_id=t1	limit=3
+prop	p19_1	DB_MIGRATION	CRITICAL	Production	k3	t2	2026-01-01T00:02:02+00:00	2026-01-24T22:37:01+00:00	title
+decisions	dedup_key=k3	limit=1
+now	2026-01-24T22:08:01+00:00
+prop	p19_c122	DB_MIGRATION	MEDIUM	privileged	k3	-	2026-01-01T00:02:03+00:00	2026-01-25T22:08:01+00:00	title
+now	2026-01-24T22:13:01+00:00
+decide	p19_2	DEFERRED	admin	ok	-
+decisions	dedup_key=k2	proposal_id=p19_0	limit=5
+requires	none	LEARNING_PROPOSAL
+prop	p19_0	LEARNING_PROPOSAL	CRITICAL	critical	k1	t2	2026-01-01T00:02:04+00:00	2026-01-24T22:43:01+00:00	title
+now	2026-01-24T23:19:41+00:00
+now	2026-01-24T23:20:41+00:00
+prop	p19_c124	HIGH_RISK_ACTION	CRITICAL	none	k3	-	2026-01-01T00:02:05+00:00	2026-01-25T23:20:41+00:00	title
+now	2026-01-24T23:21:11+00:00
+decide	p19_c122	MAYBE	admin	ok	-
+execute	p19_c120	bot
+prop	p19_4	DB_MIGRATION	MEDIUM	high	k2	t1	2026-01-01T00:02:06+00:00	2026-01-24T23:11:11+00:00	title
+execute	p19_0	bot
+now	2026-01-24T23:22:11+00:00
+prop	p19_c126	SECRET_ROTATION	LOW	high	k1	-	2026-01-01T00:02:07+00:00	2026-01-25T23:22:11+00:00	title
+reset
+now	2026-01-26T00:00:00+00:00
+requires	Production	CAPABILITY_ARCHIVE
+requires	Production	CAPABILITY_ARCHIVE
+pending	tenant_id=t2	limit=1
+get	p20_0
+get	p20_0
+prop	p20_0	DEPLOYMENT	LOW	low	k3	t2	2026-01-01T00:02:08+00:00	2026-01-26T00:10:00+00:00	title
+requires	medium	NEW_SOURCE
+decisions	dedup_key=k2	proposal_id=p20_1	limit=100
+pending	limit=50
+now	2026-01-26T00:00:01+00:00
+decide	p20_0	REJECTED	admin	ok	scope-a
+prop	p20_0	DB_MIGRATION	LOW	high	k2	-	2026-01-01T00:02:09+00:00	2026-01-26T00:10:01+00:00	title
+get	p20_0
+now	2026-01-26T00:01:01+00:00
+requires	none	HIGH_RISK_ACTION
+execute	p20_0	bot
+now	2026-01-26T00:01:02+00:00
+decide	p20_3	REJECTED	admin	-	scope-a
+now	2026-01-26T00:06:02+00:00
+decide	p20_0	REJECTED	admin	-	scope-a
+pending	kind=CAPABILITY_ARCHIVE	limit=-1
+requires	medium	LEARNING_PROPOSAL
+pending	limit=0
+now	2026-01-26T00:07:02+00:00
+prop	p20_c129	LEARNING_PROPOSAL	CRITICAL	low	k2	-	2026-01-01T00:02:10+00:00	2026-01-27T00:07:02+00:00	title
+requires	privileged	DB_MIGRATION
+pending	priority=HIGH	tenant_id=t1	limit=50
+now	2026-01-26T00:08:02+00:00
+get	p20_3
+decisions	dedup_key=k1	limit=1
+reset
+now	2026-01-27T06:00:00+00:00
+now	2026-01-27T06:00:30+00:00
+decide	p21_4	APPROVED	admin	ok	scope-a
+decisions	dedup_key=k3	limit=5
+pending	kind=DEPLOYMENT	priority=MEDIUM	limit=1
+decisions	dedup_key=k3	limit=100
+now	2026-01-27T06:00:31+00:00
+decide	p21_3	DEFERRED	admin	-	scope-a
+requires	high	SECRET_ROTATION
+decisions	dedup_key=k2	limit=100
+now	2026-01-27T06:50:31+00:00
+requires	critical	NEW_CAPABILITY
+execute	p21_1	bot
+pending	kind=LEARNING_PROPOSAL	limit=0
+get	p21_1
+now	2026-01-27T06:55:31+00:00
+decide	p21_4	REJECTED	admin	ok	-
+decisions	dedup_key=k2	proposal_id=p21_3	limit=100
+now	2026-01-27T06:55:32+00:00
+decide	p21_2	APPROVED	admin	ok	scope-a
+prop	p21_2	CAPABILITY_PROMOTION	CRITICAL	privileged	-	-	2026-01-01T00:02:11+00:00	2026-01-27T07:25:32+00:00	title
+pending	limit=3
+requires	Production	NEW_SOURCE
+pending	priority=MEDIUM	tenant_id=t2	limit=3
+now	2026-01-27T06:56:02+00:00
+decide	p21_2	REJECTED	admin	-	scope-a
+decisions	limit=1
+now	2026-01-27T06:56:03+00:00
+decide	p21_2	APPROVED	admin	ok	-
+now	2026-01-27T07:01:03+00:00
+decide	p21_2	DEFERRED	admin	-	-
+pending	priority=LOW	tenant_id=t2	limit=1
+now	2026-01-27T07:01:04+00:00
+decide	p21_2	APPROVED	admin	-	scope-a
+get	p21_2
+now	2026-01-27T07:06:04+00:00
+decide	p21_2	REJECTED	admin	-	-
+get	p21_0
+now	2026-01-27T07:06:05+00:00
+decide	p21_2	REJECTED	admin	-	scope-a
+now	2026-01-27T07:07:05+00:00
+now	2026-01-27T07:12:05+00:00
+decide	p21_2	DEFERRED	admin	-	scope-a
+get	p21_4
+get	p21_0
+reset
+now	2026-01-28T12:00:00+00:00
+decisions	limit=5
+now	2026-01-28T13:00:00+00:00
+now	2026-01-28T13:00:01+00:00
+decide	p22_1	PENDING	admin	-	scope-a
+pending	kind=DEPLOYMENT	limit=3
+requires	high	HIGH_RISK_ACTION
+now	2026-01-28T13:01:01+00:00
+now	2026-01-28T15:01:01+00:00
+prop	p22_0	CAPABILITY_PROMOTION	CRITICAL	high	k1	-	2026-01-01T00:02:12+00:00	2026-01-28T15:31:01+00:00	title
+requires	Production	NEW_CAPABILITY
+pending	tenant_id=t2	limit=1
+pending	priority=CRITICAL	limit=50
+get	p22_1
+pending	limit=1
+now	2026-01-28T15:01:02+00:00
+decide	p22_0	DEFERRED	admin	-	scope-a
+requires	high	NEW_SOURCE
+requires	Production	NEW_SOURCE
+pending	priority=MEDIUM	limit=50
+decisions	dedup_key=k1	proposal_id=p22_1	limit=100
+decisions	dedup_key=k2	limit=5
+now	2026-01-28T15:51:02+00:00
+now	2026-01-28T15:51:03+00:00
+decide	p22_0	DEFERRED	admin	-	-
+now	2026-01-28T15:51:04+00:00
+decide	p22_0	APPROVED	admin	-	-
+pending	priority=CRITICAL	tenant_id=t1	limit=3
+now	2026-01-28T15:52:04+00:00
+prop	p22_c132	HIGH_RISK_ACTION	MEDIUM	privileged	k1	-	2026-01-01T00:02:13+00:00	2026-01-29T15:52:04+00:00	title
+decisions	limit=5
+reset
+now	2026-01-29T18:00:00+00:00
+requires	destructive	DB_MIGRATION
+now	2026-01-29T18:05:00+00:00
+decide	p23_4	DEFERRED	admin	ok	scope-a
+now	2026-01-29T18:35:00+00:00
+prop	p23_c133	CAPABILITY_PROMOTION	HIGH	privileged	k1	-	2026-01-01T00:02:14+00:00	2026-01-30T18:35:00+00:00	title
+execute	p23_c133	bot
+now	2026-01-29T18:36:00+00:00
+prop	p23_c134	CAPABILITY_PROMOTION	HIGH	low	k1	-	2026-01-01T00:02:15+00:00	2026-01-30T18:36:00+00:00	title
+decisions	dedup_key=k2	limit=100
+now	2026-01-29T19:06:00+00:00
+prop	p23_c135	LEARNING_PROPOSAL	HIGH	high	k1	-	2026-01-01T00:02:16+00:00	2026-01-30T19:06:00+00:00	title
+now	2026-01-29T20:12:40+00:00
+execute	p23_c135	bot
+pending	kind=NEW_SOURCE	priority=CRITICAL	tenant_id=t2	limit=50
+pending	tenant_id=t1	limit=50
+pending	limit=0
+now	2026-01-29T21:19:20+00:00
+decisions	proposal_id=p23_2	limit=5
+pending	priority=LOW	limit=-1
+decisions	limit=5
+decisions	limit=100
+prop	p23_2	NEW_CAPABILITY	LOW	high	k3	-	2026-01-01T00:02:17+00:00	2026-01-30T21:19:20+00:00	title
+now	2026-01-29T21:19:50+00:00
+decide	p23_c134	DEFERRED	admin	-	-
+pending	limit=3
+now	2026-01-29T21:20:50+00:00
+get	p23_1
+get	p23_2
+pending	kind=LEARNING_PROPOSAL	tenant_id=t1	limit=-1
+pending	kind=DEPLOYMENT	priority=CRITICAL	limit=-1
+pending	priority=LOW	tenant_id=t1	limit=0
+now	2026-01-29T22:10:50+00:00
+requires	medium	HIGH_RISK_ACTION
+now	2026-01-29T22:10:51+00:00
+decide	p23_3	APPROVED	admin	ok	scope-a
+pending	kind=DB_MIGRATION	limit=-1
+requires	Production	CAPABILITY_PROMOTION
+now	2026-01-29T22:10:52+00:00
+decide	p23_c135	REJECTED	admin	ok	-
+reset
+now	2026-01-31T00:00:00+00:00
+get	p24_1
+prop	p24_0	LEARNING_PROPOSAL	MEDIUM	destructive	k2	t2	2026-01-01T00:02:18+00:00	2026-02-01T00:00:00+00:00	title
+requires	privileged	CAPABILITY_ARCHIVE
+now	2026-01-31T01:06:40+00:00
+requires	none	DB_MIGRATION
+decisions	dedup_key=k2	limit=5
+prop	p24_0	NEW_SOURCE	LOW	destructive	k2	-	2026-01-01T00:02:19+00:00	2026-01-31T01:16:40+00:00	title
+decisions	dedup_key=k3	limit=5
+decisions	dedup_key=k3	proposal_id=p24_2	limit=1
+requires	none	CAPABILITY_ARCHIVE
+requires	medium	HIGH_RISK_ACTION
+get	p24_4
+decisions	limit=5
+now	2026-01-31T01:06:41+00:00
+decide	p24_0	REJECTED	admin	ok	scope-a
+execute	p24_0	bot
+get	p24_1
+now	2026-01-31T01:07:41+00:00
+prop	p24_c139	NEW_CAPABILITY	HIGH	privileged	k1	-	2026-01-01T00:02:20+00:00	2026-02-01T01:07:41+00:00	title
+now	2026-01-31T01:07:42+00:00
+decide	p24_c139	REJECTED	admin	-	scope-a
+decisions	limit=1
+decisions	dedup_key=k1	limit=1
+now	2026-01-31T01:08:42+00:00
+prop	p24_c140	SECRET_ROTATION	HIGH	destructive	k1	-	2026-01-01T00:02:21+00:00	2026-02-01T01:08:42+00:00	title
+pending	priority=MEDIUM	limit=1
+now	2026-01-31T01:09:12+00:00
+decide	p24_0	APPROVED	admin	ok	scope-a
+prop	p24_3	NEW_CAPABILITY	MEDIUM	destructive	k1	t1	2026-01-01T00:02:22+00:00	2026-01-31T01:19:12+00:00	title
+now	2026-01-31T01:09:42+00:00
+decide	p24_c139	APPROVED	admin	ok	-
+now	2026-01-31T01:14:42+00:00
+decide	p24_2	DEFERRED	admin	ok	scope-a
+now	2026-01-31T03:14:42+00:00
+get	p24_3
+now	2026-01-31T03:15:12+00:00
+decide	p24_0	PENDING	admin	ok	scope-a
+pending	kind=HIGH_RISK_ACTION	priority=CRITICAL	tenant_id=t2	limit=1
+now	2026-01-31T04:15:12+00:00
+decisions	proposal_id=p24_0	limit=1
+requires	low	CAPABILITY_PROMOTION
+reset
+now	2026-02-01T06:00:00+00:00
+prop	p25_4	DEPLOYMENT	URGENT	destructive	-	-	2026-01-01T00:02:23+00:00	2026-02-02T06:00:00+00:00	title
+execute	p25_4	bot
+requires	privileged	DB_MIGRATION
+pending	limit=-1
+prop	p25_4	DB_MIGRATION	HIGH	Production	k3	-	2026-01-01T00:02:24+00:00	2026-02-02T06:00:00+00:00	title
+requires	medium	CAPABILITY_ARCHIVE
+pending	kind=NEW_CAPABILITY	priority=MEDIUM	limit=-1
+decisions	proposal_id=p25_2	limit=100
+pending	limit=3
+requires	destructive	LEARNING_PROPOSAL
+decisions	limit=1
+now	2026-02-01T07:06:40+00:00
+get	p25_2
+pending	tenant_id=t2	limit=-1
+execute	p25_4	bot
+decisions	limit=5
+now	2026-02-01T07:11:40+00:00
+decide	p25_4	REJECTED	admin	-	-
+now	2026-02-01T08:01:40+00:00
+decisions	dedup_key=k1	proposal_id=p25_4	limit=1
+now	2026-02-01T08:06:40+00:00
+decide	p25_3	APPROVED	admin	-	scope-a
+pending	kind=CAPABILITY_PROMOTION	limit=-1
+prop	p25_3	DEPLOYMENT	MEDIUM	high	k3	t2	2026-01-01T00:02:25+00:00	2026-02-01T08:36:40+00:00	title
+execute	p25_4	bot
+pending	priority=MEDIUM	limit=3
+prop	p25_4	LEARNING_PROPOSAL	CRITICAL	destructive	k2	t1	2026-01-01T00:02:26+00:00	2026-02-02T08:06:40+00:00	title
+requires	none	DB_MIGRATION
+prop	p25_2	DB_MIGRATION	MEDIUM	privileged	k2	t2	2026-01-01T00:02:27+00:00	2026-02-01T08:16:40+00:00	title
+get	p25_2
+now	2026-02-01T08:11:40+00:00
+decide	p25_2	REJECTED	admin	-	-
+now	2026-02-01T08:41:40+00:00
+prop	p25_c147	NEW_CAPABILITY	HIGH	critical	k1	-	2026-01-01T00:02:28+00:00	2026-02-02T08:41:40+00:00	title
+reset
+now	2026-02-02T12:00:00+00:00
+prop	p26_3	NEW_CAPABILITY	HIGH	low	k2	-	2026-01-01T00:02:29+00:00	2026-02-02T12:10:00+00:00	title
+now	2026-02-02T12:50:00+00:00
+pending	limit=-1
+get	p26_0
+prop	p26_1	HIGH_RISK_ACTION	LOW	Production	k2	t2	2026-01-01T00:02:30+00:00	2026-02-02T12:40:00+00:00	title
+execute	p26_1	bot
+pending	kind=NEW_CAPABILITY	limit=0
+pending	priority=HIGH	limit=3
+requires	high	DB_MIGRATION
+pending	kind=DEPLOYMENT	tenant_id=t2	limit=3
+requires	destructive	DEPLOYMENT
+prop	p26_4	NEW_CAPABILITY	MEDIUM	Production	k1	-	2026-01-01T00:02:31+00:00	2026-02-03T12:50:00+00:00	title
+now	2026-02-02T12:50:30+00:00
+decide	p26_3	APPROVED	admin	ok	-
+requires	privileged	NEW_SOURCE
+prop	p26_2	CAPABILITY_ARCHIVE	HIGH	destructive	k3	-	2026-01-01T00:02:32+00:00	2026-02-03T12:50:30+00:00	title
+decisions	proposal_id=p26_3	limit=100
+requires	medium	DB_MIGRATION
+prop	p26_0	HIGH_RISK_ACTION	MEDIUM	high	k2	t2	2026-01-01T00:02:33+00:00	2026-02-02T13:20:30+00:00	title
+pending	priority=LOW	limit=1
+prop	p26_4	LEARNING_PROPOSAL	MEDIUM	high	k1	t1	2026-01-01T00:02:34+00:00	2026-02-02T12:40:30+00:00	title
+prop	p26_3	HIGH_RISK_ACTION	URGENT	none	k2	t2	2026-01-01T00:02:35+00:00	2026-02-03T12:50:30+00:00	title
+pending	limit=-1
+prop	p26_0	DB_MIGRATION	MEDIUM	none	k1	t2	2026-01-01T00:02:36+00:00	2026-02-02T12:40:30+00:00	title
+prop	p26_4	CAPABILITY_PROMOTION	HIGH	Production	-	-	2026-01-01T00:02:37+00:00	2026-02-02T13:00:30+00:00	title
+decisions	limit=1
+now	2026-02-02T13:50:30+00:00
+pending	priority=LOW	limit=0
+prop	p26_0	SECRET_ROTATION	HIGH	privileged	k2	t2	2026-01-01T00:02:38+00:00	2026-02-02T13:40:30+00:00	title
+reset
+now	2026-02-03T18:00:00+00:00
+prop	p27_1	DB_MIGRATION	HIGH	none	k2	t1	2026-01-01T00:02:39+00:00	2026-02-03T17:50:00+00:00	title
+get	p27_3
+now	2026-02-03T18:00:01+00:00
+decide	p27_1	APPROVED	admin	ok	scope-a
+prop	p27_1	LEARNING_PROPOSAL	LOW	medium	-	t1	2026-01-01T00:02:40+00:00	2026-02-04T18:00:01+00:00	title
+pending	kind=DEPLOYMENT	limit=0
+now	2026-02-03T18:01:01+00:00
+prop	p27_c160	DEPLOYMENT	MEDIUM	critical	k1	-	2026-01-01T00:02:41+00:00	2026-02-04T18:01:01+00:00	title
+execute	p27_1	bot
+now	2026-02-03T18:01:31+00:00
+decide	p27_0	DEFERRED	admin	ok	scope-a
+requires	destructive	HIGH_RISK_ACTION
+prop	p27_4	CAPABILITY_PROMOTION	CRITICAL	critical	k3	-	2026-01-01T00:02:42+00:00	2026-02-03T18:11:31+00:00	title
+now	2026-02-03T18:01:32+00:00
+decide	p27_0	REJECTED	admin	-	scope-a
+pending	limit=3
+now	2026-02-03T18:21:32+00:00
+now	2026-02-03T18:26:32+00:00
+decide	p27_1	REJECTED	admin	ok	scope-a
+pending	limit=0
+requires	high	SECRET_ROTATION
+requires	privileged	LEARNING_PROPOSAL
+get	p27_1
+requires	none	NEW_SOURCE
+requires	high	NEW_SOURCE
+requires	privileged	NEW_SOURCE
+pending	limit=0
+now	2026-02-03T18:27:32+00:00
+prop	p27_c162	CAPABILITY_ARCHIVE	CRITICAL	privileged	k1	-	2026-01-01T00:02:43+00:00	2026-02-04T18:27:32+00:00	title
+now	2026-02-03T18:57:32+00:00
+prop	p27_c163	NEW_CAPABILITY	MEDIUM	medium	k1	-	2026-01-01T00:02:44+00:00	2026-02-04T18:57:32+00:00	title
+get	p27_0
+decisions	dedup_key=k2	limit=5
+prop	p27_4	CAPABILITY_PROMOTION	MEDIUM	low	k2	-	2026-01-01T00:02:45+00:00	2026-02-03T19:27:32+00:00	title
+prop	p27_0	SECRET_ROTATION	LOW	privileged	-	t1	2026-01-01T00:02:46+00:00	2026-02-04T18:57:32+00:00	title
+requires	low	LEARNING_PROPOSAL
+decisions	dedup_key=k3	limit=100
+get	p27_0
+reset
+now	2026-02-05T00:00:00+00:00
+pending	priority=CRITICAL	limit=1
+prop	p28_1	NEW_CAPABILITY	LOW	high	k1	-	2026-01-01T00:02:47+00:00	2026-02-05T00:10:00+00:00	title
+decisions	limit=100
+execute	p28_1	bot
+execute	p28_1	bot
+requires	low	CAPABILITY_PROMOTION
+execute	p28_1	bot
+execute	p28_1	bot
+get	p28_3
+decisions	dedup_key=k1	limit=1
+decisions	limit=5
+execute	p28_1	bot
+now	2026-02-05T00:00:01+00:00
+decide	p28_1	APPROVED	admin	ok	-
+prop	p28_3	HIGH_RISK_ACTION	HIGH	medium	k2	t2	2026-01-01T00:02:48+00:00	2026-02-05T00:10:01+00:00	title
+get	p28_2
+now	2026-02-05T00:05:01+00:00
+decide	p28_1	MAYBE	admin	ok	-
+decisions	dedup_key=k3	proposal_id=p28_4	limit=1
+requires	none	LEARNING_PROPOSAL
+pending	priority=MEDIUM	tenant_id=t1	limit=1
+now	2026-02-05T00:10:01+00:00
+decide	p28_1	DEFERRED	admin	-	scope-a
+now	2026-02-05T01:10:01+00:00
+requires	destructive	DEPLOYMENT
+prop	p28_4	CAPABILITY_PROMOTION	CRITICAL	Production	k2	t1	2026-01-01T00:02:49+00:00	2026-02-05T01:20:01+00:00	title
+now	2026-02-05T01:10:31+00:00
+decide	p28_3	APPROVED	admin	-	scope-a
+decisions	dedup_key=k1	proposal_id=p28_2	limit=5
+get	p28_3
+now	2026-02-05T03:10:31+00:00
+reset
+now	2026-02-06T06:00:00+00:00
+decisions	limit=1
+now	2026-02-06T06:00:30+00:00
+decide	p29_1	APPROVED	admin	-	scope-a
+decisions	dedup_key=k1	limit=1
+pending	priority=CRITICAL	limit=0
+now	2026-02-06T06:05:30+00:00
+decide	p29_3	DEFERRED	admin	ok	-
+pending	kind=HIGH_RISK_ACTION	priority=CRITICAL	limit=50
+pending	kind=NEW_CAPABILITY	priority=CRITICAL	limit=3
+prop	p29_0	LEARNING_PROPOSAL	HIGH	high	k2	t2	2026-01-01T00:02:50+00:00	2026-02-06T06:35:30+00:00	title
+now	2026-02-06T06:55:30+00:00
+now	2026-02-06T08:55:30+00:00
+requires	destructive	LEARNING_PROPOSAL
+requires	low	DB_MIGRATION
+prop	p29_3	SECRET_ROTATION	CRITICAL	privileged	k2	t1	2026-01-01T00:02:51+00:00	2026-02-07T08:55:30+00:00	title
+execute	p29_0	bot
+get	p29_1
+prop	p29_0	SECRET_ROTATION	MEDIUM	Production	k2	t1	2026-01-01T00:02:52+00:00	2026-02-06T09:05:30+00:00	title
+requires	critical	HIGH_RISK_ACTION
+get	p29_4
+now	2026-02-06T08:56:30+00:00
+prop	p29_c172	NEW_CAPABILITY	LOW	low	k1	-	2026-01-01T00:02:53+00:00	2026-02-07T08:56:30+00:00	title
+now	2026-02-06T10:56:30+00:00
+now	2026-02-06T10:57:30+00:00
+prop	p29_c173	DEPLOYMENT	LOW	destructive	k1	-	2026-01-01T00:02:54+00:00	2026-02-07T10:57:30+00:00	title
+prop	p29_0	NEW_SOURCE	CRITICAL	privileged	k3	t2	2026-01-01T00:02:55+00:00	2026-02-06T11:27:30+00:00	title
+now	2026-02-06T11:47:30+00:00
+reset
+now	2026-02-07T12:00:00+00:00
+pending	kind=LEARNING_PROPOSAL	priority=MEDIUM	limit=50
+now	2026-02-07T12:00:01+00:00
+decide	p30_3	APPROVED	admin	ok	-
+prop	p30_0	SECRET_ROTATION	LOW	low	-	t2	2026-01-01T00:02:56+00:00	2026-02-07T11:50:01+00:00	title
+now	2026-02-07T13:00:01+00:00
+now	2026-02-07T14:06:41+00:00
+decisions	limit=100
+prop	p30_2	NEW_CAPABILITY	HIGH	privileged	-	t1	2026-01-01T00:02:57+00:00	2026-02-08T14:06:41+00:00	title
+get	p30_0
+now	2026-02-07T14:07:41+00:00
+prop	p30_c177	CAPABILITY_ARCHIVE	LOW	critical	k2	-	2026-01-01T00:02:58+00:00	2026-02-08T14:07:41+00:00	title
+now	2026-02-07T14:37:41+00:00
+prop	p30_c178	NEW_CAPABILITY	CRITICAL	low	k2	-	2026-01-01T00:02:59+00:00	2026-02-08T14:37:41+00:00	title
+pending	limit=-1
+now	2026-02-07T14:42:41+00:00
+decide	p30_4	APPROVED	admin	ok	-
+pending	limit=-1
+requires	critical	CAPABILITY_ARCHIVE
+now	2026-02-07T15:49:21+00:00
+now	2026-02-07T15:49:22+00:00
+decide	p30_2	REJECTED	admin	-	-
+requires	destructive	LEARNING_PROPOSAL
+requires	destructive	HIGH_RISK_ACTION
+decisions	dedup_key=k1	limit=100
+now	2026-02-07T15:50:22+00:00
+prop	p30_c179	DEPLOYMENT	HIGH	medium	k3	-	2026-01-01T00:03:00+00:00	2026-02-08T15:50:22+00:00	title
+prop	p30_4	NEW_CAPABILITY	MEDIUM	high	-	t2	2026-01-01T00:03:01+00:00	2026-02-07T16:20:22+00:00	title
+now	2026-02-07T15:55:22+00:00
+decide	p30_0	APPROVED	admin	-	scope-a
+requires	critical	DEPLOYMENT
+execute	p30_c177	bot
+now	2026-02-07T16:00:22+00:00
+decide	p30_2	DEFERRED	admin	-	scope-a
+execute	p30_4	bot
+pending	limit=0
+execute	p30_c177	bot
+reset
+now	2026-02-08T18:00:00+00:00
+requires	medium	CAPABILITY_PROMOTION
+get	p31_4
+execute	p31_4	bot
+prop	p31_1	DB_MIGRATION	LOW	privileged	-	t1	2026-01-01T00:03:02+00:00	2026-02-08T18:10:00+00:00	title
+requires	none	LEARNING_PROPOSAL
+decisions	limit=100
+now	2026-02-08T18:00:01+00:00
+decide	p31_1	APPROVED	admin	ok	-
+requires	medium	DB_MIGRATION
+requires	high	NEW_CAPABILITY
+now	2026-02-08T18:05:01+00:00
+decide	p31_1	EXECUTED	admin	-	scope-a
+prop	p31_4	DEPLOYMENT	MEDIUM	privileged	k1	-	2026-01-01T00:03:03+00:00	2026-02-08T17:55:01+00:00	title
+decisions	limit=1
+get	p31_0
+requires	critical	LEARNING_PROPOSAL
+pending	priority=CRITICAL	limit=-1
+pending	kind=SECRET_ROTATION	limit=0
+requires	destructive	NEW_SOURCE
+requires	privileged	HIGH_RISK_ACTION
+prop	p31_2	DB_MIGRATION	CRITICAL	destructive	k1	t1	2026-01-01T00:03:04+00:00	2026-02-08T18:35:01+00:00	title
+decisions	dedup_key=k2	limit=1
+now	2026-02-08T18:06:01+00:00
+prop	p31_c184	CAPABILITY_PROMOTION	HIGH	high	k1	-	2026-01-01T00:03:05+00:00	2026-02-09T18:06:01+00:00	title
+decisions	limit=5
+pending	limit=0
+prop	p31_0	DB_MIGRATION	HIGH	privileged	k3	t1	2026-01-01T00:03:06+00:00	2026-02-09T18:06:01+00:00	title
+requires	high	HIGH_RISK_ACTION
+now	2026-02-08T18:11:01+00:00
+decide	p31_2	REJECTED	admin	ok	scope-a
+now	2026-02-08T18:11:02+00:00
+decide	p31_4	APPROVED	admin	-	-
+reset
+now	2026-02-10T00:00:00+00:00
+decisions	limit=5
+pending	kind=NEW_CAPABILITY	priority=HIGH	limit=0
+pending	tenant_id=t2	limit=-1
+decisions	proposal_id=p32_3	limit=1
+decisions	dedup_key=k2	limit=1
+requires	critical	NEW_CAPABILITY
+decisions	limit=100
+prop	p32_1	CAPABILITY_ARCHIVE	LOW	critical	k1	-	2026-01-01T00:03:07+00:00	2026-02-10T00:30:00+00:00	title
+now	2026-02-10T00:00:01+00:00
+decide	p32_1	REJECTED	admin	ok	scope-a
+requires	high	NEW_CAPABILITY
+now	2026-02-10T00:00:31+00:00
+decide	p32_3	REJECTED	admin	-	scope-a
+decisions	limit=5
+now	2026-02-10T00:01:01+00:00
+decide	p32_1	REJECTED	admin	ok	-
+prop	p32_4	HIGH_RISK_ACTION	MEDIUM	none	k3	t1	2026-01-01T00:03:08+00:00	2026-02-11T00:01:01+00:00	title
+pending	priority=CRITICAL	limit=3
+get	p32_4
+decisions	dedup_key=k1	limit=5
+now	2026-02-10T02:01:01+00:00
+pending	priority=MEDIUM	limit=0
+prop	p32_1	CAPABILITY_PROMOTION	HIGH	none	k2	-	2026-01-01T00:03:09+00:00	2026-02-10T02:31:01+00:00	title
+now	2026-02-10T02:02:01+00:00
+prop	p32_c189	NEW_CAPABILITY	MEDIUM	critical	k3	-	2026-01-01T00:03:10+00:00	2026-02-11T02:02:01+00:00	title
+requires	none	DEPLOYMENT
+now	2026-02-10T02:32:01+00:00
+prop	p32_c190	CAPABILITY_ARCHIVE	CRITICAL	medium	k3	-	2026-01-01T00:03:11+00:00	2026-02-11T02:32:01+00:00	title
+execute	p32_1	bot
+now	2026-02-10T02:33:01+00:00
+prop	p32_c191	CAPABILITY_ARCHIVE	MEDIUM	medium	k3	-	2026-01-01T00:03:12+00:00	2026-02-11T02:33:01+00:00	title
+now	2026-02-10T03:03:01+00:00
+prop	p32_c192	NEW_CAPABILITY	CRITICAL	low	k2	-	2026-01-01T00:03:13+00:00	2026-02-11T03:03:01+00:00	title
+prop	p32_1	SECRET_ROTATION	HIGH	Production	k1	t1	2026-01-01T00:03:14+00:00	2026-02-10T02:53:01+00:00	title
+reset
+now	2026-02-11T06:00:00+00:00
+prop	p33_3	NEW_SOURCE	HIGH	critical	k1	-	2026-01-01T00:03:15+00:00	2026-02-11T06:10:00+00:00	title
+now	2026-02-11T07:06:40+00:00
+prop	p33_4	NEW_CAPABILITY	LOW	none	k1	t1	2026-01-01T00:03:16+00:00	2026-02-11T06:56:40+00:00	title
+now	2026-02-11T07:11:40+00:00
+decide	p33_3	REJECTED	admin	-	scope-a
+now	2026-02-11T07:16:40+00:00
+decide	p33_3	REJECTED	admin	-	scope-a
+requires	high	CAPABILITY_ARCHIVE
+pending	priority=HIGH	tenant_id=t1	limit=1
+now	2026-02-11T07:16:41+00:00
+decide	p33_3	APPROVED	admin	-	scope-a
+now	2026-02-11T09:16:41+00:00
+now	2026-02-11T09:21:41+00:00
+decide	p33_3	DEFERRED	admin	-	-
+pending	limit=3
+requires	destructive	DB_MIGRATION
+now	2026-02-11T09:22:41+00:00
+pending	limit=1
+now	2026-02-11T09:23:11+00:00
+decide	p33_1	DEFERRED	admin	ok	-
+now	2026-02-11T11:23:11+00:00
+now	2026-02-11T11:23:12+00:00
+decide	p33_4	REJECTED	admin	ok	scope-a
+now	2026-02-11T11:23:13+00:00
+decide	p33_4	REJECTED	admin	ok	-
+pending	kind=DB_MIGRATION	limit=-1
+now	2026-02-11T12:29:53+00:00
+now	2026-02-11T12:59:53+00:00
+prop	p33_c196	SECRET_ROTATION	MEDIUM	medium	k1	-	2026-01-01T00:03:17+00:00	2026-02-12T12:59:53+00:00	title
+now	2026-02-11T14:59:53+00:00
+prop	p33_2	SECRET_ROTATION	CRITICAL	Production	k1	t2	2026-01-01T00:03:18+00:00	2026-02-11T15:29:53+00:00	title
+decisions	dedup_key=k1	limit=100
+prop	p33_4	NEW_SOURCE	LOW	Production	-	t2	2026-01-01T00:03:19+00:00	2026-02-11T15:09:53+00:00	title
+now	2026-02-11T15:00:53+00:00
+prop	p33_c199	CAPABILITY_PROMOTION	CRITICAL	low	k3	-	2026-01-01T00:03:20+00:00	2026-02-12T15:00:53+00:00	title
+get	p33_0
+now	2026-02-11T17:00:53+00:00
+reset
+now	2026-02-12T12:00:00+00:00
+now	2026-02-12T12:50:00+00:00
+requires	high	DEPLOYMENT
+prop	p34_3	HIGH_RISK_ACTION	CRITICAL	low	-	t1	2026-01-01T00:03:21+00:00	2026-02-12T12:40:00+00:00	title
+now	2026-02-12T12:50:30+00:00
+decide	p34_3	REJECTED	admin	ok	scope-a
+prop	p34_2	DEPLOYMENT	CRITICAL	privileged	k2	t1	2026-01-01T00:03:22+00:00	2026-02-12T13:00:30+00:00	title
+pending	kind=DEPLOYMENT	tenant_id=t2	limit=1
+prop	p34_3	NEW_SOURCE	MEDIUM	privileged	k1	t1	2026-01-01T00:03:23+00:00	2026-02-12T13:00:30+00:00	title
+pending	tenant_id=t2	limit=-1
+decisions	limit=100
+pending	kind=LEARNING_PROPOSAL	limit=0
+prop	p34_1	DB_MIGRATION	HIGH	destructive	k1	-	2026-01-01T00:03:24+00:00	2026-02-13T12:50:30+00:00	title
+requires	none	DB_MIGRATION
+decisions	dedup_key=k2	limit=5
+get	p34_3
+prop	p34_1	CAPABILITY_PROMOTION	URGENT	Production	-	-	2026-01-01T00:03:25+00:00	2026-02-12T13:00:30+00:00	title
+now	2026-02-12T12:51:00+00:00
+decide	p34_3	APPROVED	admin	ok	-
+get	p34_0
+decisions	limit=100
+now	2026-02-12T12:52:00+00:00
+prop	p34_c205	HIGH_RISK_ACTION	MEDIUM	destructive	k1	-	2026-01-01T00:03:26+00:00	2026-02-13T12:52:00+00:00	title
+pending	priority=CRITICAL	limit=3
+pending	priority=LOW	limit=3
+pending	kind=CAPABILITY_PROMOTION	limit=0
+now	2026-02-12T14:52:00+00:00
+pending	limit=50
+pending	limit=0
+requires	high	NEW_SOURCE
+now	2026-02-12T14:52:30+00:00
+decide	p34_3	REJECTED	admin	-	scope-a
+reset
+now	2026-02-13T18:00:00+00:00
+now	2026-02-13T18:00:30+00:00
+decide	p35_2	REJECTED	admin	-	-
+now	2026-02-13T20:00:30+00:00
+prop	p35_4	SECRET_ROTATION	CRITICAL	none	k3	t2	2026-01-01T00:03:27+00:00	2026-02-13T20:30:30+00:00	title
+pending	kind=CAPABILITY_PROMOTION	limit=50
+decisions	limit=100
+get	p35_0
+pending	limit=1
+pending	limit=0
+pending	limit=-1
+pending	kind=CAPABILITY_PROMOTION	tenant_id=t2	limit=0
+prop	p35_2	NEW_SOURCE	HIGH	none	-	-	2026-01-01T00:03:28+00:00	2026-02-13T20:30:30+00:00	title
+execute	p35_4	bot
+requires	none	CAPABILITY_ARCHIVE
+now	2026-02-13T20:01:00+00:00
+decide	p35_1	DEFERRED	admin	-	-
+prop	p35_3	SECRET_ROTATION	HIGH	high	k2	-	2026-01-01T00:03:29+00:00	2026-02-13T20:11:00+00:00	title
+now	2026-02-13T20:06:00+00:00
+decide	p35_3	REJECTED	admin	ok	-
+decisions	limit=100
+now	2026-02-13T20:11:00+00:00
+decide	p35_2	APPROVED	admin	ok	scope-a
+execute	p35_2	bot
+now	2026-02-13T20:41:00+00:00
+prop	p35_c209	NEW_SOURCE	MEDIUM	medium	k3	-	2026-01-01T00:03:30+00:00	2026-02-14T20:41:00+00:00	title
+requires	none	NEW_SOURCE
+prop	p35_0	CAPABILITY_PROMOTION	LOW	none	k1	t2	2026-01-01T00:03:31+00:00	2026-02-14T20:41:00+00:00	title
+decisions	limit=1
+pending	priority=MEDIUM	tenant_id=t2	limit=3
+now	2026-02-13T20:46:00+00:00
+decide	p35_2	MAYBE	admin	-	-
+decisions	limit=1
+execute	p35_3	bot
+now	2026-02-13T20:46:30+00:00
+decide	p35_3	DEFERRED	admin	-	scope-a
+reset
+now	2026-02-15T00:00:00+00:00
+requires	medium	LEARNING_PROPOSAL
+prop	p36_4	NEW_CAPABILITY	LOW	privileged	k1	t2	2026-01-01T00:03:32+00:00	2026-02-14T23:50:00+00:00	title
+requires	Production	CAPABILITY_ARCHIVE
+now	2026-02-15T00:00:30+00:00
+decide	p36_4	APPROVED	admin	-	-
+decisions	proposal_id=p36_1	limit=5
+requires	Production	NEW_CAPABILITY
+now	2026-02-15T00:01:00+00:00
+decide	p36_4	DEFERRED	admin	ok	-
+decisions	dedup_key=k1	limit=5
+pending	priority=CRITICAL	limit=-1
+pending	kind=NEW_CAPABILITY	limit=-1
+now	2026-02-15T00:06:00+00:00
+decide	p36_1	REJECTED	admin	-	scope-a
+prop	p36_3	NEW_CAPABILITY	MEDIUM	high	-	t1	2026-01-01T00:03:33+00:00	2026-02-14T23:56:00+00:00	title
+prop	p36_4	SECRET_ROTATION	LOW	medium	k1	-	2026-01-01T00:03:34+00:00	2026-02-16T00:06:00+00:00	title
+decisions	dedup_key=k1	limit=5
+now	2026-02-15T00:06:01+00:00
+decide	p36_2	REJECTED	admin	ok	scope-a
+decisions	proposal_id=p36_0	limit=1
+execute	p36_4	bot
+now	2026-02-15T00:06:02+00:00
+decide	p36_3	APPROVED	admin	-	scope-a
+pending	kind=NEW_SOURCE	priority=HIGH	tenant_id=t2	limit=50
+now	2026-02-15T00:07:02+00:00
+prop	p36_c214	SECRET_ROTATION	MEDIUM	medium	k1	-	2026-01-01T00:03:35+00:00	2026-02-16T00:07:02+00:00	title
+prop	p36_0	DB_MIGRATION	CRITICAL	none	k3	t1	2026-01-01T00:03:36+00:00	2026-02-15T00:37:02+00:00	title
+now	2026-02-15T00:37:02+00:00
+prop	p36_c216	HIGH_RISK_ACTION	MEDIUM	privileged	k1	-	2026-01-01T00:03:37+00:00	2026-02-16T00:37:02+00:00	title
+requires	high	HIGH_RISK_ACTION
+requires	medium	LEARNING_PROPOSAL
+pending	kind=CAPABILITY_ARCHIVE	limit=3
+pending	priority=MEDIUM	limit=-1
+now	2026-02-15T00:37:03+00:00
+decide	p36_4	REJECTED	admin	-	scope-a
+decisions	dedup_key=k3	limit=100
+get	p36_3
+now	2026-02-15T00:37:04+00:00
+decide	p36_3	REJECTED	admin	ok	-
+pending	kind=CAPABILITY_ARCHIVE	limit=0
+execute	p36_3	bot
+get	p36_4
+reset
+now	2026-02-16T06:00:00+00:00
+prop	p37_0	NEW_CAPABILITY	MEDIUM	low	-	-	2026-01-01T00:03:38+00:00	2026-02-16T06:10:00+00:00	title
+decisions	proposal_id=p37_4	limit=100
+prop	p37_0	NEW_CAPABILITY	LOW	Production	k2	-	2026-01-01T00:03:39+00:00	2026-02-16T05:50:00+00:00	title
+decisions	limit=1
+execute	p37_0	bot
+pending	kind=DB_MIGRATION	priority=CRITICAL	limit=50
+prop	p37_3	DB_MIGRATION	MEDIUM	none	k2	-	2026-01-01T00:03:40+00:00	2026-02-16T05:50:00+00:00	title
+prop	p37_4	NEW_SOURCE	MEDIUM	medium	k3	t1	2026-01-01T00:03:41+00:00	2026-02-17T06:00:00+00:00	title
+pending	kind=NEW_CAPABILITY	priority=MEDIUM	limit=3
+prop	p37_1	CAPABILITY_ARCHIVE	CRITICAL	none	k1	-	2026-01-01T00:03:42+00:00	2026-02-16T06:30:00+00:00	title
+execute	p37_4	bot
+get	p37_1
+get	p37_1
+decisions	limit=1
+prop	p37_4	DB_MIGRATION	MEDIUM	medium	k3	t2	2026-01-01T00:03:43+00:00	2026-02-16T06:10:00+00:00	title
+prop	p37_2	DB_MIGRATION	HIGH	medium	k3	t1	2026-01-01T00:03:44+00:00	2026-02-17T06:00:00+00:00	title
+requires	privileged	HIGH_RISK_ACTION
+decisions	limit=5
+requires	medium	DB_MIGRATION
+decisions	dedup_key=k2	limit=1
+prop	p37_3	CAPABILITY_ARCHIVE	HIGH	destructive	k3	t1	2026-01-01T00:03:45+00:00	2026-02-16T06:30:00+00:00	title
+requires	privileged	CAPABILITY_PROMOTION
+pending	tenant_id=t1	limit=0
+pending	priority=CRITICAL	limit=50
+now	2026-02-16T06:00:01+00:00
+decide	p37_3	APPROVED	admin	-	scope-a
+now	2026-02-16T07:06:41+00:00
+prop	p37_1	SECRET_ROTATION	LOW	low	k1	-	2026-01-01T00:03:46+00:00	2026-02-16T06:56:41+00:00	title
+prop	p37_2	SECRET_ROTATION	HIGH	medium	-	t2	2026-01-01T00:03:47+00:00	2026-02-16T06:56:41+00:00	title
+prop	p37_0	CAPABILITY_PROMOTION	CRITICAL	privileged	k2	t1	2026-01-01T00:03:48+00:00	2026-02-16T06:56:41+00:00	title
+get	p37_2
+requires	low	DB_MIGRATION
+reset
+now	2026-02-17T12:00:00+00:00
+pending	kind=SECRET_ROTATION	limit=50
+requires	critical	SECRET_ROTATION
+pending	limit=1
+prop	p38_0	DB_MIGRATION	LOW	destructive	-	t1	2026-01-01T00:03:49+00:00	2026-02-18T12:00:00+00:00	title
+prop	p38_2	DB_MIGRATION	CRITICAL	low	-	-	2026-01-01T00:03:50+00:00	2026-02-17T12:10:00+00:00	title
+pending	limit=-1
+prop	p38_1	NEW_SOURCE	HIGH	none	-	t2	2026-01-01T00:03:51+00:00	2026-02-17T12:10:00+00:00	title
+now	2026-02-17T13:00:00+00:00
+pending	tenant_id=t1	limit=50
+get	p38_3
+requires	Production	CAPABILITY_ARCHIVE
+pending	priority=HIGH	limit=-1
+now	2026-02-17T13:01:00+00:00
+now	2026-02-17T13:06:00+00:00
+decide	p38_0	REJECTED	admin	-	scope-a
+now	2026-02-17T13:07:00+00:00
+prop	p38_c231	HIGH_RISK_ACTION	HIGH	privileged	k1	-	2026-01-01T00:03:52+00:00	2026-02-18T13:07:00+00:00	title
+prop	p38_4	DEPLOYMENT	HIGH	high	k1	-	2026-01-01T00:03:53+00:00	2026-02-17T13:17:00+00:00	title
+requires	Production	LEARNING_PROPOSAL
+now	2026-02-17T13:08:00+00:00
+prop	p38_c233	NEW_CAPABILITY	LOW	none	k1	-	2026-01-01T00:03:54+00:00	2026-02-18T13:08:00+00:00	title
+prop	p38_1	CAPABILITY_ARCHIVE	MEDIUM	low	k2	-	2026-01-01T00:03:55+00:00	2026-02-18T13:08:00+00:00	title
+now	2026-02-17T13:28:00+00:00
+decisions	limit=100
+pending	kind=HIGH_RISK_ACTION	limit=50
+decisions	limit=5
+prop	p38_0	CAPABILITY_ARCHIVE	LOW	critical	k1	t2	2026-01-01T00:03:56+00:00	2026-02-18T13:28:00+00:00	title
+pending	limit=-1
+pending	limit=0
+reset
+now	2026-02-18T18:00:00+00:00
+prop	p39_3	DB_MIGRATION	MEDIUM	high	k3	t1	2026-01-01T00:03:57+00:00	2026-02-18T18:10:00+00:00	title
+prop	p39_0	NEW_CAPABILITY	MEDIUM	privileged	-	-	2026-01-01T00:03:58+00:00	2026-02-18T17:50:00+00:00	title
+prop	p39_4	NEW_CAPABILITY	LOW	destructive	k1	t2	2026-01-01T00:03:59+00:00	2026-02-18T17:50:00+00:00	title
+requires	medium	NEW_SOURCE
+decisions	dedup_key=k3	limit=5
+now	2026-02-18T18:05:00+00:00
+decide	p39_4	REJECTED	admin	-	scope-a
+get	p39_2
+requires	low	HIGH_RISK_ACTION
+requires	Production	CAPABILITY_ARCHIVE
+prop	p39_3	CAPABILITY_PROMOTION	LOW	low	-	t2	2026-01-01T00:04:00+00:00	2026-02-19T18:05:00+00:00	title
+execute	p39_4	bot
+prop	p39_1	NEW_CAPABILITY	LOW	none	k1	t2	2026-01-01T00:04:01+00:00	2026-02-18T18:35:00+00:00	title
+execute	p39_0	bot
+requires	low	DB_MIGRATION
+prop	p39_2	CAPABILITY_PROMOTION	HIGH	low	k1	t1	2026-01-01T00:04:02+00:00	2026-02-19T18:05:00+00:00	title
+get	p39_4
+decisions	limit=5
+execute	p39_3	bot
+get	p39_1
+prop	p39_2	DEPLOYMENT	CRITICAL	high	k1	-	2026-01-01T00:04:03+00:00	2026-02-18T18:15:00+00:00	title
+pending	kind=DEPLOYMENT	priority=LOW	tenant_id=t2	limit=50
+now	2026-02-18T18:05:01+00:00
+decide	p39_3	REJECTED	admin	ok	scope-a
+prop	p39_0	CAPABILITY_ARCHIVE	MEDIUM	high	k3	t1	2026-01-01T00:04:04+00:00	2026-02-19T18:05:01+00:00	title
+prop	p39_4	DB_MIGRATION	HIGH	Production	-	t1	2026-01-01T00:04:05+00:00	2026-02-19T18:05:01+00:00	title
+get	p39_4
+pending	limit=-1
+now	2026-02-18T18:35:01+00:00
+prop	p39_c245	DEPLOYMENT	MEDIUM	Production	k2	-	2026-01-01T00:04:06+00:00	2026-02-19T18:35:01+00:00	title
+decisions	proposal_id=p39_4	limit=5
+get	p39_3
+bogus
