@@ -1,0 +1,59 @@
+/// Port of `apps/core/utils/api_tracker.py` (supremeai @ 9d5065c): `APITracker.record` and `get_recent`.
+/// Float fields (`cost`, `latency_ms`, `timestamp`) are carried as their text: this module does no arithmetic on
+/// them, and the parity driver prints them with `repr` (canonical float text in the corpus).
+/// The module-level singleton (`_tracker`, `get_tracker`) is out of slice: the tracker is passed as a value.
+namespace api_tracker
+
+pub struct APICallRecord {
+    pub provider: str,
+    pub model: str,
+    pub tokens: u64,
+    pub cost: str,
+    pub latency_ms: str,
+    pub timestamp: str,
+    pub success: bool,
+    pub error: Option<str>,
+}
+
+pub struct APITracker {
+    pub records: Vec<APICallRecord>,
+}
+
+pub fn APITracker.empty() -> APITracker {
+    let records: Vec<APICallRecord> = []
+    APITracker { records: records }
+}
+
+/// `record(record)`: append. Returns the new tracker (the port is functional).
+pub fn APITracker.record(t: APITracker, rec: APICallRecord) -> APITracker {
+    let out: Vec<APICallRecord> = []
+    let i: u64 = 0
+    while i < t.records.len() {
+        out.push(t.records[i].clone())
+        i = i + 1
+    }
+    out.push(rec.clone())
+    APITracker { records: out }
+}
+
+/// `get_recent(limit)` = `records[-limit:]`. `negative` is the sign of the Python limit and `limit` its magnitude.
+/// Python slicing rules: a positive limit keeps the last `limit` records (all of them when `limit` > count); a
+/// zero limit is `records[-0:]`, which is EVERY record; a negative limit `-k` is `records[k:]`, which drops the
+/// first `k` records.
+pub fn APITracker.get_recent(t: APITracker, limit: u64, negative: bool) -> Vec<APICallRecord> {
+    let n = t.records.len()
+    let start: u64 = if negative {
+        if limit < n { limit } else { n }
+    } else if limit == 0 {
+        0
+    } else {
+        if limit < n { n - limit } else { 0 }
+    }
+    let out: Vec<APICallRecord> = []
+    let i: u64 = start
+    while i < n {
+        out.push(t.records[i].clone())
+        i = i + 1
+    }
+    out
+}

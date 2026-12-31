@@ -13,6 +13,15 @@
 ///   is_test | is_admin | is_autofix             -> bool=true|false
 ///   supa_url | supa_key | db_url                -> str=VALUE
 ///   plat<TAB>DOCKER(0|1)<TAB>HOST               -> plat=... (detect_platform; "-" is None)
+///   model<TAB>RAW|-                             -> model=LABEL   (get_model_display_name)
+///   provider<TAB>RAW|-                          -> provider=NAME (get_provider_display_name)
+///   clock<TAB>SEC<TAB>US                        -> clock (sets now: whole seconds and microseconds, UTC)
+///   iso | ts | now_tu                           -> iso=... | ts=... | now=... (timestamps, time_utils)
+///   expiry<TAB>MIN<TAB>SEC<TAB>HOURS            -> expiry=... (time_utils.utc_expiry)
+///   ensure                                      -> ensure=... (time_utils.ensure_aware of a naive now)
+///   rec<TAB>PROV<TAB>MODEL<TAB>TOKENS<TAB>COST<TAB>LAT<TAB>TS<TAB>SUCC(0|1)<TAB>ERR|-  -> rec
+///   reset                                       -> reset (empty tracker)
+///   recent<TAB>LIMIT                            -> recent=... | recent=none (records[-limit:], ";" separated)
 namespace utils_harness
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
@@ -112,6 +121,33 @@ priv fn info_line(p: platform_detect.PlatformInfo) -> str {
     "plat=${p.platform}|prod=${prod}|host=${p.hostname}|region=${loc}|ext=${ext}|url=${url}|feat=${feats}"
 }
 
+priv fn rec_line(r: api_tracker.APICallRecord) -> str {
+    let err = match r.error.clone() {
+        .Some(e) => e,
+        .None => "-",
+    }
+    let ok = plain_bool(r.success)
+    let tok = "${r.tokens}"
+    "${r.provider}|${r.model}|${tok}|${r.cost}|${r.latency_ms}|${r.timestamp}|${ok}|${err}"
+}
+
+priv fn recs_text(xs: Vec<api_tracker.APICallRecord>) -> str {
+    if xs.len() == 0 {
+        return "recent=none"
+    }
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("recent=")
+    let i: u64 = 0
+    while i < xs.len() {
+        if i > 0 {
+            buf.push_str(";")
+        }
+        buf.push_str(rec_line(xs[i].clone()))
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
 priv fn bool_text(b: bool) -> str {
     if b {
         "bool=true"
@@ -123,6 +159,8 @@ priv fn bool_text(b: bool) -> str {
 priv fn run(text: str) -> str {
     let out = ""
     let env = utils_env.Env.empty()
+    let clk = utc_clock.Clock { sec: 0, us: 0 }
+    let tr = api_tracker.APITracker.empty()
     let pyt = false
     let s_admin = false
     let s_auto = false
@@ -171,6 +209,51 @@ priv fn run(text: str) -> str {
                 out.push(bool_text(environment.is_admin_authorized(env.clone(), s_admin)))
             } else if op == "is_autofix" {
                 out.push(bool_text(environment.is_autofix_authorized(env.clone(), s_auto)))
+            } else if op == "model" {
+                out.push("model=${branding.get_model_display_name(opt(f[1].clone()))}")
+            } else if op == "provider" {
+                out.push("provider=${branding.get_provider_display_name(opt(f[1].clone()))}")
+            } else if op == "clock" {
+                clk = utc_clock.Clock { sec: unum(f[1]), us: unum(f[2]) }
+                out.push("clock")
+            } else if op == "iso" {
+                let v = timestamps.utc_now_iso(clk.clone())
+                out.push("iso=${v}")
+            } else if op == "ts" {
+                let v = timestamps.utc_timestamp(clk.clone())
+                out.push("ts=${v}")
+            } else if op == "now_tu" {
+                let c = time_utils.utc_now(clk.clone())
+                let v = utc_clock.iso_text(c)
+                out.push("now=${v}")
+            } else if op == "expiry" {
+                let c = time_utils.utc_expiry(clk.clone(), unum(f[1]), unum(f[2]), unum(f[3]))
+                let v = utc_clock.iso_text(c)
+                out.push("expiry=${v}")
+            } else if op == "ensure" {
+                let v = time_utils.ensure_aware_iso(clk.clone())
+                out.push("ensure=${v}")
+            } else if op == "rec" {
+                let r = api_tracker.APICallRecord {
+                    provider: f[1].clone(),
+                    model: f[2].clone(),
+                    tokens: unum(f[3]),
+                    cost: f[4].clone(),
+                    latency_ms: f[5].clone(),
+                    timestamp: f[6].clone(),
+                    success: f[7] == "1",
+                    error: opt(f[8].clone()),
+                }
+                tr = api_tracker.APITracker.record(tr, r)
+                out.push("rec")
+            } else if op == "reset" {
+                tr = api_tracker.APITracker.empty()
+                out.push("reset")
+            } else if op == "recent" {
+                let lim = inum(f[1])
+                let absv: i64 = if lim < 0 { 0 - lim } else { lim }
+                let recs = api_tracker.APITracker.get_recent(tr.clone(), unum("${absv}"), lim < 0)
+                out.push(recs_text(recs))
             } else if op == "plat" {
                 out.push(info_line(platform_detect.detect_platform(env.clone(), f[1] == "1", f[2].clone())))
             } else if op == "supa_url" {

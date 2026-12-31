@@ -75,7 +75,58 @@ def plat_op_line():
     return f"plat\t{rng.randrange(2)}\t{pick(PLAT_HOSTS)}"
 
 
+MODEL_RAW = ["gpt-4", "gpt-4o", "gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4-turbo", "gpt-4-turbo-preview",
+             "gpt-3.5-turbo", "claude-3.5", "claude-3-5-sonnet", "claude-3-5-sonnet-20241022", "claude-3-5-haiku",
+             "claude-3-opus", "claude-3", "gemini-1.5-pro", "gemini-2.0-flash", "gemini-2.0-flash-exp", "gemini-pro",
+             "gemini", "deepseek-chat", "deepseek-coder", "llama3-70b-groq", "llama", "mistral", "GPT-4O", " gpt-4o ",
+             "c", "g", "gpt", "unknown-model", "foo", "", "   ", "llama-3-70b-x", "Mistral-Large"]
+PROVIDER_RAW = ["openai", "OpenAI", " anthropic ", "gemini", "google", "groq", "together", "togetherai", "azure-openai",
+                "ollama", "mistral-large", "metaplex", "meta-llama", "unknown", "", "   ", "claude", "deepseek-ai",
+                "x", "GOOGLE"]
+
+
+def brand_op_line():
+    r = rng.random()
+    if r < 0.5:
+        return f"model\t{pick(MODEL_RAW + ['-'])}"
+    return f"provider\t{pick(PROVIDER_RAW + ['-'])}"
+
+
+def _canon(x):
+    return repr(float(x))
+
+
+def time_op_line():
+    r = rng.random()
+    if r < 0.2:
+        return f"clock\t{rng.choice([0, 1, 86399, 86400, 951782400, 1798675199, 1798675200, 2000000000, 4102444800])}\t{rng.choice([0, 0, 1, 500000, 999999])}"
+    if r < 0.3:
+        return "iso"
+    if r < 0.36:
+        return "ts"
+    if r < 0.42:
+        return "now_tu"
+    if r < 0.5:
+        return f"expiry\t{rng.randint(0, 120)}\t{rng.randint(0, 120)}\t{rng.randint(0, 48)}"
+    if r < 0.55:
+        return "ensure"
+    if r < 0.62:
+        return "reset"
+    if r < 0.8:
+        prov = pick(["openai", "groq", "gemini", "-x"])
+        model = pick(["gpt-4o", "llama", "m"])
+        err = pick(["-", "timeout", "rate limit"])
+        return "rec\t" + "\t".join([prov, model, str(rng.randint(0, 5000)), _canon(rng.choice([0, 0.5, 0.0125, 3.0])),
+                                     _canon(rng.choice([12.5, 0, 1200.0])), _canon(rng.choice([1798675200.0, 0.0, 1.5])),
+                                     rng.choice(["0", "1"]), err])
+    return f"recent\t{rng.choice([-5, -2, -1, 0, 1, 2, 3, 100])}"
+
+
 def op_line():
+    if rng.random() < 0.12:
+        return time_op_line()
+    if rng.random() < 0.12:
+        return brand_op_line()
     if rng.random() < 0.25:
         return plat_op_line()
     if rng.random() < 0.4:

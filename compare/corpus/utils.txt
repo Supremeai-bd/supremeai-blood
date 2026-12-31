@@ -47,1203 +47,1203 @@ set	SUPABASE_SERVICE_KEY	 legacy
 supa_key
 set	DATABASE_URL	  postgres://h/d  
 db_url
-iter_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY,GOOGLE_API_KEY	2
-is_autofix
-iter	GROQ_API_KEYS	12
-iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEY,GROQ_API_KEY	12
-set	SUPABASE_SERVICE_ROLE_KEY	  production
-settings	0	1
-set	GROQ_API_KEY	dup
-db_url
-set	GEMINI_API_KEY_12	   
-unset	SUPREMEAI_CORE_URL
-plat	0	host-a
-resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	14
-iter	GROQ_API_KEYS	13
-route	12
-set	GITHUB_MODELS_API_KEY	dup
-resolve_alias	GROQ_API_KEY	-	-1
-plat	0	host-a
-ip	::1	 9.9.9.9 	2
-plat	0	build-7
-resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS,GROQ_API_KEYS	1
-plat	0	box.local
-plat	0	box.local
-set	SUPABASE_SERVICE_KEY	https://x.supabase.co/
-route	12
-iter_alias	GEMINI_API_KEY	-	1
-settings	0	0
-pytest	1
-unset	TESTING
-set	VERCEL	true
-unset	GEMINI_API_KEY_12
-route	0
-set	TESTING	Production
-set	ENV	   
-unset	GROQ_API_KEYS
-set	GEMINI_API_KEY	k1
-resolve	GITHUB_MODELS_API_KEY	3
-resolve_alias	SUPREMEAI_API_KEY	-	0
-settings	0	0
-resolve	GEMINI_API_KEY	13
-set	SUPREMEAI_API_KEY	http://x.test
-iter_alias	GEMINI_API_KEY	GROQ_API_KEYS,GOOGLE_API_KEY	13
-route	1
-db_url
-is_autofix
-unset	ENV
-iter_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY	12
-plat	1	host-a
-plat	0	host-a
-supa_url
-db_url
-unset	DATABASE_URL
-iter_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	3
-ip	10.0.0.1	  ,  	2
-is_test
-set	TESTING	1
-set	VERCEL_ENV	staging
-plat	0	box.local
-route	2
-resolve	GEMINI_API_KEY	3
-unset	SUPABASE_SERVICE_KEY
-db_url
-iter	GEMINI_API_KEY	1
-ip	::1		2
-set	RENDER_EXTERNAL_HOSTNAME	app.onrender.com
-route	0
-plat	0	box.local
-plat	1	host-a
-plat	1	host-a
-set	FIREBASE_CONFIG	1
-iter	GITHUB_MODELS_API_KEY	1
-resolve	SUPREMEAI_API_KEY	3
-set	SUPREMEAI_API_KEY	k3
-set	VERCEL_REGION	TRUE
-set	GEMINI_API_KEY_13	key-with-dash
-set	VERCEL_REGION	
-iter_alias	GEMINI_API_KEY	GROQ_API_KEYS	12
-resolve_alias	GEMINI_API_KEY	GEMINI_API_KEY	-1
-set	DATABASE_URL	  true  
-unset	GEMINI_API_KEY_2
-plat	1	build-7
-set	VERCEL_ENV	x
-is_autofix
-set	GEMINI_API_KEY_12	k2
-unset	SUPABASE_URL
-db_url
-ip	10.0.0.1	p, q	2
-iter_alias	GROQ_API_KEY	GEMINI_API_KEY	-1
-set	AUTOFIX_AUTHORIZED	no
-plat	0	host-a
-supa_url
-unset	GEMINI_API_KEY_12
-set	AUTOFIX_AUTHORIZED	test
-ip	192.168.1.9	  ,  	3
-plat	1	host-a
-plat	1	host-a
-supa_url
-plat	0	box.local
-set	GEMINI_API_KEY_2	key-with-dash
-unset	GCLOUD_PROJECT
-set	GEMINI_API_KEY	https://llm.example.com/v1
-supa_key
-is_autofix
-plat	0	box.local
-plat	1	host-a
-route	12
-set	GITHUB_MODELS_API_KEY	x
-set	SUPREMEAI_CORE_URL	http://x.test
-plat	1	build-7
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	13
-plat	1	box.local
-set	SUPABASE_URL	 postgres://u@h/db 
-resolve_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	13
-pytest	1
-resolve	GEMINI_API_KEY	14
-ip	10.0.0.1	1.2.3.4, 5.6.7.8	3
-pytest	0
-set	VERCEL_ENV	srv-1
-settings	0	1
-set	SUPABASE_SERVICE_ROLE_KEY	
-set	SUPABASE_URL	 postgres://u@h/db 
-db_url
-iter_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	14
-pytest	0
-route	14
-set	SUPABASE_SERVICE_KEY	no
-set	GEMINI_API_KEY_2	   
-iter	GEMINI_API_KEY	1
-ip	10.0.0.1	1.2.3.4, 5.6.7.8	4
-set	DATABASE_URL	no
-plat	1	build-7
-resolve_alias	GEMINI_API_KEY	-	-1
-route	0
-resolve	GITHUB_MODELS_API_KEY	1
-db_url
-plat	1	build-7
-ip	10.0.0.1	 9.9.9.9 	0
-plat	0	build-7
-unset	SUPREMEAI_API_KEY
-iter	GEMINI_API_KEY	12
-set	GROQ_API_KEY	k2
-is_test
-set	ENV	Production
-route	14
-settings	0	0
-set	GROQ_API_KEY	http://x.test
-route	13
-route	14
-iter	GOOGLE_API_KEY	12
-is_autofix
-set	SUPABASE_URL	yes
-set	GEMINI_API_KEY	k3
-resolve	GROQ_API_KEYS	3
-iter	GEMINI_API_KEY	0
-ip	10.0.0.1		2
-set	RENDER_SERVICE_ID	  
-set	GEMINI_API_KEY_1	k3
-resolve	GROQ_API_KEYS	3
-set	SUPABASE_SERVICE_KEY	/
-set	SUPABASE_SERVICE_ROLE_KEY	yes
-iter	SUPREMEAI_API_KEY	2
-plat	0	box.local
-set	SUPABASE_SERVICE_ROLE_KEY	https://x.supabase.co//
-is_test
-resolve	GEMINI_API_KEY	0
-unset	VERCEL_URL
-iter	SUPREMEAI_API_KEY	1
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	2
-supa_url
-set	RUNNER_NAME	
-set	SUPREMEAI_API_KEY_1	
-set	GEMINI_API_KEY_2	https://core.example.com/
-iter	SUPREMEAI_API_KEY	-1
-resolve	GROQ_API_KEYS	3
-db_url
-set	GROQ_API_KEYS	/
-set	RUNNER_NAME	true
-resolve_alias	GEMINI_API_KEY	GEMINI_API_KEY,GROQ_API_KEYS	-1
-plat	1	host-a
-set	SUPREMEAI_API_KEY_1	k2
-unset	GROQ_API_KEY
-is_admin
-set	SUPABASE_URL	0
-is_admin
-unset	TESTING
-is_autofix
-resolve_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEYS	13
-plat	1	build-7
-iter	GEMINI_API_KEY	13
-set	SUPREMEAI_CORE_URL	k5
-ip	192.168.1.9	  ,  	0
-iter	GROQ_API_KEY	0
-supa_key
-set	AUTOFIX_AUTHORIZED	0
-set	RENDER_SERVICE_ID	TRUE
-ip	192.168.1.9	p, q	0
-supa_key
-ip	10.0.0.1	  ,  	1
-set	RENDER_ENV	  
-plat	0	box.local
-unset	FUNCTIONS_EMULATOR
-set	SUPABASE_SERVICE_KEY	 postgres://u@h/db 
-plat	1	box.local
-set	GROQ_API_KEY_3	https://core.example.com/
-resolve	GROQ_API_KEY	2
-is_autofix
-iter_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GEMINI_API_KEY	-1
-set	SUPABASE_URL	https://x.supabase.co//
-iter_alias	GEMINI_API_KEY	GROQ_API_KEY	13
-plat	0	box.local
-ip	::1	a, b, c, d	2
-supa_key
-set	GEMINI_API_KEY_12	k2
-set	SUPABASE_SERVICE_KEY	
-set	GOOGLE_API_KEY	key-with-dash
-iter	GROQ_API_KEYS	3
-ip	192.168.1.9	a, b, c, d	2
-ip	10.0.0.1	 9.9.9.9 	4
-set	GEMINI_API_KEY_2	dup
-set	SUPREMEAI_CORE_URL	dup
-set	SUPREMEAI_LLM_ENDPOINT	k1
-set	SUPABASE_URL	0
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	0
-set	SUPREMEAI_API_KEY_1	k1
-iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS,GROQ_API_KEY	-1
-unset	DATABASE_URL
-pytest	0
-set	GROQ_API_KEY_3	  k4  
-set	SUPABASE_URL	  production
-route	0
-route	-1
-settings	0	0
-is_admin
-set	SUPREMEAI_CORE_URL	
-resolve_alias	GITHUB_MODELS_API_KEY	-	14
-unset	GITHUB_ACTIONS
-set	GROQ_API_KEYS	key-with-dash
-resolve	GEMINI_API_KEY	3
-set	SUPABASE_SERVICE_KEY	no
-unset	ADMIN_AUTHORIZED
-resolve_alias	GROQ_API_KEY	-	12
-set	AUTOFIX_AUTHORIZED	production
-resolve	GROQ_API_KEYS	14
-db_url
-unset	FUNCTIONS_EMULATOR
-is_admin
-plat	0	build-7
-iter_alias	GROQ_API_KEY	-	1
-set	GEMINI_API_KEY_13	k5
-set	SUPREMEAI_API_KEY_1	https://core.example.com/
-plat	0	host-a
-unset	DATABASE_URL
-is_test
-set	AUTOFIX_AUTHORIZED	 postgres://u@h/db 
-plat	1	box.local
-set	GITHUB_MODELS_API_KEY	
-resolve	GROQ_API_KEYS	3
-plat	0	host-a
-route	0
-db_url
-set	GROQ_API_KEYS	k1
-resolve	GROQ_API_KEY	14
-set	ADMIN_AUTHORIZED	1
-set	GEMINI_API_KEY_13	https://core.example.com/
-unset	GEMINI_API_KEY
-plat	1	build-7
-plat	0	host-a
-route	-1
-set	FIREBASE_CONFIG	us-east
-unset	CI
-resolve	GEMINI_API_KEY	-1
-resolve_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY	14
-set	AUTOFIX_AUTHORIZED	TRUE
-route	14
-is_admin
-set	RENDER_SERVICE_ID	false
-is_autofix
-is_test
-iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY	12
-resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS,GROQ_API_KEY	0
-set	DATABASE_URL	test
-set	GCLOUD_PROJECT	my-app.vercel.app
-is_test
-plat	0	build-7
-plat	1	box.local
-plat	1	build-7
-set	SUPABASE_URL	0
-pytest	1
-ip	-	1.2.3.4	3
-plat	0	box.local
-resolve	GEMINI_API_KEY	0
-unset	GITHUB_ACTIONS
-plat	0	box.local
-db_url
-route	2
-ip	192.168.1.9	1.2.3.4, 5.6.7.8	4
-plat	1	box.local
-resolve	GROQ_API_KEY	2
-route	0
-is_autofix
-iter	GEMINI_API_KEY	3
-pytest	0
-settings	1	0
-set	SUPREMEAI_CORE_URL	key-with-dash
-iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	14
-set	SUPREMEAI_API_KEY_1	dup
-set	GEMINI_API_KEY	   
-set	GITHUB_ACTIONS	x
-plat	0	build-7
-db_url
-plat	0	host-a
-set	SUPABASE_SERVICE_ROLE_KEY	https://x.supabase.co/
-iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS	-1
-iter	GOOGLE_API_KEY	2
-set	ENV	postgres://u@h/db
-resolve_alias	GROQ_API_KEY	-	2
-resolve_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY	13
-set	SUPREMEAI_API_KEY_1	x
-is_test
-set	DATABASE_URL	 postgres://u@h/db 
-plat	1	host-a
-iter_alias	GROQ_API_KEY	-	13
-set	GROQ_API_KEYS_1	http://x.test
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY,GROQ_API_KEYS	12
-plat	1	host-a
-settings	0	1
-set	SUPABASE_URL	1
-set	GITHUB_MODELS_API_KEY	   
-plat	1	host-a
-set	SUPABASE_SERVICE_KEY	yes
-set	GEMINI_API_KEY_13	key-with-dash
-unset	SUPREMEAI_LLM_ENDPOINT
-iter	GEMINI_API_KEY	13
-set	GOOGLE_API_KEY	key-with-dash
-set	GEMINI_API_KEY_2	abc123
-plat	1	build-7
-resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS	1
-supa_url
-ip	-	x,,y	1
-resolve	GOOGLE_API_KEY	13
-plat	0	build-7
-set	VERCEL_URL	false
-is_admin
-plat	1	box.local
-set	ENV	srv-1
-set	GCLOUD_PROJECT	
-iter	GITHUB_MODELS_API_KEY	12
-resolve_alias	GROQ_API_KEY	GEMINI_API_KEY,GEMINI_API_KEY	1
-plat	1	box.local
-set	SUPABASE_SERVICE_KEY	staging
-set	GEMINI_API_KEY	https://core.example.com/
-plat	1	box.local
-iter	GEMINI_API_KEY	1
-db_url
-iter	GROQ_API_KEYS	0
-set	GROQ_API_KEYS_1	/
-is_autofix
-set	RENDER_SERVICE_ID	  
-settings	0	0
-route	-1
-supa_url
-set	RENDER_SERVICE_ID	production
-resolve_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GOOGLE_API_KEY	2
-supa_key
-plat	1	host-a
-set	RENDER_SERVICE_ID	app.onrender.com
-set	GROQ_API_KEY	/
-unset	ADMIN_AUTHORIZED
-iter_alias	GROQ_API_KEY	-	3
-set	GROQ_API_KEYS	k5
-set	SUPABASE_SERVICE_KEY	postgres://u@h/db
-unset	AUTOFIX_AUTHORIZED
-set	SUPABASE_SERVICE_ROLE_KEY	/
-set	GITHUB_MODELS_API_KEY	key-with-dash
-settings	1	1
-iter	GEMINI_API_KEY	12
-set	VERCEL	  
-plat	1	box.local
-db_url
-plat	0	build-7
-route	3
-plat	1	build-7
-ip	::1	1.2.3.4	3
-iter_alias	GEMINI_API_KEY	-	0
-resolve_alias	GEMINI_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	1
-route	-1
-route	3
-set	SUPREMEAI_API_KEY	key-with-dash
-set	TESTING	True
-is_test
-is_autofix
-ip	::1	1.2.3.4, 5.6.7.8	3
-set	GEMINI_API_KEY_1	dup
-iter	GROQ_API_KEYS	3
-ip	-	a, b, c, d	0
-set	VERCEL_ENV	app.onrender.com
-unset	GROQ_API_KEYS
-db_url
-set	VERCEL	  
-pytest	0
-resolve	GROQ_API_KEYS	2
-iter	GEMINI_API_KEY	-1
-iter	GROQ_API_KEY	13
-set	GOOGLE_API_KEY	key-with-dash
-resolve	GROQ_API_KEY	3
-is_test
-set	RENDER_SERVICE_ID	
-set	TESTING	TRUE
-unset	FUNCTIONS_EMULATOR
-iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEY,GOOGLE_API_KEY	1
-set	GITHUB_MODELS_API_KEY	dup
-settings	1	0
-unset	DATABASE_URL
-unset	GOOGLE_API_KEY
-set	SUPABASE_URL	True
-iter	GROQ_API_KEYS	14
-set	RENDER_SERVICE_ID	app.onrender.com
-plat	1	host-a
-set	GROQ_API_KEY	k3
-set	SUPREMEAI_LLM_ENDPOINT	k5
-is_admin
-pytest	1
-unset	VERCEL_REGION
-unset	GROQ_API_KEY
-is_test
-plat	1	box.local
-route	13
-set	ENV	Production
-set	GROQ_API_KEYS_1	dup
-plat	0	host-a
-ip	-	 9.9.9.9 	4
-iter_alias	GEMINI_API_KEY	-	-1
-is_autofix
-set	SUPREMEAI_API_KEY	x
-set	VERCEL_ENV	1
-unset	GCLOUD_PROJECT
-set	ENV	
-plat	0	build-7
-unset	GROQ_API_KEY_3
-resolve_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY	3
-iter	GOOGLE_API_KEY	1
-iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY	14
-plat	1	build-7
-set	AUTOFIX_AUTHORIZED	staging
-set	DATABASE_URL	Production
-plat	1	build-7
-iter	GROQ_API_KEY	3
-set	SUPABASE_SERVICE_ROLE_KEY	0
-resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	14
-set	ENV	True
-set	VERCEL	my-app.vercel.app
-set	GEMINI_API_KEY	x
-plat	0	box.local
-unset	AUTOFIX_AUTHORIZED
-unset	GROQ_API_KEYS
-supa_url
-set	GROQ_API_KEY	k1
-set	TESTING	   
-set	TESTING	TRUE
-supa_key
-iter	GITHUB_MODELS_API_KEY	0
-route	1
-iter	GEMINI_API_KEY	12
-is_test
-set	SUPABASE_SERVICE_KEY	 x/ 
-is_test
-iter_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	2
-set	ADMIN_AUTHORIZED	yes
-unset	SUPABASE_SERVICE_KEY
-resolve_alias	SUPREMEAI_API_KEY	-	1
-plat	0	host-a
-settings	0	0
-is_test
-plat	1	box.local
-plat	0	host-a
-resolve_alias	GROQ_API_KEY	-	1
-set	SUPABASE_SERVICE_ROLE_KEY	postgres://u@h/db
-is_admin
-set	GCLOUD_PROJECT	dev
-is_admin
-resolve_alias	SUPREMEAI_API_KEY	-	1
-ip	192.168.1.9	1.2.3.4	2
-resolve_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY	1
-iter_alias	SUPREMEAI_API_KEY	-	14
-set	SUPREMEAI_LLM_ENDPOINT	k1
-unset	ENV
-set	RENDER_EXTERNAL_HOSTNAME	TRUE
-route	12
-ip	192.168.1.9	p, q	1
-plat	1	build-7
-plat	0	build-7
-plat	0	host-a
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	3
-is_admin
-set	SUPABASE_URL	 x/ 
-set	RENDER_SERVICE_ID	my-app.vercel.app
-resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	12
-resolve_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY,GROQ_API_KEY	1
-resolve_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEY	0
-iter	GEMINI_API_KEY	12
-set	GEMINI_API_KEY_1	  k4  
-resolve	GEMINI_API_KEY	13
-db_url
-resolve	GEMINI_API_KEY	2
-set	SUPABASE_SERVICE_ROLE_KEY	TRUE
-set	SUPREMEAI_LLM_ENDPOINT	k2
-set	GROQ_API_KEYS	
-set	SUPABASE_SERVICE_KEY	 postgres://u@h/db 
-iter	SUPREMEAI_API_KEY	3
-db_url
-set	SUPREMEAI_CORE_URL	k5
-set	GEMINI_API_KEY_1	
-set	SUPABASE_SERVICE_KEY	https://x.supabase.co/
-iter_alias	GEMINI_API_KEY	-	1
-set	CI	app.onrender.com
-iter	GEMINI_API_KEY	0
-iter	GITHUB_MODELS_API_KEY	12
-ip	192.168.1.9	p, q	0
-set	RENDER_ENV	true
-is_autofix
-set	RUNNER_NAME	app.onrender.com
-set	FUNCTIONS_EMULATOR	  
-unset	GROQ_API_KEY_3
-unset	GROQ_API_KEYS
-iter	GEMINI_API_KEY	2
-route	1
-set	SUPABASE_SERVICE_KEY	
-route	3
-set	VERCEL_REGION	srv-1
-ip	10.0.0.1		3
-plat	0	build-7
-pytest	1
-set	GOOGLE_API_KEY	k2
-plat	1	build-7
-ip	10.0.0.1	1.2.3.4, 5.6.7.8	4
-iter_alias	GEMINI_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	3
-db_url
-set	GCLOUD_PROJECT	
-unset	ENV
-plat	0	build-7
-set	AUTOFIX_AUTHORIZED	staging
-set	ENV	us-east
-supa_key
-route	14
-resolve	GEMINI_API_KEY	14
-set	DATABASE_URL	production
-plat	0	host-a
-iter	GITHUB_MODELS_API_KEY	3
-route	14
-set	GEMINI_API_KEY_2	dup
-ip	::1	1.2.3.4, 5.6.7.8	1
-plat	0	host-a
-set	AUTOFIX_AUTHORIZED	1
-plat	0	host-a
-is_test
-set	VERCEL_URL	app.onrender.com
-route	0
-ip	192.168.1.9	1.2.3.4, 5.6.7.8	4
-iter	SUPREMEAI_API_KEY	13
-is_admin
-set	ENV	 postgres://u@h/db 
-plat	1	box.local
-resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	12
-unset	DATABASE_URL
-iter_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY	12
-iter	GEMINI_API_KEY	12
-set	GEMINI_API_KEY	https://core.example.com/
-plat	1	host-a
-plat	0	build-7
-settings	1	0
-set	SUPABASE_URL	   
-plat	0	host-a
-resolve_alias	GROQ_API_KEY	GROQ_API_KEYS,GOOGLE_API_KEY	14
-supa_url
-is_admin
-unset	GROQ_API_KEY_3
-plat	0	box.local
-plat	0	build-7
-set	VERCEL_ENV	true
-iter	GEMINI_API_KEY	2
-set	RENDER_ENV	dev
-set	GROQ_API_KEY_3	https://llm.example.com/v1
-supa_key
-plat	0	build-7
-is_admin
-set	RENDER_SERVICE_ID	my-app.vercel.app
-set	ENV	app.onrender.com
-supa_key
-db_url
-resolve	SUPREMEAI_API_KEY	2
-set	AUTOFIX_AUTHORIZED	  true  
-set	ADMIN_AUTHORIZED	production
-is_test
-set	GEMINI_API_KEY_13	key-with-dash
-set	GEMINI_API_KEY_12	key-with-dash
-settings	0	0
-iter_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	0
-supa_url
-settings	1	0
-pytest	1
-iter_alias	SUPREMEAI_API_KEY	-	14
-set	SUPABASE_SERVICE_ROLE_KEY	Production
-iter_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY,GEMINI_API_KEY	0
-iter_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	12
-plat	1	box.local
-plat	1	box.local
-route	1
-route	0
-set	TESTING	 postgres://u@h/db 
-resolve	GROQ_API_KEYS	13
 set	SUPREMEAI_API_KEY	/
-db_url
-plat	1	box.local
-route	12
-is_autofix
-resolve_alias	GEMINI_API_KEY	GOOGLE_API_KEY	-1
-set	TESTING	  true  
-plat	1	host-a
-resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEY	12
-is_admin
-unset	RENDER_SERVICE_ID
-plat	1	build-7
-set	SUPREMEAI_CORE_URL	k3
-resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	13
-settings	1	0
-plat	1	box.local
-set	GEMINI_API_KEY	x
+unset	FIREBASE_CONFIG
+unset	GROQ_API_KEYS_1
+route	13
+set	VERCEL_URL	app.onrender.com
+is_test
+plat	0	box.local
+unset	RENDER_ENV
+set	GROQ_API_KEYS_1	   
+clock	951782400	999999
+rec	-x	m	3908	0.0125	0.0	1.5	1	timeout
+iter_alias	GROQ_API_KEY	GOOGLE_API_KEY,GROQ_API_KEY	2
+is_test
+reset
+ip	::1	 9.9.9.9 	2
+ensure
+ip	10.0.0.1	1.2.3.4, 5.6.7.8	2
+set	VERCEL_REGION	true
+settings	1	1
+unset	TESTING
+provider	google
+set	VERCEL	production
+unset	TESTING
+iter	GROQ_API_KEYS	3
+unset	CI
+route	-1
+iter	GEMINI_API_KEY	13
+provider	together
+reset
+ensure
 unset	SUPREMEAI_API_KEY_1
-set	GROQ_API_KEYS	k2
 route	3
-unset	GITHUB_MODELS_API_KEY
-set	GITHUB_ACTIONS	dev
-unset	GEMINI_API_KEY
+resolve_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GROQ_API_KEY	3
+iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	0
+model	g
+resolve_alias	GEMINI_API_KEY	-	14
+route	13
+set	ENV	staging
+rec	-x	gpt-4o	2036	0.0	1200.0	1.5	0	-
+unset	RENDER_EXTERNAL_HOSTNAME
+unset	DATABASE_URL
+iter	GROQ_API_KEYS	3
+provider	   
+resolve_alias	GITHUB_MODELS_API_KEY	-	14
+is_autofix
+clock	1798675200	1
+expiry	1	49	21
+clock	86400	0
+ip	-	-	3
+plat	1	host-a
+recent	3
+resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS	2
+set	VERCEL	  
+set	SUPABASE_SERVICE_KEY	yes
+set	TESTING	 x/ 
+rec	groq	gpt-4o	915	3.0	12.5	0.0	1	timeout
+clock	1	0
+settings	0	0
+set	GROQ_API_KEYS	https://core.example.com/
+set	GROQ_API_KEYS	abc123
+is_autofix
 is_admin
-ip	10.0.0.1	-	0
+now_tu
+is_autofix
+recent	3
+plat	0	build-7
+expiry	92	53	40
+clock	1798675199	500000
+db_url
+supa_key
+resolve_alias	GEMINI_API_KEY	GOOGLE_API_KEY	1
+provider	togetherai
+iter_alias	GROQ_API_KEY	GROQ_API_KEYS,GROQ_API_KEYS	0
+set	GEMINI_API_KEY_12	dup
+plat	1	host-a
+plat	1	host-a
+unset	GROQ_API_KEYS
+plat	0	box.local
+unset	RENDER_EXTERNAL_HOSTNAME
+set	GEMINI_API_KEY	https://llm.example.com/v1
+set	GOOGLE_API_KEY	  k4  
+set	DATABASE_URL	https://x.supabase.co//
+now_tu
+set	GITHUB_MODELS_API_KEY	x
+plat	0	box.local
+set	GROQ_API_KEY_3	abc123
+provider	meta-llama
+recent	2
+iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEY,GROQ_API_KEY	12
+iter	GROQ_API_KEY	0
+resolve	GEMINI_API_KEY	14
+supa_key
+is_test
+set	GROQ_API_KEYS	x
+unset	VERCEL_URL
+unset	GCLOUD_PROJECT
+resolve_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	14
+set	GROQ_API_KEYS_1	x
+plat	1	box.local
+unset	RENDER_ENV
+unset	DATABASE_URL
+provider	metaplex
+now_tu
+pytest	0
+clock	2000000000	999999
+provider	azure-openai
+db_url
+supa_url
+provider	 anthropic 
+rec	openai	m	668	0.0125	1200.0	1798675200.0	1	rate limit
+set	AUTOFIX_AUTHORIZED	yes
+rec	openai	m	4188	0.0125	12.5	0.0	0	timeout
+plat	1	box.local
+set	SUPREMEAI_API_KEY_1	
+supa_url
+set	GOOGLE_API_KEY	x
+unset	ADMIN_AUTHORIZED
+reset
+set	DATABASE_URL	test
+model	gemini-1.5-pro
+resolve_alias	SUPREMEAI_API_KEY	-	2
+reset
+unset	RENDER_SERVICE_ID
+iter_alias	GEMINI_API_KEY	-	3
+iso
+settings	1	0
+expiry	87	9	1
+set	RUNNER_NAME	app.onrender.com
+set	TESTING	  production
+model	mistral
+plat	1	host-a
+unset	SUPABASE_SERVICE_ROLE_KEY
+is_admin
+pytest	0
+provider	OpenAI
+plat	1	host-a
+model	mistral
+set	GEMINI_API_KEY_1	https://core.example.com/
+unset	GROQ_API_KEY_3
+plat	0	box.local
+set	RENDER_ENV	  
+set	ENV	test
+resolve	GROQ_API_KEY	-1
+settings	1	0
+set	SUPREMEAI_LLM_ENDPOINT	  k4  
+ts
+rec	-x	m	3839	0.0125	0.0	1.5	0	timeout
+resolve_alias	GEMINI_API_KEY	GROQ_API_KEY	3
+plat	1	box.local
+provider	deepseek-ai
+resolve_alias	GITHUB_MODELS_API_KEY	-	-1
+iter	GOOGLE_API_KEY	0
+set	FIREBASE_CONFIG	false
+is_admin
+plat	0	box.local
+set	SUPABASE_URL	production
+plat	0	build-7
+set	VERCEL_ENV	1
+pytest	0
+supa_url
+resolve	GROQ_API_KEY	2
+iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	14
+provider	   
+iso
+iter	GEMINI_API_KEY	0
+set	GROQ_API_KEYS	http://x.test
+plat	1	build-7
+pytest	1
+is_test
+provider	ollama
+unset	SUPREMEAI_CORE_URL
+resolve	GITHUB_MODELS_API_KEY	1
+supa_url
+plat	1	host-a
+plat	0	host-a
+set	VERCEL	production
+iter_alias	GEMINI_API_KEY	-	0
+plat	0	box.local
+plat	1	box.local
+rec	groq	llama	3070	0.5	0.0	0.0	1	timeout
+is_test
+supa_url
+plat	0	host-a
+model	claude-3
+model	gpt-4-turbo
+set	GROQ_API_KEY_3	/
+is_admin
+recent	100
+ip	::1		4
+unset	RENDER_EXTERNAL_HOSTNAME
+provider	google
+set	AUTOFIX_AUTHORIZED	production
+supa_key
+recent	-5
+is_admin
+rec	groq	m	4546	0.0	1200.0	1798675200.0	0	timeout
+settings	1	0
+settings	0	0
+model	foo
+set	SUPREMEAI_API_KEY	x
+provider	meta-llama
+ip	192.168.1.9	-	4
+set	ADMIN_AUTHORIZED	yes
+unset	AUTOFIX_AUTHORIZED
+supa_url
+iter	GROQ_API_KEYS	-1
+set	GCLOUD_PROJECT	true
+ip	-	 9.9.9.9 	0
+is_autofix
+supa_url
+plat	0	box.local
+resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS	1
+set	GEMINI_API_KEY_13	dup
+route	14
+provider	OpenAI
+now_tu
+resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	14
+iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	0
+set	SUPABASE_URL	TRUE
+ts
+resolve	GEMINI_API_KEY	13
+is_test
+unset	GEMINI_API_KEY
+set	SUPABASE_URL	0
+ip	192.168.1.9		0
+db_url
+supa_key
+now_tu
+pytest	0
+set	GEMINI_API_KEY_12	  k4  
+is_test
+set	GITHUB_MODELS_API_KEY	  k4  
+unset	RENDER_REGION
+pytest	1
+set	GROQ_API_KEY_3	key-with-dash
+model	deepseek-coder
+ip	::1	-	2
+iter_alias	GEMINI_API_KEY	GROQ_API_KEYS,GROQ_API_KEYS	1
+is_admin
+set	SUPREMEAI_CORE_URL	  k4  
+expiry	44	38	43
+iter	GOOGLE_API_KEY	-1
+is_autofix
+set	ENV	
+iter_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	-1
+iter_alias	GROQ_API_KEY	GEMINI_API_KEY	2
+is_test
+plat	0	build-7
+set	GEMINI_API_KEY_12	x
+resolve_alias	GEMINI_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	-1
+supa_key
+model	gemini-2.0-flash-exp
+set	CI	production
+plat	0	host-a
+set	AUTOFIX_AUTHORIZED	yes
+settings	1	1
+plat	1	box.local
+set	RENDER_SERVICE_ID	x
+unset	GEMINI_API_KEY
+resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS	1
+provider	claude
+is_autofix
+is_admin
+resolve	GOOGLE_API_KEY	2
+provider	together
+supa_url
+db_url
+unset	AUTOFIX_AUTHORIZED
+unset	GROQ_API_KEYS
+supa_url
+iter	GROQ_API_KEY	12
+is_autofix
+expiry	100	114	28
+recent	-1
+settings	1	1
+supa_key
+set	TESTING	yes
+set	SUPABASE_SERVICE_ROLE_KEY	no
+supa_url
+clock	1	1
+route	2
+expiry	38	109	5
+set	TESTING	   
+plat	1	build-7
+set	SUPREMEAI_API_KEY_1	/
+unset	SUPABASE_URL
+plat	1	host-a
+plat	0	box.local
+rec	openai	llama	69	0.5	0.0	1798675200.0	1	-
+set	GROQ_API_KEYS_1	abc123
+provider	mistral-large
+clock	951782400	0
+unset	TESTING
+recent	-2
+is_test
+plat	1	build-7
+resolve	GROQ_API_KEY	2
+provider	openai
+set	GROQ_API_KEYS	dup
+plat	1	host-a
+unset	GEMINI_API_KEY
+model	c
+is_autofix
+iter	GOOGLE_API_KEY	1
+set	GCLOUD_PROJECT	staging
+set	SUPABASE_SERVICE_ROLE_KEY	TRUE
+ts
+unset	GROQ_API_KEYS
+set	SUPABASE_URL	  true  
+resolve	GROQ_API_KEY	3
+iter	GEMINI_API_KEY	12
+supa_url
+iter_alias	GEMINI_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	1
+model	gpt-4-turbo
+recent	2
+unset	SUPABASE_SERVICE_ROLE_KEY
+resolve	GROQ_API_KEY	1
+plat	0	build-7
+unset	RENDER_ENV
+unset	CI
+set	SUPABASE_SERVICE_KEY	Production
+pytest	1
+set	GROQ_API_KEY	k3
+set	ADMIN_AUTHORIZED	yes
+set	ADMIN_AUTHORIZED	 x/ 
+unset	GEMINI_API_KEY
+settings	1	1
+pytest	1
+resolve_alias	GROQ_API_KEY	GROQ_API_KEY	1
+provider	groq
+recent	0
+now_tu
+now_tu
+provider	ollama
+set	SUPREMEAI_API_KEY_1	k1
+settings	0	0
+set	RENDER_SERVICE_ID	1
+iso
+set	RENDER_SERVICE_ID	my-app.vercel.app
+set	GROQ_API_KEYS	key-with-dash
+iter_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY	3
+set	SUPABASE_SERVICE_ROLE_KEY	 x/ 
+ip	::1	1.2.3.4	4
+iter	SUPREMEAI_API_KEY	2
+now_tu
+model	gpt-3.5-turbo
+iter	GROQ_API_KEY	3
+plat	1	box.local
+resolve	GROQ_API_KEYS	13
+set	ENV	x
+clock	951782400	500000
+set	DATABASE_URL	Production
+resolve	GROQ_API_KEYS	12
+unset	GROQ_API_KEYS
+resolve_alias	GEMINI_API_KEY	-	-1
+set	VERCEL_ENV	my-app.vercel.app
+set	GEMINI_API_KEY_1	abc123
+plat	0	host-a
+route	13
+resolve	SUPREMEAI_API_KEY	0
+pytest	1
+resolve	GROQ_API_KEYS	2
+plat	0	host-a
+model	 gpt-4o 
 ip	-	a, b, c, d	1
 plat	0	box.local
-pytest	1
-plat	1	host-a
-set	FIREBASE_CONFIG	app.onrender.com
-is_test
-set	GOOGLE_API_KEY	k3
-ip	-	1.2.3.4	2
-iter	GROQ_API_KEY	14
+provider	google
+model	llama
 is_admin
-is_admin
-is_autofix
-is_autofix
-set	CI	srv-1
-set	RENDER_SERVICE_ID	TRUE
-resolve	GITHUB_MODELS_API_KEY	0
-unset	GEMINI_API_KEY
-resolve_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	0
-set	SUPABASE_SERVICE_ROLE_KEY	https://x.supabase.co/
-set	VERCEL_URL	  
-unset	GEMINI_API_KEY_13
-set	GROQ_API_KEY	x
-ip	-		0
-pytest	1
-unset	RENDER_ENV
-set	SUPABASE_URL	test
-set	GEMINI_API_KEY_13	key-with-dash
-pytest	1
-resolve_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEY	12
-resolve_alias	SUPREMEAI_API_KEY	-	13
-set	SUPREMEAI_API_KEY	  k4  
-ip	10.0.0.1	 9.9.9.9 	3
-resolve_alias	GROQ_API_KEY	GROQ_API_KEYS	1
-set	VERCEL_ENV	  
-plat	0	box.local
-is_admin
-settings	1	1
-ip	-		4
-set	GEMINI_API_KEY_13	http://x.test
-set	AUTOFIX_AUTHORIZED	  production
-iter_alias	SUPREMEAI_API_KEY	-	1
-set	GEMINI_API_KEY_13	
-iter	GROQ_API_KEYS	14
-unset	ENV
-iter	SUPREMEAI_API_KEY	0
-set	GROQ_API_KEY_3	k3
-unset	GEMINI_API_KEY_13
-set	GEMINI_API_KEY_1	x
-set	ADMIN_AUTHORIZED	   
-set	ENV	 svc-key 
-set	SUPABASE_SERVICE_KEY	  true  
-set	RUNNER_NAME	app.onrender.com
-settings	0	0
-db_url
-set	VERCEL_URL	staging
-set	SUPABASE_SERVICE_KEY	production
-plat	1	build-7
-plat	0	box.local
-iter	GROQ_API_KEY	12
-iter	GROQ_API_KEY	-1
-iter	GEMINI_API_KEY	14
-set	SUPABASE_URL	https://x.supabase.co//
-is_test
-is_admin
-plat	1	box.local
-plat	1	build-7
-set	GEMINI_API_KEY	http://x.test
-route	12
-plat	1	build-7
-settings	1	0
-ip	10.0.0.1	a, b, c, d	1
-set	GEMINI_API_KEY_13	https://core.example.com/
-ip	10.0.0.1	1.2.3.4, 5.6.7.8	3
-iter_alias	GEMINI_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	12
-plat	0	host-a
-plat	1	host-a
-set	SUPABASE_SERVICE_ROLE_KEY	TRUE
-plat	1	box.local
-is_autofix
-iter_alias	GEMINI_API_KEY	-	14
-unset	VERCEL_ENV
-plat	0	box.local
-iter_alias	SUPREMEAI_API_KEY	-	2
-db_url
-set	DATABASE_URL	 x/ 
-set	GEMINI_API_KEY_2	http://x.test
-ip	10.0.0.1	p, q	1
-resolve	GEMINI_API_KEY	14
-resolve	GROQ_API_KEY	-1
-settings	0	1
-resolve_alias	GITHUB_MODELS_API_KEY	-	13
+set	RENDER_REGION	app.onrender.com
+set	SUPREMEAI_CORE_URL	k3
+set	SUPREMEAI_LLM_ENDPOINT	  k4  
 plat	0	build-7
-ip	-	a, b, c, d	3
-ip	::1	1.2.3.4	1
-unset	GITHUB_MODELS_API_KEY
-is_admin
-set	GEMINI_API_KEY_1	   
-iter_alias	GEMINI_API_KEY	-	-1
-ip	10.0.0.1	 9.9.9.9 	2
+iso
+model	foo
 is_test
 supa_url
-plat	1	host-a
+is_admin
+now_tu
+model	gpt-4o-mini-2024-07-18
+route	12
+is_admin
+iter_alias	GROQ_API_KEY	GOOGLE_API_KEY	14
+model	gpt-4-turbo
 plat	0	build-7
+set	ENV	 postgres://u@h/db 
+recent	3
 is_test
-set	ADMIN_AUTHORIZED	no
-iter_alias	SUPREMEAI_API_KEY	-	12
-set	RENDER_EXTERNAL_HOSTNAME	us-east
-set	AUTOFIX_AUTHORIZED	  true  
-is_test
-plat	1	box.local
-iter	GEMINI_API_KEY	13
-set	GROQ_API_KEYS_1	key-with-dash
-pytest	0
-iter	GEMINI_API_KEY	14
-set	GITHUB_ACTIONS	
-route	0
-resolve_alias	GITHUB_MODELS_API_KEY	-	3
-is_autofix
+unset	ADMIN_AUTHORIZED
+iter	GROQ_API_KEYS	0
+route	12
+set	RENDER_SERVICE_ID	  
+unset	TESTING
+set	GITHUB_MODELS_API_KEY	  k4  
+set	AUTOFIX_AUTHORIZED	no
+supa_url
+plat	0	box.local
+db_url
+plat	1	build-7
+set	ADMIN_AUTHORIZED	Production
+set	ENV	True
 route	13
 plat	1	box.local
-set	GROQ_API_KEYS_1	k5
-set	RENDER_REGION	us-east
-plat	0	box.local
-plat	1	host-a
-iter	GEMINI_API_KEY	2
-db_url
-is_autofix
-resolve_alias	GEMINI_API_KEY	GEMINI_API_KEY	14
-is_admin
-is_admin
-supa_key
-iter_alias	SUPREMEAI_API_KEY	-	12
-set	GROQ_API_KEYS	key-with-dash
-plat	0	build-7
-set	GEMINI_API_KEY_13	https://llm.example.com/v1
 plat	1	build-7
-unset	VERCEL_URL
-iter_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEYS	13
-plat	1	box.local
-resolve	GEMINI_API_KEY	1
-iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS	12
-iter	GROQ_API_KEY	14
-set	ENV	yes
-set	TESTING	/
-set	TESTING	/
-resolve	GEMINI_API_KEY	1
-unset	SUPREMEAI_API_KEY
-iter	GROQ_API_KEY	1
-is_autofix
-set	DATABASE_URL	0
-set	CI	srv-1
-is_test
-set	SUPREMEAI_API_KEY_1	k3
-plat	0	box.local
-set	ENV	postgres://u@h/db
-ip	-		4
-set	GROQ_API_KEY_3	https://llm.example.com/v1
-is_test
-route	0
-is_autofix
-plat	0	box.local
-settings	1	0
-supa_url
-unset	GROQ_API_KEY_3
-set	SUPABASE_SERVICE_KEY	postgres://u@h/db
-unset	GITHUB_MODELS_API_KEY
-resolve	GROQ_API_KEY	2
-set	SUPABASE_SERVICE_ROLE_KEY	https://x.supabase.co/
-unset	SUPABASE_SERVICE_KEY
-set	SUPABASE_SERVICE_ROLE_KEY	
-set	RENDER_EXTERNAL_HOSTNAME	false
-set	SUPABASE_SERVICE_KEY	 x/ 
-set	ADMIN_AUTHORIZED	TRUE
-unset	SUPREMEAI_LLM_ENDPOINT
-unset	SUPABASE_URL
-set	RENDER_REGION	production
-plat	1	build-7
-resolve_alias	GROQ_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	12
-set	SUPABASE_SERVICE_ROLE_KEY	no
-pytest	0
-route	3
-iter_alias	GROQ_API_KEY	-	14
-supa_url
-set	GITHUB_ACTIONS	false
-iter	GEMINI_API_KEY	2
-plat	1	host-a
-set	DATABASE_URL	Production
-iter	SUPREMEAI_API_KEY	2
+ip	10.0.0.1	 9.9.9.9 	4
+unset	VERCEL
+model	g
+ip	-	p, q	1
 is_admin
-set	RUNNER_NAME	false
-set	SUPABASE_URL	TRUE
+provider	OpenAI
+iter	GOOGLE_API_KEY	12
 plat	1	host-a
-unset	SUPABASE_SERVICE_KEY
-set	GOOGLE_API_KEY	/
-pytest	1
-supa_url
-iter_alias	GROQ_API_KEY	GEMINI_API_KEY,GROQ_API_KEYS	14
-set	ENV	app.onrender.com
-is_autofix
-iter	GEMINI_API_KEY	1
-resolve_alias	GROQ_API_KEY	GROQ_API_KEYS	-1
-iter_alias	SUPREMEAI_API_KEY	-	3
-set	GCLOUD_PROJECT	srv-1
-iter	GEMINI_API_KEY	1
-set	GROQ_API_KEYS	/
-resolve	GOOGLE_API_KEY	0
-plat	0	box.local
-resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS	0
-unset	AUTOFIX_AUTHORIZED
-set	AUTOFIX_AUTHORIZED	 x/ 
-ip	::1	p, q	0
-set	GEMINI_API_KEY_2	x
-unset	RUNNER_NAME
-unset	VERCEL_REGION
-set	FIREBASE_CONFIG	staging
-set	SUPABASE_URL	/
-plat	0	build-7
-is_autofix
-plat	1	box.local
-is_autofix
-set	ADMIN_AUTHORIZED	TRUE
-is_admin
-ip	::1	  ,  	0
-supa_url
-plat	1	build-7
-unset	ENV
-set	ADMIN_AUTHORIZED	1
-resolve	GROQ_API_KEY	-1
-plat	1	host-a
-resolve	GROQ_API_KEYS	1
-iter	GOOGLE_API_KEY	14
-set	GCLOUD_PROJECT	  
-settings	0	0
-ip	::1	a, b, c, d	4
-iter	GROQ_API_KEYS	14
-iter_alias	GROQ_API_KEY	GROQ_API_KEY	0
+iso
+unset	GEMINI_API_KEY
+set	GEMINI_API_KEY_2	http://x.test
 plat	0	host-a
-resolve_alias	GITHUB_MODELS_API_KEY	-	3
-plat	1	host-a
-iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEYS	2
-resolve	SUPREMEAI_API_KEY	-1
-iter	GITHUB_MODELS_API_KEY	1
-resolve	GITHUB_MODELS_API_KEY	13
+rec	-x	m	2497	0.0	1200.0	1.5	0	rate limit
+route	0
 db_url
-set	GITHUB_MODELS_API_KEY	dup
+set	SUPABASE_URL	  production
+clock	1798675199	0
+set	AUTOFIX_AUTHORIZED	test
+recent	0
+is_autofix
+plat	0	box.local
+plat	0	box.local
 plat	1	box.local
-resolve_alias	SUPREMEAI_API_KEY	-	1
-resolve_alias	GEMINI_API_KEY	-	13
-set	TESTING	test
+is_admin
+set	GEMINI_API_KEY	
+unset	VERCEL_ENV
+set	SUPABASE_SERVICE_KEY	test
+set	AUTOFIX_AUTHORIZED	yes
+unset	VERCEL_ENV
+provider	togetherai
+plat	0	host-a
+is_test
+is_test
+set	ENV	 postgres://u@h/db 
+settings	0	0
+iter	GEMINI_API_KEY	3
+plat	1	box.local
+is_test
+set	GEMINI_API_KEY	https://core.example.com/
+rec	gemini	gpt-4o	3120	0.0	12.5	1.5	1	-
+now_tu
+ts
+unset	RENDER_SERVICE_ID
+rec	-x	gpt-4o	1444	0.0	12.5	1.5	1	timeout
+is_test
+set	SUPREMEAI_LLM_ENDPOINT	k2
+resolve_alias	SUPREMEAI_API_KEY	-	0
+iter	SUPREMEAI_API_KEY	12
+set	ADMIN_AUTHORIZED	True
+model	-
+plat	0	host-a
+model	GPT-4O
+resolve	SUPREMEAI_API_KEY	13
+provider	deepseek-ai
+resolve	SUPREMEAI_API_KEY	2
+plat	0	box.local
+model	claude-3-opus
+iter	GROQ_API_KEY	0
+is_autofix
+iter_alias	GROQ_API_KEY	GOOGLE_API_KEY,GROQ_API_KEYS	0
 supa_url
+iter	GOOGLE_API_KEY	14
+now_tu
+is_admin
+set	SUPABASE_SERVICE_ROLE_KEY	Production
 iter	GROQ_API_KEYS	0
+settings	1	1
+iter	GROQ_API_KEY	14
+route	1
+is_admin
+provider	 anthropic 
+is_admin
+set	RUNNER_NAME	true
+resolve	GROQ_API_KEYS	14
+is_autofix
+is_autofix
+supa_url
+unset	RUNNER_NAME
+set	GEMINI_API_KEY_1	  k4  
+route	14
+is_test
+plat	1	build-7
+plat	0	build-7
+iter	GOOGLE_API_KEY	13
+set	GOOGLE_API_KEY	x
+plat	1	box.local
+plat	1	box.local
+route	3
+is_test
+iter_alias	SUPREMEAI_API_KEY	-	-1
+route	3
+set	VERCEL_REGION	  
+provider	metaplex
+pytest	1
+expiry	49	66	24
+ip	10.0.0.1	x,,y	0
+ip	-	1.2.3.4, 5.6.7.8	2
+expiry	119	5	18
+plat	1	build-7
+set	RENDER_REGION	false
+route	-1
+supa_key
+resolve_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	0
+unset	RENDER_EXTERNAL_HOSTNAME
+iter	GROQ_API_KEY	2
+reset
+iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	2
+now_tu
+iter	GROQ_API_KEY	1
+model	gemini-2.0-flash-exp
+pytest	1
+iter	GOOGLE_API_KEY	14
+recent	1
+set	TESTING	test
+route	14
+supa_url
+set	GCLOUD_PROJECT	true
+settings	0	0
+plat	1	build-7
+set	CI	x
+set	GEMINI_API_KEY_13	http://x.test
+set	CI	x
+unset	ADMIN_AUTHORIZED
+iter	GROQ_API_KEYS	14
+resolve	GEMINI_API_KEY	13
+set	GROQ_API_KEY_3	k3
+ip	192.168.1.9		4
+set	RENDER_ENV	app.onrender.com
+plat	0	build-7
+plat	1	box.local
+provider	unknown
+set	GROQ_API_KEYS	k2
+set	VERCEL_URL	staging
+model	g
+provider	metaplex
+model	gpt-4o
+iter_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY	14
+expiry	49	3	26
+resolve	GEMINI_API_KEY	12
+unset	GOOGLE_API_KEY
+plat	1	build-7
+set	FIREBASE_CONFIG	TRUE
+settings	1	1
+is_admin
+set	VERCEL_REGION	production
+expiry	46	39	40
+iter	GOOGLE_API_KEY	13
+supa_url
+reset
+set	SUPABASE_SERVICE_ROLE_KEY	TRUE
+ip	-		0
+plat	1	host-a
+plat	1	box.local
+plat	0	host-a
+plat	1	box.local
+set	VERCEL_ENV	staging
+ip	192.168.1.9		4
+provider	claude
+ip	::1	1.2.3.4	3
+settings	1	0
+plat	0	build-7
+is_autofix
+set	ENV	   
+ip	10.0.0.1		1
+set	ADMIN_AUTHORIZED	 postgres://u@h/db 
+set	RENDER_EXTERNAL_HOSTNAME	us-east
+set	GROQ_API_KEYS	dup
+plat	0	host-a
+iter	GITHUB_MODELS_API_KEY	1
+is_autofix
+plat	0	box.local
+iter	GITHUB_MODELS_API_KEY	12
+provider	 anthropic 
+rec	groq	llama	1175	0.5	1200.0	1.5	0	rate limit
+model	unknown-model
+iter	GROQ_API_KEY	13
+recent	1
+db_url
+set	ENV	1
+set	GROQ_API_KEYS_1	k2
+plat	1	host-a
+provider	meta-llama
+route	2
+resolve	GITHUB_MODELS_API_KEY	3
+supa_url
+set	SUPREMEAI_API_KEY_1	k5
+resolve_alias	GEMINI_API_KEY	GEMINI_API_KEY	14
+unset	SUPREMEAI_LLM_ENDPOINT
+plat	1	build-7
+ip	192.168.1.9	x,,y	2
+resolve_alias	GROQ_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	0
+resolve	GROQ_API_KEY	0
+iter_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEYS	13
+is_autofix
+rec	groq	llama	1045	0.0125	12.5	1.5	1	rate limit
+set	RENDER_SERVICE_ID	TRUE
+unset	GROQ_API_KEYS_1
+set	TESTING	/
+set	FUNCTIONS_EMULATOR	x
+route	1
+set	GROQ_API_KEYS	x
+is_test
+unset	DATABASE_URL
+ip	192.168.1.9	1.2.3.4, 5.6.7.8	1
+set	GOOGLE_API_KEY	k2
+route	12
+is_test
+pytest	0
+provider	gemini
+provider	mistral-large
+settings	1	0
+is_test
+plat	1	host-a
+unset	RENDER_REGION
+unset	VERCEL
+iter_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY	12
+plat	0	host-a
+iter_alias	GROQ_API_KEY	-	1
+settings	1	1
+set	RENDER_REGION	production
+resolve_alias	GROQ_API_KEY	GROQ_API_KEYS,GEMINI_API_KEY	12
+unset	VERCEL_URL
+resolve	GEMINI_API_KEY	13
+supa_url
+resolve	GEMINI_API_KEY	1
+db_url
+plat	1	host-a
+plat	1	build-7
+plat	0	build-7
+plat	1	box.local
+clock	951782400	0
+set	GEMINI_API_KEY_2	k2
+resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY,GOOGLE_API_KEY	12
+supa_url
+unset	GROQ_API_KEY
+set	VERCEL_ENV	us-east
+supa_key
+clock	86399	999999
+set	ENV	
+plat	1	build-7
+set	DATABASE_URL	 x/ 
+is_test
+ip	::1	-	0
+plat	1	build-7
+set	SUPREMEAI_LLM_ENDPOINT	k2
+set	RENDER_EXTERNAL_HOSTNAME	x
+ip	10.0.0.1	-	0
+resolve	GROQ_API_KEY	12
+clock	1798675200	999999
+settings	1	0
+resolve	GROQ_API_KEYS	3
+unset	ADMIN_AUTHORIZED
+is_admin
+is_admin
+resolve_alias	GEMINI_API_KEY	GROQ_API_KEYS	1
+plat	0	box.local
+unset	GROQ_API_KEYS_1
+set	FIREBASE_CONFIG	  
+provider	
+reset
+set	RENDER_REGION	staging
+is_test
+plat	0	host-a
+set	GEMINI_API_KEY_2	https://llm.example.com/v1
+route	2
+supa_key
+expiry	8	14	9
+pytest	0
+iter	GEMINI_API_KEY	12
+unset	TESTING
+settings	1	1
+resolve_alias	GROQ_API_KEY	GOOGLE_API_KEY,GOOGLE_API_KEY	13
+iter_alias	GEMINI_API_KEY	-	2
+iter	SUPREMEAI_API_KEY	12
+db_url
+set	TESTING	test
+resolve_alias	GEMINI_API_KEY	GEMINI_API_KEY	2
+set	DATABASE_URL	postgres://u@h/db
+set	SUPABASE_SERVICE_KEY	postgres://u@h/db
+set	VERCEL_URL	srv-1
+model	   
+plat	1	box.local
+is_admin
+resolve	GROQ_API_KEY	13
+unset	GITHUB_ACTIONS
+unset	SUPREMEAI_API_KEY_1
+provider	groq
+iter_alias	GITHUB_MODELS_API_KEY	-	-1
+iter	GEMINI_API_KEY	14
+ip	::1	 9.9.9.9 	4
+resolve	GROQ_API_KEY	3
+supa_url
+rec	groq	m	2637	0.0	0.0	1.5	0	-
+iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEY	12
+ip	::1	x,,y	1
+resolve	GROQ_API_KEY	13
+rec	gemini	m	3335	3.0	12.5	0.0	1	timeout
+unset	RENDER_SERVICE_ID
+plat	0	box.local
+set	FIREBASE_CONFIG	false
+resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY,GROQ_API_KEYS	3
+provider	meta-llama
+set	VERCEL_ENV	my-app.vercel.app
+unset	GEMINI_API_KEY_1
+iter_alias	GROQ_API_KEY	-	12
+iter	GROQ_API_KEY	2
+set	SUPABASE_SERVICE_ROLE_KEY	True
+set	AUTOFIX_AUTHORIZED	  true  
+unset	GROQ_API_KEYS
+supa_url
+plat	1	build-7
+pytest	1
+set	ENV	0
+iter	GEMINI_API_KEY	0
+iso
+db_url
+iter	GROQ_API_KEY	2
+supa_url
+recent	1
+supa_key
+reset
+unset	GEMINI_API_KEY
+set	SUPREMEAI_CORE_URL	k1
+rec	gemini	gpt-4o	3190	0.0125	12.5	1.5	1	timeout
+supa_url
+set	SUPREMEAI_CORE_URL	k5
+resolve_alias	SUPREMEAI_API_KEY	-	2
+unset	RUNNER_NAME
+is_admin
+plat	0	build-7
+is_admin
+set	GROQ_API_KEY_3	k3
+plat	1	host-a
+plat	1	build-7
+iter_alias	GEMINI_API_KEY	-	2
+model	llama-3-70b-x
+iter_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	1
+set	GEMINI_API_KEY_1	http://x.test
+supa_url
+plat	1	host-a
+pytest	1
+set	VERCEL_REGION	srv-1
+set	GROQ_API_KEYS	k3
+provider	azure-openai
+clock	1798675199	0
+ts
+expiry	96	68	4
+resolve_alias	GEMINI_API_KEY	-	0
+is_test
+resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS	0
+resolve_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY	1
+resolve_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	12
+clock	0	500000
+iter_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY	2
+ip	192.168.1.9	  ,  	0
+unset	SUPABASE_SERVICE_ROLE_KEY
+provider	groq
+is_admin
+resolve	GEMINI_API_KEY	1
+resolve_alias	GITHUB_MODELS_API_KEY	-	-1
+set	GEMINI_API_KEY_12	k2
+set	DATABASE_URL	 postgres://u@h/db 
+plat	0	build-7
+iter_alias	GROQ_API_KEY	GEMINI_API_KEY,GROQ_API_KEYS	12
+set	RENDER_EXTERNAL_HOSTNAME	true
+resolve	GEMINI_API_KEY	13
+plat	1	box.local
+supa_url
+rec	groq	llama	4429	0.5	12.5	1798675200.0	0	timeout
+set	TESTING	TRUE
+ip	::1	  ,  	2
+plat	1	build-7
+is_test
+ensure
+settings	0	1
+plat	1	build-7
+clock	1	500000
+set	GROQ_API_KEY	abc123
+set	VERCEL_ENV	my-app.vercel.app
+model	claude-3-5-sonnet
+is_autofix
+settings	1	1
+set	VERCEL	false
+resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEY,GEMINI_API_KEY	2
+supa_key
+iter_alias	GROQ_API_KEY	-	3
+set	GOOGLE_API_KEY	x
+supa_url
+set	TESTING	no
+model	claude-3-opus
+unset	DATABASE_URL
+plat	0	build-7
+plat	0	box.local
+set	GCLOUD_PROJECT	  
+plat	1	host-a
+now_tu
+provider	groq
+set	AUTOFIX_AUTHORIZED	
+set	SUPABASE_SERVICE_ROLE_KEY	0
+is_test
+settings	1	1
+iter	SUPREMEAI_API_KEY	13
+set	SUPREMEAI_LLM_ENDPOINT	k2
+set	ENV	TRUE
+set	GEMINI_API_KEY_13	k2
+provider	claude
+provider	x
+provider	groq
+recent	2
+iso
+recent	100
+plat	0	build-7
+plat	0	box.local
+iter	GITHUB_MODELS_API_KEY	1
+set	ENV	staging
+ip	-	  ,  	1
 iter_alias	SUPREMEAI_API_KEY	-	2
+set	GEMINI_API_KEY_12	k5
+model	llama-3-70b-x
+model	gpt-4
+unset	SUPABASE_SERVICE_ROLE_KEY
+set	GITHUB_MODELS_API_KEY	k5
+iso
+plat	0	build-7
+set	SUPABASE_SERVICE_ROLE_KEY	0
+route	2
+resolve	GOOGLE_API_KEY	-1
+plat	0	host-a
+resolve	GEMINI_API_KEY	1
+pytest	0
+model	g
+set	AUTOFIX_AUTHORIZED	no
+set	TESTING	no
+unset	GROQ_API_KEYS_1
+resolve	GITHUB_MODELS_API_KEY	0
+is_autofix
+iter_alias	GROQ_API_KEY	-	0
+settings	1	1
+supa_key
+is_admin
+set	GROQ_API_KEYS	
+iter_alias	GROQ_API_KEY	GEMINI_API_KEY,GROQ_API_KEY	-1
+supa_url
+ip	10.0.0.1	 9.9.9.9 	0
+set	GEMINI_API_KEY_12	x
+plat	0	box.local
+route	13
+set	SUPREMEAI_LLM_ENDPOINT	http://x.test
+iter	GITHUB_MODELS_API_KEY	13
+plat	0	host-a
+is_autofix
+set	GITHUB_MODELS_API_KEY	http://x.test
+recent	-2
+clock	1798675199	1
+iter	SUPREMEAI_API_KEY	14
+set	SUPREMEAI_API_KEY_1	  k4  
+pytest	0
+set	SUPABASE_URL	staging
+unset	SUPREMEAI_LLM_ENDPOINT
+unset	GCLOUD_PROJECT
+now_tu
+resolve	GEMINI_API_KEY	2
+settings	0	0
+plat	0	host-a
+plat	0	host-a
+set	GEMINI_API_KEY_1	dup
+ip	192.168.1.9	1.2.3.4, 5.6.7.8	3
+supa_url
+route	12
+iter_alias	SUPREMEAI_API_KEY	GROQ_API_KEY	2
+ensure
+recent	100
+unset	TESTING
+plat	1	box.local
+plat	1	build-7
+iter_alias	GEMINI_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	2
+provider	together
+set	GEMINI_API_KEY_13	  k4  
+clock	86399	0
+set	AUTOFIX_AUTHORIZED	   
+is_autofix
+ip	10.0.0.1	1.2.3.4	0
+model	claude-3-5-sonnet
+is_test
+provider	mistral-large
+model	claude-3.5
+model	gemini-2.0-flash-exp
+provider	GOOGLE
+set	VERCEL_REGION	production
+is_test
+iter	GEMINI_API_KEY	14
+set	SUPABASE_URL	staging
+unset	SUPABASE_SERVICE_KEY
+set	AUTOFIX_AUTHORIZED	
+rec	gemini	llama	2866	0.0125	1200.0	1.5	1	rate limit
+plat	1	host-a
+route	0
+resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEY	12
+iter_alias	SUPREMEAI_API_KEY	-	1
+pytest	0
+recent	-1
+iter	GROQ_API_KEYS	14
+db_url
+provider	ollama
+set	TESTING	test
+unset	ENV
+iter_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY	1
+iso
+iter	GROQ_API_KEYS	0
+db_url
+resolve	SUPREMEAI_API_KEY	0
+iter_alias	SUPREMEAI_API_KEY	-	-1
+iter_alias	GROQ_API_KEY	-	12
+is_autofix
+ip	::1	1.2.3.4	3
+resolve	GROQ_API_KEYS	13
+expiry	47	22	10
+recent	0
+iter	GROQ_API_KEY	3
+model	gpt-3.5-turbo
+iso
+pytest	0
+plat	1	box.local
+is_test
+provider	deepseek-ai
+db_url
+set	GROQ_API_KEY_3	x
+unset	DATABASE_URL
+set	VERCEL_ENV	
+set	ENV	
+plat	1	build-7
+recent	-5
+iter_alias	GROQ_API_KEY	GOOGLE_API_KEY,GROQ_API_KEY	12
+pytest	1
+is_test
+unset	SUPREMEAI_LLM_ENDPOINT
+ip	10.0.0.1		0
+ip	::1	  ,  	0
+set	ENV	my-app.vercel.app
+unset	SUPABASE_SERVICE_ROLE_KEY
+is_test
+set	GEMINI_API_KEY_2	key-with-dash
+provider	x
+is_admin
+resolve_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY,GOOGLE_API_KEY	1
+iter_alias	GEMINI_API_KEY	GEMINI_API_KEY,GROQ_API_KEYS	0
+unset	VERCEL_URL
+resolve	GITHUB_MODELS_API_KEY	3
+plat	0	host-a
+settings	1	1
+clock	86399	500000
+supa_key
+set	GEMINI_API_KEY	
+ip	192.168.1.9	x,,y	1
+iso
+resolve	GEMINI_API_KEY	1
+resolve_alias	GITHUB_MODELS_API_KEY	GROQ_API_KEY,GROQ_API_KEYS	1
+plat	1	host-a
+ip	-	p, q	4
+set	ADMIN_AUTHORIZED	staging
+provider	 anthropic 
+set	SUPREMEAI_CORE_URL	http://x.test
+provider	x
+set	SUPABASE_SERVICE_ROLE_KEY	 postgres://u@h/db 
+resolve_alias	SUPREMEAI_API_KEY	GEMINI_API_KEY,GROQ_API_KEYS	14
+iter	GROQ_API_KEYS	13
+unset	CI
+set	SUPREMEAI_API_KEY	k1
+supa_url
+model	Mistral-Large
+iter_alias	GEMINI_API_KEY	-	0
+set	SUPREMEAI_API_KEY_1	abc123
+provider	
+unset	RENDER_ENV
+set	ENV	
+model	gemini-pro
+plat	1	host-a
+plat	1	build-7
+plat	0	build-7
+model	c
+set	RENDER_SERVICE_ID	my-app.vercel.app
+resolve_alias	GEMINI_API_KEY	GROQ_API_KEYS,GROQ_API_KEY	13
+recent	2
+is_admin
+set	ADMIN_AUTHORIZED	postgres://u@h/db
+set	CI	true
+unset	RENDER_REGION
+plat	0	build-7
+set	GEMINI_API_KEY	k5
+set	TESTING	Production
+set	GITHUB_MODELS_API_KEY	k1
+unset	GEMINI_API_KEY_2
+plat	1	build-7
+plat	0	build-7
+plat	1	build-7
+plat	1	build-7
+set	GITHUB_MODELS_API_KEY	dup
+set	ENV	yes
+iter_alias	GROQ_API_KEY	GEMINI_API_KEY	12
 is_admin
 iter	GITHUB_MODELS_API_KEY	14
-iter_alias	GROQ_API_KEY	GROQ_API_KEY,GOOGLE_API_KEY	0
-plat	1	host-a
-plat	1	host-a
-set	SUPABASE_SERVICE_ROLE_KEY	no
-pytest	1
-unset	SUPABASE_URL
-set	GEMINI_API_KEY_13	https://llm.example.com/v1
-set	GEMINI_API_KEY_2	http://x.test
-plat	0	box.local
-iter	GOOGLE_API_KEY	3
-plat	1	build-7
-set	GEMINI_API_KEY_13	k2
-is_test
-set	DATABASE_URL	  production
-ip	::1	 9.9.9.9 	4
-is_admin
-ip	10.0.0.1		1
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	0
-iter_alias	SUPREMEAI_API_KEY	-	0
-ip	::1	1.2.3.4, 5.6.7.8	2
-unset	GROQ_API_KEYS
-pytest	1
-ip	::1	x,,y	1
-plat	1	box.local
-resolve	GEMINI_API_KEY	3
-route	13
-settings	0	1
-resolve_alias	GROQ_API_KEY	-	0
-supa_url
-plat	0	box.local
-resolve	GROQ_API_KEY	-1
-unset	GROQ_API_KEY
-set	AUTOFIX_AUTHORIZED	postgres://u@h/db
-unset	CI
-resolve_alias	GROQ_API_KEY	GEMINI_API_KEY	14
-iter_alias	GROQ_API_KEY	-	12
-plat	1	build-7
-resolve	GITHUB_MODELS_API_KEY	12
-is_test
-pytest	1
-plat	0	host-a
-is_test
-unset	GEMINI_API_KEY_13
-is_admin
-is_test
-plat	0	box.local
 plat	0	build-7
-route	2
-ip	-	a, b, c, d	1
-set	VERCEL_URL	dev
-iter	GITHUB_MODELS_API_KEY	-1
+recent	100
+set	GOOGLE_API_KEY	key-with-dash
+provider	OpenAI
+provider	gemini
+clock	951782400	0
+is_test
 plat	1	box.local
-set	SUPREMEAI_API_KEY	x
-settings	1	1
-set	RUNNER_NAME	staging
-ip	192.168.1.9		4
-set	ADMIN_AUTHORIZED	
-set	AUTOFIX_AUTHORIZED	no
-supa_url
-db_url
-iter_alias	GEMINI_API_KEY	GROQ_API_KEYS	3
-unset	GITHUB_ACTIONS
-route	13
-supa_key
+pytest	0
+set	GEMINI_API_KEY_2	x
+set	ENV	false
 plat	0	box.local
-set	GROQ_API_KEYS	k5
-iter_alias	GROQ_API_KEY	GEMINI_API_KEY	12
-plat	0	host-a
 route	0
-set	ADMIN_AUTHORIZED	
-plat	0	build-7
-unset	GEMINI_API_KEY
-set	SUPABASE_SERVICE_ROLE_KEY	  production
-is_autofix
-set	GITHUB_MODELS_API_KEY	/
-db_url
-iter_alias	GROQ_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	2
-plat	0	build-7
-set	VERCEL_REGION	my-app.vercel.app
-plat	1	build-7
-ip	192.168.1.9	x,,y	4
-supa_url
-set	GEMINI_API_KEY_1	http://x.test
-unset	GEMINI_API_KEY
-set	SUPREMEAI_CORE_URL	  k4  
+recent	-1
+ip	::1	 9.9.9.9 	4
+set	SUPREMEAI_LLM_ENDPOINT	/
+is_test
+is_test
+unset	TESTING
+route	1
+set	GOOGLE_API_KEY	dup
+plat	1	box.local
+iter	SUPREMEAI_API_KEY	1
+clock	0	0
+iter_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEY	14
+iter	SUPREMEAI_API_KEY	2
+pytest	0
+iter	GEMINI_API_KEY	14
+unset	GOOGLE_API_KEY
+clock	86400	0
+ip	10.0.0.1	-	2
 iter_alias	GROQ_API_KEY	GROQ_API_KEYS	13
-set	GEMINI_API_KEY_12	abc123
-unset	GOOGLE_API_KEY
-set	DATABASE_URL	https://x.supabase.co/
-unset	GOOGLE_API_KEY
-ip	10.0.0.1	1.2.3.4, 5.6.7.8	2
-set	VERCEL_URL	false
-unset	RENDER_EXTERNAL_HOSTNAME
-is_test
-is_autofix
-route	-1
-set	GITHUB_MODELS_API_KEY	dup
-iter	GROQ_API_KEY	-1
-resolve_alias	SUPREMEAI_API_KEY	GROQ_API_KEYS	0
-resolve_alias	GROQ_API_KEY	GEMINI_API_KEY,GROQ_API_KEY	3
-set	VERCEL_REGION	  
-iter_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY	12
-set	RENDER_EXTERNAL_HOSTNAME	app.onrender.com
-iter_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	2
-ip	10.0.0.1	 9.9.9.9 	3
 is_admin
-ip	::1	-	0
-ip	::1		3
-resolve_alias	GEMINI_API_KEY	GOOGLE_API_KEY,GROQ_API_KEY	1
-resolve_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY,GROQ_API_KEYS	-1
-resolve	GEMINI_API_KEY	-1
-set	SUPREMEAI_API_KEY_1	http://x.test
-set	SUPREMEAI_API_KEY_1	/
-set	AUTOFIX_AUTHORIZED	 postgres://u@h/db 
+clock	951782400	0
+set	AUTOFIX_AUTHORIZED	0
+resolve	GOOGLE_API_KEY	-1
+ts
+iso
+model	gpt-4-turbo
+settings	1	1
 is_test
+iter_alias	SUPREMEAI_API_KEY	-	13
 is_test
-plat	1	host-a
-unset	GCLOUD_PROJECT
-set	RENDER_SERVICE_ID	
-set	CI	  
-iter	GROQ_API_KEYS	12
-plat	1	box.local
-resolve	GROQ_API_KEYS	0
-is_autofix
-iter_alias	GEMINI_API_KEY	-	2
-plat	0	host-a
-set	GITHUB_MODELS_API_KEY	k2
-ip	::1	  ,  	2
-set	GEMINI_API_KEY_13	http://x.test
-route	13
-set	GROQ_API_KEY_3	dup
-iter_alias	GEMINI_API_KEY	GROQ_API_KEY	12
-set	SUPREMEAI_CORE_URL	k3
-set	TESTING	/
-resolve_alias	GROQ_API_KEY	GOOGLE_API_KEY	14
-plat	1	box.local
-unset	FUNCTIONS_EMULATOR
-plat	0	host-a
 supa_url
+set	TESTING	https://x.supabase.co//
+resolve_alias	GROQ_API_KEY	GEMINI_API_KEY	-1
+model	deepseek-chat
+plat	1	box.local
+resolve	GITHUB_MODELS_API_KEY	-1
+ip	::1	a, b, c, d	1
 plat	1	build-7
-set	GROQ_API_KEY_3	dup
-iter_alias	GROQ_API_KEY	-	12
-route	12
-route	13
-supa_url
-set	DATABASE_URL	postgres://u@h/db
-plat	1	box.local
-set	SUPABASE_URL	test
-ip	::1	1.2.3.4	1
-supa_key
-set	TESTING	no
-set	ADMIN_AUTHORIZED	   
-iter	GOOGLE_API_KEY	14
-set	TESTING	 x/ 
-set	ADMIN_AUTHORIZED	production
-set	GEMINI_API_KEY_2	k2
-set	SUPREMEAI_API_KEY	
-db_url
-pytest	1
-set	SUPABASE_SERVICE_KEY	https://x.supabase.co//
-set	AUTOFIX_AUTHORIZED	
-settings	0	1
-set	FUNCTIONS_EMULATOR	1
-is_test
-plat	1	host-a
-iter	GEMINI_API_KEY	13
-iter	GROQ_API_KEY	3
-set	SUPREMEAI_LLM_ENDPOINT	k2
-set	AUTOFIX_AUTHORIZED	TRUE
-pytest	0
-iter_alias	GROQ_API_KEY	-	0
-resolve_alias	GEMINI_API_KEY	-	2
-set	GROQ_API_KEY	k5
-set	ENV	TRUE
-unset	GEMINI_API_KEY_2
-plat	0	build-7
-set	GROQ_API_KEY_3	  k4  
-ip	-	-	3
-resolve	GITHUB_MODELS_API_KEY	1
-is_test
-set	RUNNER_NAME	TRUE
-is_test
-set	SUPREMEAI_LLM_ENDPOINT	key-with-dash
-is_autofix
-resolve_alias	GROQ_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	3
-ip	-	p, q	3
+set	SUPABASE_SERVICE_KEY	https://x.supabase.co/
+now_tu
+plat	1	build-7
+resolve_alias	GEMINI_API_KEY	GROQ_API_KEYS,GROQ_API_KEY	0
+iter_alias	SUPREMEAI_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	1
+unset	FIREBASE_CONFIG
+resolve_alias	GROQ_API_KEY	GOOGLE_API_KEY	2
 plat	0	host-a
-set	RENDER_EXTERNAL_HOSTNAME	srv-1
-set	GEMINI_API_KEY	abc123
-resolve	GEMINI_API_KEY	12
-set	FIREBASE_CONFIG	production
-set	FUNCTIONS_EMULATOR	true
-is_test
-is_admin
-set	GEMINI_API_KEY_1	dup
-route	-1
-resolve	GITHUB_MODELS_API_KEY	3
-ip	-	p, q	0
-set	GROQ_API_KEY_3	k1
-set	GOOGLE_API_KEY	k5
-resolve	GEMINI_API_KEY	1
-resolve	SUPREMEAI_API_KEY	13
-set	GITHUB_MODELS_API_KEY	  k4  
-route	14
-route	2
-iter	SUPREMEAI_API_KEY	3
-ip	-	a, b, c, d	0
-iter_alias	GROQ_API_KEY	GROQ_API_KEY	0
-supa_key
 plat	0	build-7
-resolve	GROQ_API_KEY	1
-set	SUPREMEAI_LLM_ENDPOINT	x
-supa_key
-route	12
-route	1
+reset
 plat	0	build-7
-unset	RENDER_ENV
-set	GROQ_API_KEYS	
-resolve	GROQ_API_KEY	-1
-route	3
-set	AUTOFIX_AUTHORIZED	production
-iter	GROQ_API_KEY	1
-set	RENDER_EXTERNAL_HOSTNAME	srv-1
-plat	1	host-a
-iter_alias	GROQ_API_KEY	-	13
-set	GEMINI_API_KEY	abc123
-set	GCLOUD_PROJECT	app.onrender.com
-unset	GEMINI_API_KEY_12
-plat	1	box.local
-plat	1	box.local
-pytest	0
-is_autofix
-plat	0	host-a
-resolve	GOOGLE_API_KEY	13
-set	RENDER_EXTERNAL_HOSTNAME	x
-db_url
-unset	SUPABASE_SERVICE_ROLE_KEY
-ip	192.168.1.9	  ,  	3
-ip	10.0.0.1	1.2.3.4, 5.6.7.8	4
-unset	GEMINI_API_KEY_12
-set	ENV	TRUE
-set	GITHUB_MODELS_API_KEY	abc123
-unset	GEMINI_API_KEY_13
-set	SUPABASE_SERVICE_ROLE_KEY	 postgres://u@h/db 
-unset	FUNCTIONS_EMULATOR
-supa_key
-resolve	GITHUB_MODELS_API_KEY	14
-set	GEMINI_API_KEY_13	  k4  
-supa_url
-iter_alias	GROQ_API_KEY	-	0
-set	GITHUB_MODELS_API_KEY	k3
-resolve	GITHUB_MODELS_API_KEY	2
-set	GROQ_API_KEY_3	  k4  
-plat	0	build-7
-set	VERCEL_URL	srv-1
+unset	SUPABASE_URL
+resolve	GROQ_API_KEYS	2
+set	GEMINI_API_KEY_13	https://llm.example.com/v1
+set	GROQ_API_KEYS_1	dup
+set	CI	x
+settings	1	0
+resolve	SUPREMEAI_API_KEY	-1
+resolve_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY,GROQ_API_KEY	14
 plat	0	box.local
-route	12
-route	3
-set	GROQ_API_KEY_3	
-plat	1	host-a
-set	SUPREMEAI_CORE_URL	abc123
-plat	0	build-7
-unset	VERCEL_REGION
-is_admin
-unset	GITHUB_MODELS_API_KEY
-iter_alias	GEMINI_API_KEY	GEMINI_API_KEY,GOOGLE_API_KEY	2
-is_autofix
-plat	1	box.local
-settings	0	0
-plat	0	host-a
-resolve	GROQ_API_KEYS	-1
+iter_alias	GROQ_API_KEY	-	2
+clock	0	0
 is_test
-unset	GOOGLE_API_KEY
-route	2
-ip	10.0.0.1	1.2.3.4	2
-unset	GEMINI_API_KEY_2
+set	SUPABASE_URL	production
+is_admin
+set	GCLOUD_PROJECT	us-east
+iter	GOOGLE_API_KEY	3
+supa_key
 plat	1	build-7
-pytest	1
-pytest	1
-unset	GROQ_API_KEY
-set	RENDER_ENV	my-app.vercel.app
-plat	1	host-a
-set	GEMINI_API_KEY_1	https://llm.example.com/v1
-set	AUTOFIX_AUTHORIZED	 postgres://u@h/db 
-resolve	SUPREMEAI_API_KEY	2
-resolve	GEMINI_API_KEY	13
-route	1
-set	FUNCTIONS_EMULATOR	staging
+set	SUPREMEAI_CORE_URL	k2
+set	GEMINI_API_KEY_2	http://x.test
+set	RENDER_ENV	srv-1
+set	ENV	yes
+pytest	0
+iso
+route	3
+model	claude-3-opus
+iter_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY	12
+route	14
+plat	0	build-7
+set	SUPREMEAI_API_KEY_1	/
+iso
+resolve_alias	GITHUB_MODELS_API_KEY	GOOGLE_API_KEY,GEMINI_API_KEY	3
+provider	mistral-large
+set	SUPABASE_URL	  true  
+supa_key
+unset	SUPREMEAI_CORE_URL
 is_test
-iter	GEMINI_API_KEY	2
-is_admin
-unset	GOOGLE_API_KEY
-iter_alias	SUPREMEAI_API_KEY	-	1
-ip	::1	1.2.3.4	0
-iter	GROQ_API_KEYS	13
-supa_url
-iter_alias	SUPREMEAI_API_KEY	-	1
-route	2
-set	AUTOFIX_AUTHORIZED	True
-is_autofix
-ip	-	  ,  	4
-is_autofix
-set	SUPABASE_SERVICE_KEY	0
-settings	0	0
-set	VERCEL_URL	  
-unset	SUPABASE_SERVICE_ROLE_KEY
-unset	GROQ_API_KEYS
-is_autofix
-set	ADMIN_AUTHORIZED	TRUE
+set	GROQ_API_KEYS	x
+set	DATABASE_URL	  production
+iter	GROQ_API_KEY	-1
+pytest	1
+provider	ollama
+supa_key
+set	SUPREMEAI_API_KEY_1	k1
+set	RENDER_ENV	dev
+set	GEMINI_API_KEY_12	https://core.example.com/
 plat	1	box.local
-ip	-	1.2.3.4, 5.6.7.8	3
-iter	GITHUB_MODELS_API_KEY	13
+plat	1	box.local
+provider	deepseek-ai
+set	VERCEL	TRUE
+set	GITHUB_ACTIONS	staging
+unset	RENDER_SERVICE_ID
+pytest	0
+ip	10.0.0.1	1.2.3.4, 5.6.7.8	3
+iter_alias	GROQ_API_KEY	GROQ_API_KEY	0
+model	foo
+ip	::1	  ,  	0
+plat	0	box.local
+rec	groq	llama	3500	0.0125	12.5	1798675200.0	0	timeout
+resolve	GOOGLE_API_KEY	14
+set	SUPREMEAI_API_KEY	  k4  
+expiry	70	23	40
+set	ENV	1
+set	GROQ_API_KEY	k3
+clock	1	999999
+is_test
+is_autofix
+settings	0	0
+set	GEMINI_API_KEY_12	k3
+route	0
+pytest	0
+supa_url
+resolve_alias	GITHUB_MODELS_API_KEY	GEMINI_API_KEY	12
+plat	0	host-a
+route	-1
+set	GROQ_API_KEYS_1	k5
+plat	1	build-7
+model	g
+set	ADMIN_AUTHORIZED	https://x.supabase.co/
+route	0
+resolve_alias	GROQ_API_KEY	-	12
+provider	gemini
+supa_url
+supa_key
+ip	-	1.2.3.4	0
+settings	0	1
+set	GEMINI_API_KEY_12	http://x.test
+model	GPT-4O
+settings	0	1
+model	gemini
+is_admin
+iter_alias	GROQ_API_KEY	-	2
+route	-1
+is_admin
+model	deepseek-coder
+iter	GEMINI_API_KEY	1
+set	VERCEL_ENV	app.onrender.com
+provider	groq
+plat	0	host-a
+set	ADMIN_AUTHORIZED	1
+iter_alias	GROQ_API_KEY	GROQ_API_KEY	1
+plat	0	box.local
+pytest	0
+db_url
+plat	0	box.local
+recent	3
+provider	google
+set	RENDER_EXTERNAL_HOSTNAME	  
+plat	0	box.local
+plat	0	build-7
+iter_alias	GEMINI_API_KEY	GEMINI_API_KEY	-1
+set	SUPABASE_SERVICE_ROLE_KEY	production
+ip	192.168.1.9	 9.9.9.9 	1
+plat	1	build-7
+ip	::1	p, q	2
+iter	SUPREMEAI_API_KEY	0
+recent	2
+recent	1
+provider	mistral-large
+plat	1	host-a
+model	claude-3-5-sonnet
+set	DATABASE_URL	 postgres://u@h/db 
+provider	ollama
+set	FUNCTIONS_EMULATOR	app.onrender.com
+set	GCLOUD_PROJECT	false
+is_autofix
+route	13
+unset	VERCEL
+ip	-	 9.9.9.9 	0
+set	GEMINI_API_KEY	/
+model	gpt-3.5-turbo
+is_test
+clock	4102444800	0

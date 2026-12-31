@@ -12,6 +12,8 @@ import os
 import socket
 import sys
 import types
+from datetime import UTC, timedelta
+from datetime import datetime as _RealDT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REF = os.path.join(HERE, "..", "reference", "python", "utils")
@@ -31,8 +33,15 @@ _core = types.ModuleType("core")
 _core_config = types.ModuleType("core.config")
 _core_config.settings = _settings
 _core.config = _core_config
+_core_services = types.ModuleType("core.services")
+_config_service = types.ModuleType("core.services.config_service")
+_config_service.ConfigService = object  # only sync_from_db uses it (out of slice)
+_core.services = _core_services
+_core_services.config_service = _config_service
 sys.modules["core"] = _core
 sys.modules["core.config"] = _core_config
+sys.modules["core.services"] = _core_services
+sys.modules["core.services.config_service"] = _config_service
 
 # platform_detect reads the filesystem (/.dockerenv) and the hostname. Both are set per op.
 _platform_state = {"docker": False, "host": "host-a"}
@@ -44,6 +53,24 @@ api_key_resolver = load("api_key_resolver")
 client_ip = load("client_ip")
 environment = load("environment")
 platform_detect = load("platform_detect")
+branding = load("branding")
+api_tracker = load("api_tracker")
+timestamps = load("timestamps")
+time_utils = load("time_utils")
+
+# The clock: upstream calls datetime.now(UTC). The op script sets the instant; the subclass returns it.
+_clock = {"dt": _RealDT(1970, 1, 1, tzinfo=UTC)}
+
+
+class _FixedDT(_RealDT):
+    @classmethod
+    def now(cls, tz=None):
+        return _clock["dt"]
+
+
+timestamps.datetime = _FixedDT
+time_utils.datetime = _FixedDT
+_tracker = {"t": api_tracker.APITracker()}
 
 
 class _Client:
@@ -129,11 +156,49 @@ def run_op(line):
         return "str=" + environment.supabase_service_key()
     if op == "db_url":
         return "str=" + environment.database_url()
+    if op == "clock":
+        _clock["dt"] = _RealDT(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=int(f[1]), microseconds=int(f[2]))
+        return "clock"
+    if op == "iso":
+        return "iso=" + timestamps.utc_now_iso()
+    if op == "ts":
+        return "ts=" + str(timestamps.utc_timestamp())
+    if op == "now_tu":
+        return "now=" + time_utils.utc_now().isoformat()
+    if op == "expiry":
+        return "expiry=" + time_utils.utc_expiry(minutes=int(f[1]), seconds=int(f[2]), hours=int(f[3])).isoformat()
+    if op == "ensure":
+        naive = _RealDT(1970, 1, 1) + (_clock["dt"] - _RealDT(1970, 1, 1, tzinfo=UTC))
+        return "ensure=" + time_utils.ensure_aware(naive).isoformat()
+    if op == "rec":
+        r = api_tracker.APICallRecord(
+            provider=f[1], model=f[2], tokens=int(f[3]), cost=float(f[4]), latency_ms=float(f[5]),
+            timestamp=float(f[6]), success=f[7] == "1", error=dash(f[8]))
+        _tracker["t"].record(r)
+        return "rec"
+    if op == "reset":
+        _tracker["t"] = api_tracker.APITracker()
+        return "reset"
+    if op == "recent":
+        recs = _tracker["t"].get_recent(int(f[1]))
+        if not recs:
+            return "recent=none"
+        return "recent=" + ";".join(rec_text(r) for r in recs)
+    if op == "model":
+        return "model=" + branding.get_model_display_name(dash(f[1]))
+    if op == "provider":
+        return "provider=" + branding.get_provider_display_name(dash(f[1]))
     if op == "plat":
         _platform_state["docker"] = f[1] == "1"
         _platform_state["host"] = f[2]
         return plat_text(platform_detect.detect_platform())
     return "err"
+
+
+def rec_text(r):
+    err = "-" if r.error is None else r.error
+    ok = "true" if r.success else "false"
+    return f"{r.provider}|{r.model}|{r.tokens}|{r.cost!r}|{r.latency_ms!r}|{r.timestamp!r}|{ok}|{err}"
 
 
 def plat_text(p):
