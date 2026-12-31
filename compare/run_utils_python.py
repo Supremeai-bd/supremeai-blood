@@ -146,6 +146,9 @@ def plat_text(p):
 
 
 def main():
+    # The operation script is the only source of environment. An inherited CI environment (CI=true,
+    # GITHUB_ACTIONS=true, RUNNER_NAME, ...) would otherwise change platform_detect's answer on the Python side only.
+    os.environ.clear()
     for raw in sys.stdin.read().split("\n"):
         if raw == "":
             continue
