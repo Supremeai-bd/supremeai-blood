@@ -149,14 +149,14 @@ priv fn parse_latency_row(row: std.json.Value, mut out: Vec<EngineLatency>) {
     if !row.is_object() {
         return
     }
-    let id_opt = match obj_get(row, "id") {
+    let id_opt: Option<str> = match obj_get(row, "id") {
         .Some(iv) => iv.as_str(),
         .None => Option.None,
     }
     match move id_opt {
         .Some(eng) => {
             if !eng.is_empty() {
-                let lat_opt = match obj_get(row, "latency_ms") {
+                let lat_opt: Option<f64> = match obj_get(row, "latency_ms") {
                     .Some(lv) => py_float_from_json(lv),
                     .None => Option.None,
                 }
@@ -279,7 +279,7 @@ priv fn parse_session_entry(engine: str, entry: std.json.Value, mut out: Vec<Eng
         upsert_state(mut out, engine, DISABLED_STATE)
         return
     }
-    let st_opt = match obj_get(entry, "state") {
+    let st_opt: Option<str> = match obj_get(entry, "state") {
         .Some(stv) => stv.as_str(),
         .None => Option.None,
     }

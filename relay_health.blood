@@ -497,7 +497,7 @@ pub fn RelayHealth.is_down(rh: RelayHealth, url: str, now: f64) -> bool {
 pub fn RelayHealth.relay_state(rh: RelayHealth, url: str, now: f64) -> RelayStateView {
     let key = relay_key(url)
     let host = mask_host(url)
-    let idx_opt = if key.is_empty() {
+    let idx_opt: Option<u64> = if key.is_empty() {
         Option.None
     } else {
         find_entry_idx(rh.entries, key)
