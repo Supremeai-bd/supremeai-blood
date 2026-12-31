@@ -1,0 +1,453 @@
+/// Port of `apps/gateway/service/trivial_input.py` (supremeai @ 9d5065c):
+/// closed-set fast-path matcher that answers simple greetings, wellbeing checks,
+/// salam, and acknowledgements without invoking the upstream LLM pipeline.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-082:
+///   (a) `"source_search" in body` short-circuits to `None` even when `source_search` is
+///       explicitly `false` or `null`, whereas `tools`/`tool_choice`/`functions`/`function_call`
+///       use truthiness (`body.get(key)`), allowing `tools: []`.
+///   (b) Contradicts docstring Design Rule #5 ("request did not ask for a specific model other
+///       than the fast lane"): ANY model name (e.g. `"claude-opus-4.6"`) is hijacked by the
+///       trivial shortcut and echoed back in `"model"`.
+///   (c) Falsy `model` (`""`, `0`, `false`) falls back to `"supreme-spark"`, and non-string
+///       `language_pref`/`language`/`model` values are coerced via Python `str(...)`.
+namespace trivial_input
+
+pub const MAX_TOKENS: u64 = 4
+pub const MAX_CHARS: u64 = 40
+
+// ---------------------------------------------------------------------------
+// UTF-8 scalar helpers matching Python `re.UNICODE` `\w`, `\u0980-\u09FF`, `\s`
+// ---------------------------------------------------------------------------
+
+priv fn decode_utf8(sb: [u8], pos: u64) -> (u32, u64) {
+    let n = sb.len()
+    let b0 = sb[pos]
+    if b0 < 0x80u8 {
+        return (b0.to_u32(), 1u64)
+    }
+    if b0 < 0xE0u8 && pos + 1 < n {
+        let cp = ((b0 & 0x1Fu8).to_u32() << 6u32) | (sb[pos + 1] & 0x3Fu8).to_u32()
+        return (cp, 2u64)
+    }
+    if b0 < 0xF0u8 && pos + 2 < n {
+        let cp = ((b0 & 0x0Fu8).to_u32() << 12u32)
+            | ((sb[pos + 1] & 0x3Fu8).to_u32() << 6u32)
+            | (sb[pos + 2] & 0x3Fu8).to_u32()
+        return (cp, 3u64)
+    }
+    if pos + 3 < n {
+        let cp = ((b0 & 0x07u8).to_u32() << 18u32)
+            | ((sb[pos + 1] & 0x3Fu8).to_u32() << 12u32)
+            | ((sb[pos + 2] & 0x3Fu8).to_u32() << 6u32)
+            | (sb[pos + 3] & 0x3Fu8).to_u32()
+        return (cp, 4u64)
+    }
+    (0xFFFDu32, 1u64)
+}
+
+priv fn scalar_len(s: str) -> u64 {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < n {
+        let (_, w) = decode_utf8(sb, i)
+        i = i + w
+        count = count + 1
+    }
+    count
+}
+
+priv fn is_unicode_space(cp: u32) -> bool {
+    if cp <= 32u32 {
+        cp == 32u32 || (cp >= 9u32 && cp <= 13u32) || cp == 28u32 || cp == 29u32 || cp == 30u32 || cp == 31u32
+    } else {
+        cp == 133u32
+            || cp == 160u32
+            || cp == 5760u32
+            || (cp >= 8192u32 && cp <= 8202u32)
+            || cp == 8232u32
+            || cp == 8233u32
+            || cp == 8239u32
+            || cp == 8287u32
+            || cp == 12288u32
+    }
+}
+
+priv fn is_kept_in_normalise(cp: u32) -> bool {
+    // Matches `[\w\u0980-\u09FF]` for ASCII, Latin-1 letters, and Bengali block U+0980..U+09FF.
+    if cp < 128u32 {
+        return (cp >= 48u32 && cp <= 57u32)
+            || (cp >= 65u32 && cp <= 90u32)
+            || (cp >= 97u32 && cp <= 122u32)
+            || cp == 95u32
+    }
+    if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+        return true
+    }
+    if cp >= 0x00C0u32 && cp <= 0x00FFu32 {
+        return cp != 0x00D7u32 && cp != 0x00F7u32
+    }
+    false
+}
+
+priv fn has_bengali_scalar(s: str) -> bool {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    while i < n {
+        let (cp, w) = decode_utf8(sb, i)
+        if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+            return true
+        }
+        i = i + w
+    }
+    false
+}
+
+/// Port of `_normalise(text)`: lowercase, replace `[^\w\u0980-\u09FF\s]` with space,
+/// collapse whitespace runs to single ASCII space, and strip leading/trailing space.
+pub fn normalise(text: str) -> str {
+    let low = text.lower()
+    let sb: [u8] = low
+    let n = sb.len()
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let pending_space = false
+    while i < n {
+        let (cp, w) = decode_utf8(sb, i)
+        if is_unicode_space(cp) || !is_kept_in_normalise(cp) {
+            if out.len() > 0 {
+                pending_space = true
+            }
+        } else {
+            if pending_space {
+                out.push(32u8)
+                pending_space = false
+            }
+            let k: u64 = 0
+            while k < w {
+                out.push(sb[i + k])
+                k = k + 1
+            }
+        }
+        i = i + w
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn space_token_count(norm: str) -> u64 {
+    if norm.is_empty() {
+        return 0u64
+    }
+    let sb: [u8] = norm
+    let count: u64 = 1
+    for i in 0..sb.len() {
+        if sb[i] == 32u8 {
+            count = count + 1
+        }
+    }
+    count
+}
+
+priv fn is_wellbeing(norm: str) -> bool {
+    norm == "কেমন আছেন" || norm == "কেমন আছো" || norm == "how are you"
+}
+
+priv fn is_salam(norm: str) -> bool {
+    norm == "সালাম"
+        || norm == "আসসালামু আলাইকুম"
+        || norm == "salam"
+        || norm == "assalamu alaikum"
+        || norm == "assalamualaikum"
+}
+
+priv fn is_thanks(norm: str) -> bool {
+    norm == "thanks"
+        || norm == "thank you"
+        || norm == "thx"
+        || norm == "ty"
+        || norm == "ok"
+        || norm == "okay"
+        || norm == "got it"
+        || norm == "cool"
+        || norm == "nice"
+        || norm == "ধন্যবাদ"
+        || norm == "থ্যাংকস"
+        || norm == "ঠিক আছে"
+        || norm == "আচ্ছা"
+        || norm == "বুঝেছি"
+}
+
+priv fn is_greeting(norm: str) -> bool {
+    norm == "hi"
+        || norm == "hii"
+        || norm == "hey"
+        || norm == "hello"
+        || norm == "helo"
+        || norm == "yo"
+        || norm == "hola"
+        || norm == "good morning"
+        || norm == "good afternoon"
+        || norm == "good evening"
+        || norm == "হাই"
+        || norm == "হ্যালো"
+        || norm == "হেলো"
+        || norm == "শুভ সকাল"
+        || norm == "শুভ সন্ধ্যা"
+}
+
+/// Port of `_classify(prompt)`: returns `"wellbeing"`, `"salam"`, `"thanks"`,
+/// `"greeting"`, or `None`.
+pub fn classify(prompt: str) -> Option<str> {
+    if prompt.is_empty() || scalar_len(prompt) > MAX_CHARS {
+        return Option.None
+    }
+    let norm = normalise(prompt)
+    if norm.is_empty() || space_token_count(norm) > MAX_TOKENS {
+        return Option.None
+    }
+    if is_wellbeing(norm) {
+        return Option.Some("wellbeing")
+    }
+    if is_salam(norm) {
+        return Option.Some("salam")
+    }
+    if is_thanks(norm) {
+        return Option.Some("thanks")
+    }
+    if is_greeting(norm) {
+        return Option.Some("greeting")
+    }
+    Option.None
+}
+
+// ---------------------------------------------------------------------------
+// JSON body helpers & `trivial_reply`
+// ---------------------------------------------------------------------------
+
+priv fn obj_has_key(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, .. } => {
+            let i: u64 = 0
+            while i < keys.len() {
+                if keys.get(i) == key {
+                    return true
+                }
+                i = i + 1
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try {
+                std.num.parse_f64(value.text)?
+            } catch {
+                std.Malformed { .. } => 0.0,
+            }
+            f != 0.0
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_json(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn has_truthy_key(body: std.json.Value, key: str) -> bool {
+    match obj_get(body, key) {
+        .Some(v) => is_py_truthy(v),
+        .None => false,
+    }
+}
+
+priv fn reply_text(kind: str, lang: str) -> str {
+    if kind == "greeting" {
+        if lang == "bn" { "হ্যালো! কীভাবে সাহায্য করতে পারি?" } else { "Hi! What can I help you with?" }
+    } else if kind == "wellbeing" {
+        if lang == "bn" { "ভালো আছি, ধন্যবাদ! আপনি কেমন আছেন?" } else { "I'm doing well, thanks! How are you?" }
+    } else if kind == "salam" {
+        if lang == "bn" { "ওয়ালাইকুমুস সালাম! কীভাবে সাহায্য করতে পারি?" } else { "Wa alaikum assalam! How can I help you?" }
+    } else {
+        if lang == "bn" { "আপনাকে স্বাগতম!" } else { "You're welcome!" }
+    }
+}
+
+/// Port of `trivial_reply(body)` returning compact JSON of the chat-completion payload
+/// or `None` when the request must proceed through the real model pipeline.
+pub fn trivial_reply(raw_body: str) -> Option<str> {
+    let parsed_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let body: std.json.Value = match move parsed_opt {
+        .Some(v) => move v,
+        .None => return Option.None,
+    }
+    if !body.is_object() {
+        return Option.None
+    }
+
+    // UB-082(a): presence check for `source_search`, truthiness check for tool keys.
+    if obj_has_key(body, "source_search") {
+        return Option.None
+    }
+    if has_truthy_key(body, "tools")
+        || has_truthy_key(body, "tool_choice")
+        || has_truthy_key(body, "functions")
+        || has_truthy_key(body, "function_call")
+    {
+        return Option.None
+    }
+
+    let msgs_opt = obj_get(body, "messages")
+    let msg: std.json.Value = match move msgs_opt {
+        .Some(mv) => match mv {
+            .List { items } => {
+                if items.len() != 1 {
+                    return Option.None
+                }
+                items.get(0).clone()
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return Option.None,
+        },
+        .None => return Option.None,
+    }
+    if !msg.is_object() {
+        return Option.None
+    }
+
+    let role_ok = match obj_get(msg, "role") {
+        .Some(rv) => match rv {
+            .Str { value } => value == "user",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !role_ok {
+        return Option.None
+    }
+
+    let content = match obj_get(msg, "content") {
+        .Some(cv) => match cv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return Option.None,
+        },
+        .None => return Option.None,
+    }
+
+    let kind_opt = classify(content)
+    let kind = match move kind_opt {
+        .Some(k) => move k,
+        .None => return Option.None,
+    }
+
+    let lp_opt = obj_get(body, "language_pref")
+    let pref_raw = match move lp_opt {
+        .Some(v) => if is_py_truthy(v) {
+            py_str_json(v)
+        } else {
+            let l_opt = obj_get(body, "language")
+            match move l_opt {
+                .Some(lv) => if is_py_truthy(lv) { py_str_json(lv) } else { "" },
+                .None => "",
+            }
+        },
+        .None => {
+            let l_opt = obj_get(body, "language")
+            match move l_opt {
+                .Some(lv) => if is_py_truthy(lv) { py_str_json(lv) } else { "" },
+                .None => "",
+            }
+        },
+    }
+    let pref = std.text.trim(pref_raw).lower()
+    let lang = if pref.starts_with("bn") {
+        "bn"
+    } else if pref.starts_with("en") {
+        "en"
+    } else if has_bengali_scalar(content) {
+        "bn"
+    } else {
+        "en"
+    }
+
+    let m_opt = obj_get(body, "model")
+    let model = match move m_opt {
+        .Some(mv) => if is_py_truthy(mv) { py_str_json(mv) } else { "supreme-spark" },
+        .None => "supreme-spark",
+    }
+
+    let text = reply_text(kind, lang)
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("id", "chatcmpl-trivial")
+    w.field_str("object", "chat.completion")
+    w.field_i64("created", 0)
+    w.field_str("model", model)
+    w.key("choices")
+    w.begin_array()
+    w.begin_object()
+    w.field_i64("index", 0)
+    w.key("message")
+    w.begin_object()
+    w.field_str("role", "assistant")
+    w.field_str("content", text)
+    w.end_object()
+    w.field_str("finish_reason", "stop")
+    w.end_object()
+    w.end_array()
+    w.key("usage")
+    w.begin_object()
+    w.field_i64("prompt_tokens", 0)
+    w.field_i64("completion_tokens", 0)
+    w.field_i64("total_tokens", 0)
+    w.end_object()
+    w.key("supremeai")
+    w.begin_object()
+    w.field_str("channel", "w")
+    w.field_str("engine", "xx")
+    w.field_str("tier", "Turbo")
+    w.field_str("label", "SupremeAI w.xx Turbo")
+    w.field_bool("trivial", true)
+    w.end_object()
+    w.end_object()
+    Option.Some(w.finish())
+}
