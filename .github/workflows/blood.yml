@@ -35,18 +35,6 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
-      - name: TEMP surface parity diff
-        if: failure()
-        run: |
-          for n in resource_registry; do
-            diff build/out_${n}_python.txt build/out_${n}_blood.txt 2>&1 | head -30 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
-          done
-
-      - name: TEMP surface check errors
-        if: failure()
-        run: |
-          sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-check.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
-
       - name: Lint
         run: |
           set -o pipefail
