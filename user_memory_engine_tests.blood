@@ -34,7 +34,7 @@ test "clean_value, slug_key_for_note (UUIDv5 OID), and as_valid_uuid" {
 test "extract handles English, Bengali, Banglish, and preserves UB-054..UB-056" {
     let eng = UserMemoryEngine.new()?
     let msgs: Vec<ChatMessage> = []
-    msgs.push(ChatMessage { role: "user", content: "My name is Arif. Always reply in Bangla. I work as a senior software engineer." })
+    msgs.push(ChatMessage { role: "user", content: "My name is Arif! Always reply in Bangla. I work as a senior software engineer." })
     msgs.push(ChatMessage { role: "user", content: "আমি ঢাকা তে থাকি। আমাদের স্ট্যাক: Python, Blood।" })
     let ops = eng.extract(msgs)
     assert ops.len() == 5
@@ -44,7 +44,12 @@ test "extract handles English, Bengali, Banglish, and preserves UB-054..UB-056" 
     assert ops[3].key == "user_location" && ops[3].value == "ঢাকা"
     assert ops[4].key == "tech_stack" && ops[4].value == "Python, Blood"
 
-    // UB-054: greedy capture leaves trailing "রাখবে"
+    // UB-054: greedy name pattern with '.' swallows subsequent sentence; greedy style leaves "রাখবে"
+    let nm_msgs: Vec<ChatMessage> = []
+    nm_msgs.push(ChatMessage { role: "user", content: "My name is Arif. Always reply in Bangla. I work as a senior software engineer." })
+    let nm_ops = eng.extract(nm_msgs)
+    assert nm_ops[0].key == "user_name" && nm_ops[0].value == "Arif. Always reply in Bangla. I work as a senior"
+
     let st_msgs: Vec<ChatMessage> = []
     st_msgs.push(ChatMessage { role: "user", content: "উত্তর সবসময় সংক্ষিপ্ত রাখবে" })
     let st_ops = eng.extract(st_msgs)
