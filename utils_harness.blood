@@ -12,6 +12,7 @@
 ///   settings<TAB>ADMIN(0|1)<TAB>AUTOFIX(0|1)    -> settings (core.config.settings flags)
 ///   is_test | is_admin | is_autofix             -> bool=true|false
 ///   supa_url | supa_key | db_url                -> str=VALUE
+///   plat<TAB>DOCKER(0|1)<TAB>HOST               -> plat=... (detect_platform; "-" is None)
 namespace utils_harness
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
@@ -75,6 +76,42 @@ priv fn pairs_text(xs: Vec<api_key_resolver.NamedValue>) -> str {
     "pairs=${body}"
 }
 
+priv fn plain_bool(b: bool) -> str {
+    if b {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+priv fn feat_text(fs: Vec<platform_detect.Feature>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < fs.len() {
+        let sep = if i == 0 { "" } else { "," }
+        let nm = fs[i].name.clone()
+        let on = plain_bool(fs[i].on)
+        out.push("${sep}${nm}=${on}")
+        i = i + 1
+    }
+    out
+}
+
+priv fn info_line(p: platform_detect.PlatformInfo) -> str {
+    let region = match p.region.clone() {
+        .Some(r) => r,
+        .None => "-",
+    }
+    let url = match p.external_url.clone() {
+        .Some(u) => u,
+        .None => "-",
+    }
+    let feats = feat_text(p.features.clone())
+    let prod = plain_bool(p.is_production)
+    let ext = plain_bool(p.has_external_url)
+    "plat=${p.platform}|prod=${prod}|host=${p.hostname}|region=${region}|ext=${ext}|url=${url}|feat=${feats}"
+}
+
 priv fn bool_text(b: bool) -> str {
     if b {
         "bool=true"
@@ -134,6 +171,8 @@ priv fn run(text: str) -> str {
                 out.push(bool_text(environment.is_admin_authorized(env.clone(), s_admin)))
             } else if op == "is_autofix" {
                 out.push(bool_text(environment.is_autofix_authorized(env.clone(), s_auto)))
+            } else if op == "plat" {
+                out.push(info_line(platform_detect.detect_platform(env.clone(), f[1] == "1", f[2].clone())))
             } else if op == "supa_url" {
                 out.push("str=${environment.supabase_url(env.clone())}")
             } else if op == "supa_key" {

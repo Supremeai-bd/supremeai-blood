@@ -1,0 +1,160 @@
+/// Port of `detect_platform()` in `apps/core/utils/platform_detect.py` (supremeai @ 9d5065c).
+///
+/// Inputs are explicit, not read from the process: the environment (`utils_env.Env`, upstream `os.environ`),
+/// `dockerenv` (upstream `os.path.exists("/.dockerenv")`) and `hostname` (upstream `socket.gethostname()`).
+/// Upstream's `PlatformInfo` is a dataclass; here `platform` is the enum value as a string.
+/// Out of slice: the import-time `DETECTED_PLATFORM` global and `auto_set_platform_env` (process mutation).
+namespace platform_detect
+
+pub struct Feature {
+    pub name: str,
+    pub on: bool,
+}
+
+pub struct PlatformInfo {
+    pub platform: str,
+    pub is_production: bool,
+    pub hostname: str,
+    pub region: Option<str>,
+    pub has_external_url: bool,
+    pub external_url: Option<str>,
+    pub features: Vec<Feature>,
+}
+
+/// Python truthiness of `os.environ.get(name)`: set and non-empty.
+priv fn truthy(env: utils_env.Env, name: str) -> bool {
+    utils_env.Env.get_or_empty(env, name) != ""
+}
+
+priv fn feat(name: str, on: bool) -> Feature {
+    Feature { name: name.clone(), on: on }
+}
+
+priv fn render(env: utils_env.Env) -> PlatformInfo {
+    let ext_host = utils_env.Env.get_or_empty(env.clone(), "RENDER_EXTERNAL_HOSTNAME")
+    let hostname = match utils_env.Env.get(env.clone(), "RENDER_EXTERNAL_HOSTNAME") {
+        .Some(h) => h,
+        .None => "unknown.onrender.com",
+    }
+    let is_prod = utils_env.Env.get_or_empty(env.clone(), "ENV") == "production" || utils_env.Env.get_or_empty(env.clone(), "RENDER_ENV") == "production"
+    let features: Vec<Feature> = []
+    features.push(feat("persistent_disk", false))
+    features.push(feat("auto_deploy", true))
+    features.push(feat("cdn", true))
+    PlatformInfo {
+        platform: "render",
+        is_production: is_prod,
+        hostname: hostname,
+        region: utils_env.Env.get(env.clone(), "RENDER_REGION"),
+        has_external_url: true,
+        external_url: .Some("https://${ext_host}.onrender.com"),
+        features: features,
+    }
+}
+
+priv fn vercel(env: utils_env.Env) -> PlatformInfo {
+    let url = utils_env.Env.get_or_empty(env.clone(), "VERCEL_URL")
+    let hostname = match utils_env.Env.get(env.clone(), "VERCEL_URL") {
+        .Some(h) => h,
+        .None => "unknown.vercel.app",
+    }
+    let features: Vec<Feature> = []
+    features.push(feat("edge_functions", true))
+    features.push(feat("serverless", true))
+    features.push(feat("cdn", true))
+    PlatformInfo {
+        platform: "vercel",
+        is_production: utils_env.Env.get_or_empty(env.clone(), "VERCEL_ENV") == "production",
+        hostname: hostname,
+        region: utils_env.Env.get(env.clone(), "VERCEL_REGION"),
+        has_external_url: true,
+        external_url: .Some("https://${url}"),
+        features: features,
+    }
+}
+
+priv fn firebase(env: utils_env.Env, hostname: str) -> PlatformInfo {
+    let features: Vec<Feature> = []
+    features.push(feat("hosting", true))
+    features.push(feat("functions", utils_env.Env.get_or_empty(env.clone(), "FUNCTIONS_EMULATOR") != "true"))
+    features.push(feat("realtime_db", true))
+    PlatformInfo {
+        platform: "firebase",
+        is_production: false,
+        hostname: hostname.clone(),
+        region: .None,
+        has_external_url: false,
+        external_url: .None,
+        features: features,
+    }
+}
+
+priv fn docker(env: utils_env.Env, hostname: str) -> PlatformInfo {
+    let features: Vec<Feature> = []
+    features.push(feat("containerized", true))
+    features.push(feat("volumes", true))
+    PlatformInfo {
+        platform: "docker",
+        is_production: utils_env.Env.get_or_empty(env.clone(), "ENV") == "production",
+        hostname: hostname.clone(),
+        region: .None,
+        has_external_url: false,
+        external_url: .None,
+        features: features,
+    }
+}
+
+priv fn github(env: utils_env.Env) -> PlatformInfo {
+    let hostname = match utils_env.Env.get(env.clone(), "RUNNER_NAME") {
+        .Some(h) => h,
+        .None => "github-runner",
+    }
+    let features: Vec<Feature> = []
+    features.push(feat("ci_cd", true))
+    features.push(feat("artifacts", true))
+    PlatformInfo {
+        platform: "github_actions",
+        is_production: false,
+        hostname: hostname,
+        region: .None,
+        has_external_url: false,
+        external_url: .None,
+        features: features,
+    }
+}
+
+priv fn local(hostname: str) -> PlatformInfo {
+    let features: Vec<Feature> = []
+    features.push(feat("hot_reload", true))
+    features.push(feat("debug_mode", true))
+    features.push(feat("local_storage", true))
+    PlatformInfo {
+        platform: "local",
+        is_production: false,
+        hostname: hostname.clone(),
+        region: .None,
+        has_external_url: false,
+        external_url: .None,
+        features: features,
+    }
+}
+
+/// `detect_platform()`: first match wins, in upstream order.
+pub fn detect_platform(env: utils_env.Env, dockerenv: bool, hostname: str) -> PlatformInfo {
+    if truthy(env.clone(), "RENDER_EXTERNAL_HOSTNAME") || truthy(env.clone(), "RENDER_SERVICE_ID") {
+        return render(env.clone())
+    }
+    if truthy(env.clone(), "VERCEL") || truthy(env.clone(), "VERCEL_URL") {
+        return vercel(env.clone())
+    }
+    if truthy(env.clone(), "FIREBASE_CONFIG") || truthy(env.clone(), "GCLOUD_PROJECT") {
+        return firebase(env.clone(), hostname.clone())
+    }
+    if dockerenv {
+        return docker(env.clone(), hostname.clone())
+    }
+    if utils_env.Env.get_or_empty(env.clone(), "CI") == "true" && utils_env.Env.get_or_empty(env.clone(), "GITHUB_ACTIONS") == "true" {
+        return github(env.clone())
+    }
+    local(hostname.clone())
+}
