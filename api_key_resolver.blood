@@ -1,0 +1,128 @@
+/// Port of the pure part of `apps/core/utils/api_key_resolver.py` (supremeai @ 9d5065c).
+///
+/// The environment is the explicit `utils_env.Env` table (upstream reads `os.environ`). `max_n` is an explicit
+/// argument (upstream default `MAX_NUMBERED_KEY_INDEX` = 12). Values are whitespace-stripped and deduplicated
+/// across the whole chain, so one value is never returned twice. The `_1` slot is included.
+namespace api_key_resolver
+
+pub struct NamedValue {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct UnifiedRoute {
+    pub endpoint: str,
+    pub token: str,
+}
+
+priv fn seen_value(pairs: Vec<NamedValue>, v: str) -> bool {
+    let i: u64 = 0
+    while i < pairs.len() {
+        if pairs[i].value == v {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+/// Walk `names` in order. Keep each name whose stripped value is non-empty and not seen yet.
+priv fn collect(env: utils_env.Env, names: Vec<str>) -> Vec<NamedValue> {
+    let pairs: Vec<NamedValue> = []
+    let i: u64 = 0
+    while i < names.len() {
+        match utils_env.Env.get(env.clone(), names[i].clone()) {
+            .None => {},
+            .Some(raw) => {
+                let v = raw.trim()
+                if v != "" && !seen_value(pairs.clone(), v.clone()) {
+                    pairs.push(NamedValue { name: names[i].clone(), value: v })
+                }
+            },
+        }
+        i = i + 1
+    }
+    pairs
+}
+
+/// `base` then `base_1` .. `base_max_n`, in order.
+priv fn numbered_names(base: str, max_n: i64) -> Vec<str> {
+    let names: Vec<str> = []
+    names.push(base.clone())
+    let k: i64 = 1
+    while k <= max_n {
+        names.push("${base}_${k}")
+        k = k + 1
+    }
+    names
+}
+
+/// `iter_numbered_keys(base, max_n)`.
+pub fn iter_numbered_keys(env: utils_env.Env, base: str, max_n: i64) -> Vec<NamedValue> {
+    collect(env, numbered_names(base, max_n))
+}
+
+/// `resolve_numbered_key(base, max_n)`: first value of `iter_numbered_keys`, or `None`.
+pub fn resolve_numbered_key(env: utils_env.Env, base: str, max_n: i64) -> Option<str> {
+    let xs = iter_numbered_keys(env, base, max_n)
+    if xs.len() == 0 {
+        .None
+    } else {
+        .Some(xs[0].value.clone())
+    }
+}
+
+/// `iter_key_with_aliases(base, aliases, max_n)`: `[base] + aliases`, each with its numbered variants,
+/// deduplicated by value across the whole chain.
+pub fn iter_key_with_aliases(env: utils_env.Env, base: str, aliases: Vec<str>, max_n: i64) -> Vec<NamedValue> {
+    let names: Vec<str> = []
+    let groups = numbered_names(base, max_n)
+    let g: u64 = 0
+    while g < groups.len() {
+        names.push(groups[g].clone())
+        g = g + 1
+    }
+    let a: u64 = 0
+    while a < aliases.len() {
+        let grp = numbered_names(aliases[a].clone(), max_n)
+        let h: u64 = 0
+        while h < grp.len() {
+            names.push(grp[h].clone())
+            h = h + 1
+        }
+        a = a + 1
+    }
+    collect(env, names)
+}
+
+/// `resolve_key_with_aliases(base, aliases, max_n)`: first value of `iter_key_with_aliases`, or `None`.
+pub fn resolve_key_with_aliases(env: utils_env.Env, base: str, aliases: Vec<str>, max_n: i64) -> Option<str> {
+    let xs = iter_key_with_aliases(env, base, aliases, max_n)
+    if xs.len() == 0 {
+        .None
+    } else {
+        .Some(xs[0].value.clone())
+    }
+}
+
+/// `unified_llm_route(max_n)`: `(endpoint, token)` or `None`.
+/// Token: `SUPREMEAI_API_KEY` (numbered). Endpoint: `SUPREMEAI_LLM_ENDPOINT` (stripped), otherwise
+/// `SUPREMEAI_CORE_URL` (stripped, trailing `/` removed) plus `/v1/chat/completions`. Both must be present.
+pub fn unified_llm_route(env: utils_env.Env, max_n: i64) -> Option<UnifiedRoute> {
+    match resolve_numbered_key(env.clone(), "SUPREMEAI_API_KEY", max_n) {
+        .None => .None,
+        .Some(tok) => {
+            let endpoint = utils_env.Env.get_or_empty(env.clone(), "SUPREMEAI_LLM_ENDPOINT").trim()
+            if endpoint == "" {
+                let core = utils_env.rstrip_slash(utils_env.Env.get_or_empty(env.clone(), "SUPREMEAI_CORE_URL").trim())
+                if core != "" {
+                    let ep = "${core}/v1/chat/completions"
+                    return .Some(UnifiedRoute { endpoint: ep, token: tok })
+                }
+                .None
+            } else {
+                .Some(UnifiedRoute { endpoint: endpoint, token: tok })
+            }
+        },
+    }
+}

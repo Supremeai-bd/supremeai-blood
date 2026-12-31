@@ -1,0 +1,41 @@
+/// Port of `get_client_ip` in `apps/core/utils/client_ip.py` (supremeai @ 9d5065c), the XFF part.
+///
+/// Upstream reads the trusted hop count from env and settings (`_trusted_proxy_count`). That lookup is not
+/// ported: the count is an argument here, already clamped to >= 0 as upstream does (`max(0, ...)`).
+/// `peer` is `request.client.host` (`None` -> "unknown"). `xff` is the `X-Forwarded-For` header (`None` or
+/// empty -> absent). Entries are split on ",", stripped, and empty entries dropped.
+namespace client_ip
+
+priv fn split_entries(header: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in header.split(",") {
+        let t = raw.trim()
+        if t != "" {
+            out.push(t)
+        }
+    }
+    out
+}
+
+/// `get_client_ip(request)` with the trusted hop count passed explicitly.
+pub fn get_client_ip(peer: Option<str>, xff: Option<str>, trusted: u64) -> str {
+    let raw_host = match peer {
+        .Some(p) => p,
+        .None => "unknown",
+    }
+    if trusted == 0 {
+        return raw_host
+    }
+    let header = match xff {
+        .Some(x) => x,
+        .None => "",
+    }
+    if header == "" {
+        return raw_host
+    }
+    let parts = split_entries(header)
+    if parts.len() < trusted {
+        return raw_host
+    }
+    parts[parts.len() - trusted].clone()
+}

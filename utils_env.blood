@@ -1,0 +1,74 @@
+/// Shared environment table for the utils ports. The parity driver keeps `os.environ` in step with it.
+/// `set` stores the raw value (an empty value still counts as set), `unset` removes the name, `get` returns
+/// the raw value or `None`. Upstream reads `os.environ` directly; the Blood ports take this table as an argument.
+/// Functional style: `set` and `unset` return a new table.
+namespace utils_env
+
+pub struct EnvEntry {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct Env {
+    pub entries: Vec<EnvEntry>,
+}
+
+pub fn Env.empty() -> Env {
+    let entries: Vec<EnvEntry> = []
+    Env { entries: entries }
+}
+
+/// `del os.environ[name]` (no-op when absent).
+pub fn Env.unset(e: Env, name: str) -> Env {
+    let keep: Vec<EnvEntry> = []
+    let i: u64 = 0
+    while i < e.entries.len() {
+        if e.entries[i].name != name {
+            keep.push(e.entries[i].clone())
+        }
+        i = i + 1
+    }
+    Env { entries: keep }
+}
+
+/// `os.environ[name] = value`.
+pub fn Env.set(e: Env, name: str, value: str) -> Env {
+    let base = Env.unset(e, name.clone())
+    base.entries.push(EnvEntry { name: name, value: value })
+    base
+}
+
+/// `os.environ.get(name)`: the raw value, or `None` when unset.
+pub fn Env.get(e: Env, name: str) -> Option<str> {
+    let i: u64 = 0
+    while i < e.entries.len() {
+        if e.entries[i].name == name {
+            return .Some(e.entries[i].value.clone())
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// `os.environ.get(name, "")`.
+pub fn Env.get_or_empty(e: Env, name: str) -> str {
+    match Env.get(e, name) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
+
+/// `value.rstrip("/")`.
+pub fn rstrip_slash(s: str) -> str {
+    let end = s.len()
+    while end > 0 && std.text.byte(s, end - 1).to_u64() == 47 {
+        end = end - 1
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < end {
+        buf.push_byte(std.text.byte(s, i))
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
