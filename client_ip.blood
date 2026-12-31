@@ -21,14 +21,14 @@ priv fn split_entries(header: str) -> Vec<str> {
 pub fn get_client_ip(peer: Option<str>, xff: Option<str>, trusted: u64) -> str {
     let raw_host = match peer {
         .Some(p) => p.clone(),
-        .None => "unknown".clone(),
+        .None => "unknown",
     }
     if trusted == 0 {
         return raw_host
     }
     let header = match xff {
         .Some(x) => x.clone(),
-        .None => "".clone(),
+        .None => "",
     }
     if header == "" {
         return raw_host

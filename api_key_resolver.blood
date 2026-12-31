@@ -31,7 +31,7 @@ priv fn collect(env: utils_env.Env, names: Vec<str>) -> Vec<NamedValue> {
     let pairs: Vec<NamedValue> = []
     let i: u64 = 0
     while i < names.len() {
-        match utils_env.Env.get(env.clone(), names[i].clone()) {
+        match utils_env.Env.get(env, names[i].clone()) {
             .None => {},
             .Some(raw) => {
                 let v = raw.trim().clone()
