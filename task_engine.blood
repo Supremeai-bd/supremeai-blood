@@ -8,11 +8,13 @@
 /// ESCALATED, and CANCELLED targets), COMPLETED sets `completed`, the error text is kept when no error is given,
 /// direct writers (`attach_plan`, `record_verification`, `deliver`) without state checks (UB-132), and newest-first
 /// listing with the SQLite LIMIT rule (negative means every row).
+/// Upstream read-back (`_from_row`) turns a stored retry_limit 0 into 3 and time_limit 0 into 1800 (UB-135); the port does the same in `get` and `list`.
 /// Out of slice: the caller-supplied `patch` dict of `transition` (it can set any column, including `state`, UB-134;
 /// the port does not expose it), the SQLite schema, the uuid default (the caller passes the id), the correlation
 /// context (the caller passes the headers and audit id), the dict form of `scope`, `success_criteria` and
 /// `capability_requirements` (stored only, never read here), `resource_id` / `capability_id` (never set here),
 /// the singleton, and the `TaskRecord` pydantic validation.
+/// Read-back of a stored 0 retry_limit or time_limit gives the defaults (UB-135).
 /// Strings: "" means None for the optional text arguments (`error`, `reason`, list filters); the corpus never passes an
 /// empty text. Timestamps are seconds since the Unix epoch (UTC), passed in as `now`.
 namespace task_engine
@@ -263,11 +265,48 @@ pub fn TaskEngine.submit(e: TaskEngine, task_id: str, goal: str, owner: TaskOwne
     TaskEngine { records: recs }
 }
 
+/// Read-back as upstream `_from_row`: a stored 0 for `retry_limit` or `time_limit_seconds` reads back as the default
+/// (`int(row[...] or DEFAULT)`), so 3 and 1800 (UB-135). `submit` returns the raw record, as upstream does.
+priv fn readback(r: TaskRecord) -> TaskRecord {
+    let limit: u64 = r.retry_limit
+    if limit == 0 {
+        limit = 3
+    }
+    let tl: u64 = r.time_limit_seconds
+    if tl == 0 {
+        tl = 1800
+    }
+    TaskRecord {
+        task_id: r.task_id.clone(),
+        goal: r.goal.clone(),
+        owner: r.owner,
+        scope: r.scope.clone(),
+        state: r.state,
+        plan: r.plan.clone(),
+        artifacts: r.artifacts.clone(),
+        result: r.result.clone(),
+        verification: r.verification.clone(),
+        retry_count: r.retry_count,
+        retry_limit: limit,
+        time_limit_seconds: tl,
+        risk_level: r.risk_level.clone(),
+        correlation: r.correlation.clone(),
+        created_by: r.created_by.clone(),
+        tenant_id: r.tenant_id.clone(),
+        audit_id: r.audit_id.clone(),
+        error: r.error.clone(),
+        created_sec: r.created_sec,
+        updated_sec: r.updated_sec,
+        started_sec: r.started_sec,
+        completed_sec: r.completed_sec,
+    }
+}
+
 pub fn TaskEngine.get(e: TaskEngine, task_id: str) -> Option<TaskRecord> {
     let i: u64 = 0
     while i < e.records.len() {
         if e.records[i].task_id == task_id {
-            return .Some(e.records[i].clone())
+            return .Some(readback(e.records[i].clone()))
         }
         i = i + 1
     }
@@ -335,7 +374,7 @@ pub fn TaskEngine.list(e: TaskEngine, state: str, owner: str, tenant: str, unlim
         let ok_owner = owner.is_empty() || TaskOwner.wire(e.records[i].owner) == owner
         let ok_tenant = tenant.is_empty() || tenant_ok(e.records[i].tenant_id.clone(), tenant)
         if ok_state && ok_owner && ok_tenant {
-            matched.push(e.records[i].clone())
+            matched.push(readback(e.records[i].clone()))
         }
         i = i + 1
     }

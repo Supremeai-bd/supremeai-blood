@@ -5,7 +5,7 @@
 ///   new                                                 -> new (empty engine)
 ///   ctx<TAB>AUD<TAB>HEADERS                             -> ctx (AUD: audit id; HEADERS: "-" or k=v,k2=v2)
 ///   submit<TAB>ID<TAB>GOAL<TAB>OWNER<TAB>SCOPE<TAB>CREATED_BY<TAB>TENANT<TAB>RISK<TAB>RETRY<TAB>TIME
-///       TENANT: "~" = None -> the stored record
+///       TENANT: "~" = None -> the record as returned by submit (raw, not read back; UB-135)
 ///   get<TAB>ID                                          -> the record, or "none"
 ///   list<TAB>STATE<TAB>OWNER<TAB>TENANT<TAB>LIMIT       -> records newest first joined by ";", or "-"
 ///       "~" = no filter; a negative LIMIT returns every row
@@ -228,7 +228,8 @@ priv fn run(text: str) -> str {
                 out.push("ctx")
             } else if op == "submit" {
                 t = task_engine.TaskEngine.submit(t, f[1].clone(), f[2].clone(), owner_of(f[3].clone()), f[4].clone(), f[5].clone(), opt_s(f[6].clone()), f[7].clone(), unum(f[8].clone()), unum(f[9].clone()), headers.clone(), audit.clone(), now)
-                out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+                let last = t.records.len() - 1
+                out.push(fmt_record(t.records[last].clone()))
             } else if op == "get" {
                 out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
             } else if op == "list" {
