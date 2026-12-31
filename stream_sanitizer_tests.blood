@@ -3,7 +3,7 @@
 namespace stream_sanitizer_tests
 
 priv fn make_san() -> stream_sanitizer.StreamSanitizer fails { regex.Refused } {
-    stream_sanitizer.StreamSanitizer.new()
+    stream_sanitizer.StreamSanitizer.new()?
 }
 
 test "floor_char_boundary and safe_prefix_window never split multi-byte UTF-8" {

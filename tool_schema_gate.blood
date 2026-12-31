@@ -172,13 +172,18 @@ priv fn py_repr(v: std.json.Value) -> str {
     }
 }
 
-priv fn bound_as_f64_and_str(v: std.json.Value) -> Option<(f64, str)> {
+priv struct BoundSpec {
+    val: f64,
+    text: str,
+}
+
+priv fn bound_as_f64_and_str(v: std.json.Value) -> Option<BoundSpec> {
     match v {
         // Preserves UB-089: Python `isinstance(True, (int, float))` is True!
         .Bool { value } => if value {
-            Option.Some((1.0, "True"))
+            Option.Some(BoundSpec { val: 1.0, text: "True" })
         } else {
-            Option.Some((0.0, "False"))
+            Option.Some(BoundSpec { val: 0.0, text: "False" })
         },
         .Number { value } => {
             let f_opt: Option<f64> = try {
@@ -187,7 +192,7 @@ priv fn bound_as_f64_and_str(v: std.json.Value) -> Option<(f64, str)> {
                 std.Malformed { .. } => Option.None,
             }
             match f_opt {
-                .Some(f) => Option.Some((f, value.text.clone())),
+                .Some(f) => Option.Some(BoundSpec { val: f, text: value.text.clone() }),
                 .None => Option.None,
             }
         },
@@ -198,9 +203,9 @@ priv fn bound_as_f64_and_str(v: std.json.Value) -> Option<(f64, str)> {
 priv fn check_bounds(name: str, schema: std.json.Value, value: f64) -> Option<str> {
     match obj_get(schema, "minimum") {
         .Some(mv) => match bound_as_f64_and_str(mv) {
-            .Some((min_val, min_str)) => {
-                if value < min_val {
-                    return Option.Some("'${name}' must be >= ${min_str}")
+            .Some(b) => {
+                if value < b.val {
+                    return Option.Some("'${name}' must be >= ${b.text}")
                 }
             },
             .None => {},
@@ -209,9 +214,9 @@ priv fn check_bounds(name: str, schema: std.json.Value, value: f64) -> Option<st
     }
     match obj_get(schema, "maximum") {
         .Some(mv) => match bound_as_f64_and_str(mv) {
-            .Some((max_val, max_str)) => {
-                if value > max_val {
-                    return Option.Some("'${name}' must be <= ${max_str}")
+            .Some(b) => {
+                if value > b.val {
+                    return Option.Some("'${name}' must be <= ${b.text}")
                 }
             },
             .None => {},
@@ -314,7 +319,7 @@ priv fn validate_value(name: str, schema: std.json.Value, value: std.json.Value,
                         while idx < items.len() {
                             let err = validate_value("${name}[${idx}]", item_schema, items.get(idx), depth + 1)
                             if err is .Some(_) {
-                                return err
+                                return move err
                             }
                             idx = idx + 1
                         }
@@ -360,7 +365,7 @@ priv fn validate_object(name: str, schema: std.json.Value, value: std.json.Value
                     .Some(arg_val) => {
                         let err = validate_value(join_path(name, keys.get(i)), values.get(i), arg_val, depth + 1)
                         if err is .Some(_) {
-                            return err
+                            return move err
                         }
                     },
                     .None => {},

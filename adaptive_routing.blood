@@ -254,7 +254,8 @@ pub fn RouteState.record(mut s: RouteState, latency_ms: f64, success: bool, rema
     }
     if success {
         s.failures = 0
-        match s.remaining {
+        let cur_rem = s.remaining
+        match cur_rem {
             .Some(r) => {
                 s.remaining = Option.Some(if r > 0 { r - 1 } else { 0 })
             },

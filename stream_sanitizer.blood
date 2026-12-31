@@ -149,10 +149,9 @@ priv fn match_cushion_len(low: str) -> u64 {
         "i'd be happy to",
         "i would be happy to",
     ]
-    for i in 0..14 {
-        if low.starts_with(cushions[i]) {
-            let cb: [u8] = cushions[i]
-            return cb.len()
+    for c in cushions {
+        if low.starts_with(c) {
+            return std.text.len(c)
         }
     }
     0u64
@@ -167,10 +166,9 @@ priv fn match_apology_len(low: str) -> u64 {
         "sorry about that",
         "my apologies",
     ]
-    for i in 0..6 {
-        if low.starts_with(apologies[i]) {
-            let ab: [u8] = apologies[i]
-            return ab.len()
+    for a in apologies {
+        if low.starts_with(a) {
+            return std.text.len(a)
         }
     }
     0u64
@@ -319,7 +317,7 @@ pub fn StreamSanitizer.sanitize_phase2(s: StreamSanitizer, chunk: str) -> (str, 
         regex.MatchLimitExceeded { .. } => false,
     }
     if matched {
-        (CORRECTIVE_PIVOT.clone(), true)
+        (CORRECTIVE_PIVOT, true)
     } else {
         (chunk.clone(), false)
     }
@@ -376,6 +374,6 @@ pub fn StreamSanitizer.sanitize_stream(s: StreamSanitizer, text: str) -> Sanitiz
             cot_preserved: r1.cot_preserved,
         }
     } else {
-        r1
+        move r1
     }
 }
