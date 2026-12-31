@@ -1,0 +1,252 @@
+/// Port of the pure part of `apps/core/adaptive_engine/platform_learner.py` (supremeai @ 9d5065c): `learn_from_docs`
+/// after the network and LLM calls.
+///
+/// Kept: the documentation text shaping (200 gives the first 15000 code points; another status gives a fixed message;
+/// a failed fetch gives the unreachable message), the prompt template (byte-exact), the profile mapping with the
+/// Python defaults (`dict.get` with a default; an absent key is `None` here), the fallback profile used when the
+/// LLM text does not parse, the lowercase name, status "beta", success rate 1.0, and registration.
+/// Out of slice: the httpx fetch, the model router call, `json.loads` (the port takes `parse_ok` and the parsed
+/// fields; the generator makes them consistent with the text), markdown fence stripping (part of the same parse step),
+/// the Firestore save (`AgentKnowledgeStore`, I/O), and `api_endpoints` (not in the registry profile; the learner
+/// only passes it to the store).
+/// Timestamps are text (`utc_clock.iso_text` output), passed in as `now`.
+namespace platform_learner
+
+/// Byte-level ASCII whitespace (Python `str.strip()` for ASCII text: TAB, LF, VT, FF, CR, space).
+priv fn is_ws(b: u64) -> bool {
+    b == 32 || (b >= 9 && b <= 13)
+}
+
+/// Substring of `s` from byte `lo` (inclusive) to `hi` (exclusive).
+priv fn sub(s: str, lo: u64, hi: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = lo
+    while i < hi {
+        buf.push_byte(std.text.byte(s, i))
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Python `str.strip()` (ASCII whitespace only).
+pub fn trim_ws(s: str) -> str {
+    let lo: u64 = 0
+    let hi: u64 = s.len()
+    while lo < hi && is_ws(std.text.byte(s, lo).to_u64()) {
+        lo = lo + 1
+    }
+    while hi > lo && is_ws(std.text.byte(s, hi - 1).to_u64()) {
+        hi = hi - 1
+    }
+    sub(s, lo, hi)
+}
+
+/// Python `startswith("```")`.
+priv fn starts_fence(s: str) -> bool {
+    s.len() >= 3 && std.text.byte(s, 0).to_u64() == 96 && std.text.byte(s, 1).to_u64() == 96 && std.text.byte(s, 2).to_u64() == 96
+}
+
+/// Python `splitlines()` for text whose line breaks are LF only (the corpus rule): "" gives [], "a\n" gives ["a"],
+/// "a\n\n" gives ["a", ""].
+pub fn split_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        if std.text.byte(s, i).to_u64() == 10 {
+            out.push(sub(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if start < s.len() {
+        out.push(sub(s, start, s.len()))
+    }
+    out
+}
+
+/// `clean_llm_text`: the strip, then the markdown code-fence removal, as in `learn_from_docs`
+/// (`text = response.get("text", "{}").strip()`, then the fence block, then `.strip()` again).
+pub fn clean_llm_text(raw: str) -> str {
+    let t = trim_ws(raw)
+    if !starts_fence(t.clone()) {
+        return t
+    }
+    let lines = split_lines(t)
+    let a: u64 = 0
+    let b: u64 = lines.len()
+    if a < b && starts_fence(lines[0].clone()) {
+        a = a + 1
+    }
+    if a < b && starts_fence(lines[b - 1].clone()) {
+        b = b - 1
+    }
+    let buf = std.bytes.Bytes.new()
+    let k: u64 = a
+    while k < b {
+        if k > a {
+            buf.push_byte(10)
+        }
+        buf.push_str(lines[k].clone())
+        k = k + 1
+    }
+    trim_ws(std.bytes.Bytes.into_str_lossy(move buf))
+}
+
+/// Parsed LLM fields. `None` means the key is absent from the JSON (Python `dict.get` returns the default).
+/// Lists are comma-separated text; "-" is the empty list.
+pub struct LlmData {
+    pub parse_ok: bool,
+    pub display: Option<str>,
+    pub category: Option<str>,
+    pub auth: Option<str>,
+    pub caps: Option<str>,
+    pub deploy: Option<str>,
+    pub sdk: Option<str>,
+}
+
+pub struct Learned {
+    pub profile: registry.PlatformProfile,
+    pub reg: registry.PlatformRegistry,
+}
+
+/// First `n` code points of `s` (Python `text[:n]` on UTF-8 text). Counts non-continuation bytes.
+pub fn clip_chars(s: str, n: u64) -> str {
+    let count: u64 = 0
+    let cut: u64 = s.len()
+    let found = false
+    let i: u64 = 0
+    while i < s.len() {
+        let b = std.text.byte(s, i).to_u64()
+        if b < 128 || b >= 192 {
+            if !found && count == n {
+                cut = i
+                found = true
+            }
+            count = count + 1
+        }
+        i = i + 1
+    }
+    let buf = std.bytes.Bytes.new()
+    let j: u64 = 0
+    while j < cut {
+        buf.push_byte(std.text.byte(s, j))
+        j = j + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Python `str.capitalize()` for ASCII: first letter upper, the rest lower.
+pub fn capitalize(s: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = std.text.byte(s, i).to_u64()
+        let out: u64 = b
+        if i == 0 && b >= 97 && b <= 122 {
+            out = b - 32
+        } else if i > 0 && b >= 65 && b <= 90 {
+            out = b + 32
+        }
+        buf.push_byte(out.to_u8())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// The `html_content` value: status 200 gives the clipped text; another status gives the status message; an
+/// unreachable URL gives the fallback message.
+pub fn fetch_content(kind: str, status: str, body: str, docs_url: str) -> str {
+    if kind == "ok" {
+        return clip_chars(body, 15000)
+    }
+    if kind == "status" {
+        return "Failed to fetch content, status code: ${status}"
+    }
+    "Unreachable URL: ${docs_url}. Please use general knowledge to guess the API structure."
+}
+
+/// The prompt, byte-exact with the Python f-string (including the line continuations that join the second line).
+pub fn build_prompt(platform_name: str, docs_url: str, html: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("You are a Platform Learning Engine for an Adaptive AI System.\n")
+    buf.push_str("Given the platform name \"${platform_name}\", the documentation URL \"${docs_url}\", and a sample of the fetched documentation text below, parse the capabilities, authentication methods, deployment methods, and generate a Python SDK client stub.\n")
+    buf.push_str("\n")
+    buf.push_str("Documentation Snippet:\n")
+    buf.push_str(html.clone())
+    buf.push_str("\n\n")
+    buf.push_str("Return ONLY a JSON response in the following format (no markdown blocks, no text around it):\n")
+    buf.push_str("{\n")
+    buf.push_str("  \"display_name\": \"Human-readable name of the platform\",\n")
+    buf.push_str("  \"category\": \"git, hosting, cloud, or database\",\n")
+    buf.push_str("  \"auth_methods\": [\"list\", \"of\", \"auth\", \"methods\", \"e.g.\", \"oauth2, pat, api_key, service_account\"],\n")
+    buf.push_str("  \"capabilities\": [\"list of capabilities, e.g. hosting, functions, db, repository\"],\n")
+    buf.push_str("  \"deploy_methods\": [\"list of deployment methods, e.g. git_push, api_upload, cli_deploy\"],\n")
+    buf.push_str("  \"sdk_code\": \"Python code block representing the generated SDK client class\",\n")
+    buf.push_str("  \"api_endpoints\": {\"endpoint_name\": \"path_or_description\"}\n")
+    buf.push_str("}\n")
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// The fallback data used when the LLM text does not parse (Python `except` branch).
+priv fn fallback_data(platform_name: str) -> LlmData {
+    let cap = capitalize(platform_name.clone())
+    LlmData {
+        parse_ok: false,
+        display: .Some(cap.clone()),
+        category: .Some("hosting"),
+        auth: .Some("api_key"),
+        caps: .Some("web_hosting"),
+        deploy: .Some("git_push"),
+        sdk: .Some("class ${cap}Client:\n    pass"),
+    }
+}
+
+/// `learn_from_docs` after the calls: picks the data (parsed or fallback), builds the profile, registers it.
+pub fn learn(reg: registry.PlatformRegistry, platform_name: str, docs_url: str, data: LlmData, now: str) -> Learned {
+    let d: LlmData = data
+    if !d.parse_ok {
+        d = fallback_data(platform_name.clone())
+    }
+    let display = match d.display.clone() {
+        .Some(x) => x,
+        .None => capitalize(platform_name.clone()),
+    }
+    let category = match d.category.clone() {
+        .Some(x) => x,
+        .None => "hosting",
+    }
+    let auth = match d.auth.clone() {
+        .Some(x) => registry.split_csv(x),
+        .None => registry.split_csv("api_key"),
+    }
+    let caps = match d.caps.clone() {
+        .Some(x) => registry.split_csv(x),
+        .None => registry.split_csv("web_hosting"),
+    }
+    let deploy = match d.deploy.clone() {
+        .Some(x) => registry.split_csv(x),
+        .None => registry.split_csv("git_push"),
+    }
+    let sdk = match d.sdk.clone() {
+        .Some(x) => x,
+        .None => "",
+    }
+    let profile = registry.PlatformProfile {
+        name: platform_name.clone().lower(),
+        display_name: display,
+        category: category,
+        auth_methods: auth,
+        capabilities: caps,
+        deploy_methods: deploy,
+        sdk_code: sdk,
+        docs_url: docs_url,
+        pricing_tier: "free",
+        status: "beta",
+        learned_at: now.clone(),
+        last_updated: now,
+        success_rate: "1.0",
+    }
+    let next = registry.PlatformRegistry.register(reg, profile.clone())
+    Learned { profile: profile, reg: next }
+}

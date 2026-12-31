@@ -1,0 +1,159 @@
+/// Parity harness for the platform_learner port (pure part of `learn_from_docs`). Script lines are TAB-separated,
+/// one output line each. Format matches `compare/run_platform_learner_python.py`.
+///   clock<TAB>SEC                                  -> clock   (sets `now`, UTC seconds)
+///   new                                            -> new     (fresh registry with the ten preloaded platforms)
+///   learn<TAB>NAME<TAB>DOCS<TAB>KIND<TAB>ARG<TAB>LLM<TAB>PARSE_OK(0|1)<TAB>DISPLAY<TAB>CATEGORY<TAB>AUTH<TAB>CAPS<TAB>DEPLOY<TAB>SDK
+///       KIND ok: ARG is the body (status 200); status: ARG is the non-200 code; error: ARG is "-".
+///       LLM is the raw model text (the Python side parses it; the port gets PARSE_OK and the fields).
+///       DISPLAY..SDK: "~" = key absent; lists comma-separated, "-" = empty.
+///       -> PROFILE|names=N1,N2,...|prompt=ESCAPED
+///   fence<TAB>RAW                                  -> FENCED  (RAW is the LLM text escaped as in ESCAPED;
+///       output is the text `json.loads` receives, escaped the same way)
+///   list                                           -> names=N1,N2,...
+/// ESCAPED: backslash doubled, newline written as backslash-n.
+namespace platform_learner_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn absent(s: str) -> Option<str> {
+    if s == "~" {
+        .None
+    } else {
+        .Some(s.clone())
+    }
+}
+
+priv fn csv(xs: Vec<str>) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < xs.len() {
+        if i > 0 {
+            buf.push_str(",")
+        }
+        buf.push_str(xs[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn profile_text(p: registry.PlatformProfile) -> str {
+    "${p.name}|${p.display_name}|${p.category}|${p.status}|${p.pricing_tier}|${p.learned_at}|${p.last_updated}|${p.success_rate}|${csv(p.auth_methods.clone())}|${csv(p.capabilities.clone())}|${csv(p.deploy_methods.clone())}|${p.docs_url}|${escape(p.sdk_code.clone())}"
+}
+
+priv fn names_text(r: registry.PlatformRegistry) -> str {
+    let names: Vec<str> = []
+    for p in registry.PlatformRegistry.list(r) {
+        names.push(p.name.clone())
+    }
+    "names=${csv(names)}"
+}
+
+/// Backslash doubled, newline written as backslash-n (same escaping as the Python driver).
+priv fn escape(s: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = std.text.byte(s, i).to_u64()
+        if b == 10 {
+            buf.push_str("\\n")
+        } else if b == 92 {
+            buf.push_str("\\\\")
+        } else {
+            buf.push_byte(std.text.byte(s, i))
+        }
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Inverse of `escape`: backslash-n to newline, double backslash to backslash.
+priv fn unescape(s: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = std.text.byte(s, i).to_u64()
+        if b == 92 && i + 1 < s.len() && std.text.byte(s, i + 1).to_u64() == 110 {
+            buf.push_byte(10)
+            i = i + 2
+        } else if b == 92 && i + 1 < s.len() && std.text.byte(s, i + 1).to_u64() == 92 {
+            buf.push_byte(92)
+            i = i + 2
+        } else {
+            buf.push_byte(std.text.byte(s, i))
+            i = i + 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Fetch shaping from the script fields: KIND (f[3]) and ARG (f[4]).
+priv fn html_of(f: [str]) -> str {
+    platform_learner.fetch_content(f[3].clone(), f[4].clone(), f[4].clone(), f[2].clone())
+}
+
+priv fn data_of(f: [str]) -> platform_learner.LlmData {
+    platform_learner.LlmData {
+        parse_ok: f[6] == "1",
+        display: absent(f[7].clone()),
+        category: absent(f[8].clone()),
+        auth: absent(f[9].clone()),
+        caps: absent(f[10].clone()),
+        deploy: absent(f[11].clone()),
+        sdk: absent(f[12].clone()),
+    }
+}
+
+priv fn run(text: str) -> str {
+    let clk = utc_clock.Clock { sec: 0, us: 0 }
+    let reg = registry.PlatformRegistry.new(utc_clock.iso_text(clk.clone()))
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "clock" {
+                clk = utc_clock.Clock { sec: unum(f[1]), us: 0 }
+                out.push("clock")
+            } else if op == "new" {
+                reg = registry.PlatformRegistry.new(utc_clock.iso_text(clk.clone()))
+                out.push("new")
+            } else if op == "learn" {
+                let now = utc_clock.iso_text(clk.clone())
+                let prompt = platform_learner.build_prompt(f[1].clone(), f[2].clone(), html_of(f))
+                let learned = platform_learner.learn(reg.clone(), f[1].clone(), f[2].clone(), data_of(f), now)
+                out.push("${profile_text(learned.profile.clone())}|${names_text(learned.reg.clone())}|prompt=${escape(prompt)}")
+                reg = learned.reg.clone()
+            } else if op == "fence" {
+                out.push(escape(platform_learner.clean_llm_text(unescape(f[1].clone()))))
+            } else if op == "list" {
+                out.push(names_text(reg.clone()))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
