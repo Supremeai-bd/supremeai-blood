@@ -125,11 +125,12 @@ pub fn DeploymentTracker.new() -> DeploymentTracker {
 }
 
 /// `start`: the new record is IN_PROGRESS with no artifacts and no completion time.
-pub fn DeploymentTracker.start(mut t: DeploymentTracker, deployment_id: str, resource_id: str, repository: str, commit_sha: Option<str>, image_digest: Option<str>, environment: str, triggered_by: str, correlation: Vec<str>, now: u64) -> DeploymentTracker {
+pub fn DeploymentTracker.start(t: DeploymentTracker, deployment_id: str, resource_id: str, repository: str, commit_sha: Option<str>, image_digest: Option<str>, environment: str, triggered_by: str, correlation: Vec<str>, now: u64) -> DeploymentTracker {
     let corr = correlation.clone()
     corr.sort()
     let arts: Vec<str> = []
-    t.records.push(DeploymentRecord {
+    let recs = t.records.clone()
+    recs.push(DeploymentRecord {
         deployment_id: deployment_id.clone(),
         resource_id: resource_id.clone(),
         repository: repository.clone(),
@@ -146,7 +147,7 @@ pub fn DeploymentTracker.start(mut t: DeploymentTracker, deployment_id: str, res
         updated_sec: now,
         completed_sec: .None,
     })
-    t
+    DeploymentTracker { records: recs }
 }
 
 /// `finish`: sets status, health, rollback, and replaces the artifacts; updated and completed are `now`.

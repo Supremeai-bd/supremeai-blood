@@ -95,7 +95,7 @@ priv fn join_semi(v: Vec<str>) -> str {
 
 priv fn opt_text(o: Option<str>) -> str {
     match o {
-        .Some(x) => x,
+        .Some(x) => x.clone(),
         .None => "~",
     }
 }
