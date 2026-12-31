@@ -1,0 +1,56 @@
+/// Unit tests for `free_route_policy.blood`, pinning native HMAC-SHA256 fingerprinting,
+/// HTTPS validation, ISO-8601 aware timestamps, web-slot session evidence, and UB-086 parity.
+namespace free_route_policy_tests
+
+priv const TEST_HMAC: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+test "https_base validates scheme/host/userinfo/query/fragment and UB-086 uppercase scheme" {
+    assert free_route_policy.https_base("https://openrouter.ai/api/v1/") is .Some(b) && b == "https://openrouter.ai/api/v1"
+    assert free_route_policy.https_base("HTTPS://API.Example.com/v1/") is .Some(b) && b == "HTTPS://API.Example.com/v1"
+    assert free_route_policy.https_base("http://openrouter.ai/api/v1") is .None
+    assert free_route_policy.https_base("https://user@openrouter.ai/api/v1") is .None
+    assert free_route_policy.https_base("https://openrouter.ai/api/v1?x=1") is .None
+    assert free_route_policy.https_base("https://openrouter.ai/api/v1#frag") is .None
+}
+
+test "credential_identity matches exact Python HMAC-SHA256 digest" {
+    let id = free_route_policy.credential_identity("openrouter", "https://openrouter.ai/api/v1/", "sk-or-1", TEST_HMAC)
+    let ok = match id {
+        .Some(r) => r.key_hmac_sha256 == "ec468a216281a62d546bffc9da4d6ddde8814ae8d96e6786271bd70b41b96f60" && r.base_url == "https://openrouter.ai/api/v1",
+        .None => false,
+    }
+    assert ok
+    assert free_route_policy.credential_identity("openrouter", "https://openrouter.ai/api/v1", "", TEST_HMAC) is .None
+    assert free_route_policy.credential_identity("openrouter", "https://openrouter.ai/api/v1", "sk-1", "short") is .None
+}
+
+test "approved_route enforces expiry, catalog :free suffix, vision subset, and web-slot evidence age" {
+    let policy = "[{\"provider\":\"openrouter\",\"base_url\":\"https://openrouter.ai/api/v1\",\"key_hmac_sha256\":\"ec468a216281a62d546bffc9da4d6ddde8814ae8d96e6786271bd70b41b96f60\",\"expires_at\":\"2026-01-01T00:00:00+00:00\",\"models\":[\"qwen/qwen3:free\",\"qwen/qwen3:free\"],\"vision_models\":[\"qwen/qwen3:free\"]}]"
+    // Before expiry: approved with deduplicated models
+    let r1 = free_route_policy.approved_route(policy, TEST_HMAC, 1767225599.0, "openrouter", "https://openrouter.ai/api/v1/", "sk-or-1", false)
+    let ok1 = match r1 {
+        .Some(r) => r.models.len() == 1 && r.models[0] == "qwen/qwen3:free",
+        .None => false,
+    }
+    assert ok1
+    // Exact expiry boundary (1767225600.0): rejected (`now >= expiry`)
+    assert free_route_policy.approved_route(policy, TEST_HMAC, 1767225600.0, "openrouter", "https://openrouter.ai/api/v1", "sk-or-1", false) is .None
+    // Vision mode: approved because openrouter is in VISION_PROVIDERS
+    assert free_route_policy.approved_route(policy, TEST_HMAC, 1767225599.0, "openrouter", "https://openrouter.ai/api/v1", "sk-or-1", true) is .Some(_)
+}
+
+test "UB-086 web-slot evidence exact 6h boundary and future observed_at" {
+    let web_id = free_route_policy.credential_identity("claude_web", "https://relay.example.com", "cookie-1", TEST_HMAC)
+    let tag = match web_id {
+        .Some(r) => r.key_hmac_sha256.clone(),
+        .None => "",
+    }
+    // observed_at = 2026-01-01T00:00:00Z = 1767225600.0; expires_at = 2026-01-02T00:00:00Z = 1767312000.0
+    let policy = "[{\"provider\":\"claude_web\",\"base_url\":\"https://relay.example.com\",\"key_hmac_sha256\":\"${tag}\",\"expires_at\":\"2026-01-02T00:00:00Z\",\"models\":[\"duck-claude\"],\"evidence\":{\"engine\":\"duck\",\"state\":\"OK\",\"observed_at\":\"2026-01-01T00:00:00Z\"}}]"
+    // Exact 6h boundary (1767225600 + 21600 = 1767247200): ACCEPTED (`age > 21600.0` is false)
+    assert free_route_policy.approved_route(policy, TEST_HMAC, 1767247200.0, "claude_web", "https://relay.example.com", "cookie-1", false) is .Some(_)
+    // 1 second past 6h: REJECTED
+    assert free_route_policy.approved_route(policy, TEST_HMAC, 1767247201.0, "claude_web", "https://relay.example.com", "cookie-1", false) is .None
+    // Future observed_at (now < observed_at): clamped to age 0.0 -> ACCEPTED
+    assert free_route_policy.approved_route(policy, TEST_HMAC, 1767000000.0, "claude_web", "https://relay.example.com", "cookie-1", false) is .Some(_)
+}

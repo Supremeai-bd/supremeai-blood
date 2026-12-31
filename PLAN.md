@@ -61,6 +61,8 @@ Plan: port pure decision logic only; crypto primitives stay as a documented gap 
 - M3 (A): `mcp_client`, `intent_parser`, `governance` green.
 - M4 (B): `dual_pool_priority_router`, `provider_chain`, `model_churn_gate` green.
 - M5 (both): `config`, `memory*`; then `main.py` route-decision split.
+- M11–M13 (B, Phase B1): `tool_pruner`, `metrics_exporter`, `stealth_webhook` green (`0d8b5d3`, CI `52943249219`, 884 ops; `admin_auth.py` documented as re-export shim).
+- M14–M16 (B, Phase B2 Batch 1): `service/trivial_input`, `service/response_guard`, `service/free_route_policy` (346 ops, UB-082..UB-086, native `std.crypto.hmac_sha256`).
 - Each milestone: CI green on the branch, README rows updated, PR comment with the corpus counts.
 
 ## Risks
