@@ -1,7 +1,7 @@
 /// Unit tests for the resource_registry port. Expected values come from the upstream Python reference.
 namespace resource_registry
 
-priv fn res(move rid: str, prov: ProviderKind, created: str) -> Resource {
+priv fn res(move rid: str, prov: ProviderKind, move created: str) -> Resource {
     Resource {
         resource_id: rid,
         name: "n",
@@ -15,7 +15,7 @@ priv fn res(move rid: str, prov: ProviderKind, created: str) -> Resource {
         owner: "system",
         tenant_id: .None,
         created_at: created.clone(),
-        updated_at: created,
+        updated_at: created.clone(),
     }
 }
 
