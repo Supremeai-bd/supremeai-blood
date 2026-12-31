@@ -479,8 +479,9 @@ def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
                 ac = max(0, int(req.get("addr_count", 0)))
                 socket.getaddrinfo = lambda *_a, **_kw: [None] * ac
             elif kind == "timeout":
-                async def _timeout_wait_for(coro, **_kw):
-                    coro.close()
+                async def _timeout_wait_for(fut, **_kw):
+                    if hasattr(fut, "cancel"):
+                        fut.cancel()
                     raise asyncio.TimeoutError()
                 asyncio.wait_for = _timeout_wait_for
             elif kind == "gaierror":
