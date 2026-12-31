@@ -98,7 +98,7 @@ pub fn Ctx.from_fields(fields: [Field]) -> Ctx fails { CorrelationError } {
     let c = Ctx.with_request_id("")
     let seen = false
     for f in fields {
-        c = set_field(move c, f.key.clone(), f.value.clone())?
+        c = set_field(move c, f.key, f.value)?
         if f.key == "request_id" {
             seen = true
         }
@@ -113,7 +113,7 @@ pub fn Ctx.from_fields(fields: [Field]) -> Ctx fails { CorrelationError } {
 pub fn Ctx.child(c: Ctx, overrides: [Field]) -> Ctx fails { CorrelationError } {
     let out = c.clone()
     for o in overrides {
-        out = set_field(move out, o.key.clone(), o.value.clone())?
+        out = set_field(move out, o.key, o.value)?
     }
     out
 }
@@ -137,12 +137,12 @@ priv fn or_empty(v: Option<str>) -> str {
 pub fn Ctx.headers(c: Ctx) -> Vec<Field> {
     let h: Vec<Field> = []
     h.push(Field { key: "x-correlation-request-id", value: c.request_id.clone() })
-    h.push(Field { key: "x-correlation-audit-id", value: or_empty(c.audit_id.clone()) })
-    push_if_truthy(mut h, "x-correlation-task-id", c.task_id.clone())
-    push_if_truthy(mut h, "x-correlation-job-id", c.job_id.clone())
-    push_if_truthy(mut h, "x-correlation-deployment-id", c.deployment_id.clone())
-    push_if_truthy(mut h, "x-correlation-resource-id", c.resource_id.clone())
-    push_if_truthy(mut h, "x-correlation-capability-id", c.capability_id.clone())
+    h.push(Field { key: "x-correlation-audit-id", value: or_empty(c.audit_id) })
+    push_if_truthy(mut h, "x-correlation-task-id", c.task_id)
+    push_if_truthy(mut h, "x-correlation-job-id", c.job_id)
+    push_if_truthy(mut h, "x-correlation-deployment-id", c.deployment_id)
+    push_if_truthy(mut h, "x-correlation-resource-id", c.resource_id)
+    push_if_truthy(mut h, "x-correlation-capability-id", c.capability_id)
     push_if_truthy(mut h, "x-correlation-tenant-id", c.tenant_id.clone())
     h
 }

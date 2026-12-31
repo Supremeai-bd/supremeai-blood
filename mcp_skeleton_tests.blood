@@ -1,0 +1,82 @@
+/// Unit tests for the mcp_skeleton port. Expected values come from the upstream Python reference.
+namespace mcp_skeleton
+
+priv fn kind(o: Outcome) -> str {
+    match o {
+        .Unknown => "unknown",
+        .ActTypeError => "act",
+        .Forecast(_s) => "forecast",
+        .Correlate(_r) => "correlate",
+        .OutOfSlice => "out",
+    }
+}
+
+priv fn cat_label(c: Category) -> str {
+    match c {
+        .OBSERVE => "observe",
+        .ANALYZE => "analyze",
+        .ACT => "act",
+    }
+}
+
+priv fn cat_name(op: str) -> str {
+    match category_of(op) {
+        .Some(c) => cat_label(c),
+        .None => "none",
+    }
+}
+
+priv fn opt_eq(move v: Option<str>, s: str) -> bool {
+    match v {
+        .Some(x) => x == s,
+        .None => false,
+    }
+}
+
+test "every ACT operation raises TypeError before any decision (UB-016)" {
+    assert kind(call("deploy", [])) == "act"
+    assert kind(call("create_capability", ["scope=global"])) == "act"
+    assert kind(call("create_github_pr", ["resource_id=r1"])) == "act"
+}
+
+test "unknown and near-miss operation names are unknown" {
+    assert kind(call("", [])) == "unknown"
+    assert kind(call("FORECAST_CAPABILITY", [])) == "unknown"
+    assert kind(call("get_health ", [])) == "unknown"
+    assert cat_name("manifest") == "none"
+}
+
+priv fn forecast_signal_is(tokens: [str], want: str) -> bool {
+    match call("forecast_capability", tokens) {
+        .Forecast(s) => opt_eq(s, want),
+        _ => false,
+    }
+}
+
+priv fn correlate_ref_is(tokens: [str], want: str) -> bool {
+    match call("correlate_error", tokens) {
+        .Correlate(r) => opt_eq(r, want),
+        _ => false,
+    }
+}
+
+test "forecast and correlate pass their argument through, and None when absent" {
+    assert forecast_signal_is(["signal=gpu"], "gpu")
+    assert !forecast_signal_is([], "gpu")
+    assert correlate_ref_is(["error_ref=E1"], "E1")
+}
+
+test "an absent forecast signal is None, not an empty string" {
+    let absent = match call("forecast_capability", []) {
+        .Forecast(s) => s.is_none(),
+        _ => false,
+    }
+    assert absent
+}
+
+test "categories and the sorted manifest match the upstream tables" {
+    assert cat_name("get_health") == "observe"
+    assert cat_name("forecast_capability") == "analyze"
+    assert cat_name("restart") == "act"
+    assert manifest_csv(.ANALYZE) == "analyze_resource_usage,correlate_error,detect_capability_gap,find_capability,forecast_capability,trace_dependency"
+}

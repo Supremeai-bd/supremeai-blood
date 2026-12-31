@@ -10,7 +10,7 @@ driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity
 - Agent A: `text_helpers` supplementary-plane escapes fixed (`\UHHHHHHHH`, both sides). `tower_authz` confirmed green.
 - Agent A: M3: `governance` (UB-015, UB-016), `intent_parser` rule part (UB-017, UB-019), `mcp_client` pure parts (UB-018) green. M3 remaining: none in the list; next is M4/M5 in coordination with Agent B.
 
-- Agent A (after M3, order chosen by value): `adaptive_engine/capability_registry` lifecycle core green (in-memory store; JSON and float metrics, list/search still to port; UB-020, UB-021). Next: `mcp_skeleton` depends on it.
+- Agent A (after M3, order chosen by value): `adaptive_engine/capability_registry` lifecycle core green (in-memory store; JSON and float metrics, list/search still to port; UB-020, UB-021). `mcp_skeleton` dispatch core green (categories, manifest, ACT path raises TypeError per UB-016, pure analyze handlers). Its OBSERVE/ANALYZE handlers need resource, deployment, health and task ports first.
 
 ## Done (on this branch)
 - circuit_breaker, sanitization, rate_limit (+ fixed variants), mcp_policy (+ generated tool table), mcp_allowlist,

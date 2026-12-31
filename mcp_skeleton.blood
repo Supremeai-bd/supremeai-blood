@@ -1,0 +1,161 @@
+/// Port of the dispatch core of `apps/core/adaptive_engine/mcp_skeleton.py` (supremeai @ 9d5065c).
+///
+/// In scope:
+/// - the three operation families and the operation name tables (`_OBSERVE_OPS`, `_ANALYZE_OPS`, `_ACT_OPS`),
+/// - `_category_of` and `manifest`,
+/// - `call`'s decision flow: unknown operations; ACT operations; the pure analyze handlers
+///   `forecast_capability` and `correlate_error`.
+///
+/// Out of this slice: the OBSERVE and ANALYZE handlers that call the resource, deployment, health, capability and
+/// task registries (they need those ports first). The harness and corpus never send them.
+///
+/// Upstream behaviour kept on purpose (UB-016): every ACT operation calls `GovernanceEngine.authorize` with keyword
+/// arguments it does not accept (`scope`, `scope_value`, `correlation`). The TypeError escapes `call`, so the
+/// port reports `TypeError` for every ACT operation, before any governance decision.
+namespace mcp_skeleton
+
+@derive(Copy, Eq) pub enum Category {
+    OBSERVE,
+    ANALYZE,
+    ACT,
+}
+
+/// What `call` did for one operation, reduced to the values the pure slice produces.
+pub enum Outcome {
+    Unknown,
+    ActTypeError,
+    Forecast(Option<str>),
+    Correlate(Option<str>),
+    OutOfSlice,
+}
+
+priv fn observe_ops() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("list_resources")
+    out.push("get_resource")
+    out.push("get_health")
+    out.push("get_metrics")
+    out.push("get_logs")
+    out.push("get_deployment")
+    out.push("get_task_status")
+    out.push("get_capabilities")
+    out.push("get_kaggle_quota")
+    out
+}
+
+priv fn analyze_ops() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("find_capability")
+    out.push("detect_capability_gap")
+    out.push("forecast_capability")
+    out.push("trace_dependency")
+    out.push("correlate_error")
+    out.push("analyze_resource_usage")
+    out
+}
+
+priv fn act_ops() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("create_capability")
+    out.push("activate_capability")
+    out.push("archive_capability")
+    out.push("restart")
+    out.push("deploy")
+    out.push("rollback")
+    out.push("trigger_job")
+    out.push("trigger_kaggle")
+    out.push("create_github_pr")
+    out
+}
+
+priv fn has_op(xs: Vec<str>, op: str) -> bool {
+    for x in xs {
+        if x == op {
+            return true
+        }
+    }
+    false
+}
+
+/// Python `MCPSkeleton._category_of`.
+pub fn category_of(op: str) -> Option<Category> {
+    if has_op(observe_ops(), op) {
+        return .Some(.OBSERVE)
+    }
+    if has_op(analyze_ops(), op) {
+        return .Some(.ANALYZE)
+    }
+    if has_op(act_ops(), op) {
+        return .Some(.ACT)
+    }
+    .None
+}
+
+priv fn join_csv(xs: Vec<str>) -> str {
+    let out = ""
+    let first = true
+    for x in xs {
+        if first {
+            out.push(x)
+            first = false
+        } else {
+            out.push(",")
+            out.push(x)
+        }
+    }
+    out
+}
+
+priv fn sorted_csv(mut xs: Vec<str>) -> str {
+    xs.sort()
+    join_csv(xs)
+}
+
+/// Python `manifest()[category]`: the operation names, sorted, joined with commas.
+pub fn manifest_csv(c: Category) -> str {
+    match c {
+        .OBSERVE => {
+            let names = observe_ops()
+            sorted_csv(mut names)
+        },
+        .ANALYZE => {
+            let names = analyze_ops()
+            sorted_csv(mut names)
+        },
+        .ACT => {
+            let names = act_ops()
+            sorted_csv(mut names)
+        },
+    }
+}
+
+/// The value of `key` in the `k=v` argument tokens. Python `args.get(key)`: a present key with an empty value is `""`.
+priv fn arg(tokens: [str], key: str) -> Option<str> {
+    for t in tokens {
+        let kv = t.split("=")
+        if kv[0] == key {
+            return .Some(kv[1].clone())
+        }
+    }
+    .None
+}
+
+/// Python `MCPSkeleton.call(operation, arguments=...)`, for the operations in this slice.
+pub fn call(op: str, tokens: [str]) -> Outcome {
+    match category_of(op) {
+        .None => .Unknown,
+        .Some(c) => match c {
+            .ACT => .ActTypeError,
+            .OBSERVE => .OutOfSlice,
+            .ANALYZE => {
+                if op == "forecast_capability" {
+                    .Forecast(arg(tokens, "signal"))
+                } else if op == "correlate_error" {
+                    .Correlate(arg(tokens, "error_ref"))
+                } else {
+                    .OutOfSlice
+                }
+            },
+        },
+    }
+}
