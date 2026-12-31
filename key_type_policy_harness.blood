@@ -147,7 +147,7 @@ priv fn dispatch(mut cat: key_type_policy.CatalogResult, line: str) -> str {
     }
     if op == "allowed_models" {
         let kt = get_opt_str(req, "key_type")
-        let (is_untyped, allowed) = key_type_policy.allowed_models_for(cat, move kt)
+        let (is_untyped, allowed) = key_type_policy.allowed_models_for(cat, kt)
         let w = std.json.Writer.new()
         w.begin_object()
         if is_untyped {
@@ -168,7 +168,7 @@ priv fn dispatch(mut cat: key_type_policy.CatalogResult, line: str) -> str {
         let body_is_dict = get_bool(req, "body_is_dict", true)
         let body_tool_iter = get_bool(req, "tool_iteration", false)
         let body_model = get_str(req, "model", "")
-        let dec = key_type_policy.enforce_model_permission(cat, move kt, body_is_dict, body_tool_iter, body_model)
+        let dec = key_type_policy.enforce_model_permission(cat, kt, body_is_dict, body_tool_iter, body_model)
         let w = std.json.Writer.new()
         w.begin_object()
         w.field_bool("allowed", dec.allowed)
@@ -182,7 +182,7 @@ priv fn dispatch(mut cat: key_type_policy.CatalogResult, line: str) -> str {
     if op == "filter_models" {
         let kt = get_opt_str(req, "key_type")
         let ids = parse_model_ids(req)
-        let kept = key_type_policy.filter_models_list(cat, move kt, ids)
+        let kept = key_type_policy.filter_models_list(cat, kt, ids)
         let w = std.json.Writer.new()
         w.begin_object()
         w.key("ids")
@@ -196,7 +196,7 @@ priv fn dispatch(mut cat: key_type_policy.CatalogResult, line: str) -> str {
     }
     if op == "default_rl" {
         let kt = get_opt_str(req, "key_type")
-        let (has_rl, rl) = key_type_policy.default_rate_limit(cat, move kt)
+        let (has_rl, rl) = key_type_policy.default_rate_limit(cat, kt)
         let w = std.json.Writer.new()
         w.begin_object()
         w.key("rate_limit")
