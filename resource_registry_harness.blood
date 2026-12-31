@@ -56,7 +56,7 @@ priv fn rec_line(move r: resource_registry.Resource) -> str {
     let stv = resource_registry.ResourceState.wire(r.state)
     let repo = dash(r.repository.clone())
     let dep = dash(r.deployment_id.clone())
-    let reg = dash(r.region.clone())
+    let reg = dash(r.location.clone())
     let tenant = dash(r.tenant_id.clone())
     "rec|${r.resource_id}|${r.name}|${pv}|${r.rtype}|${r.environment}|${repo}|${dep}|${reg}|${stv}|${r.owner}|${tenant}|${r.created_at}|${r.updated_at}"
 }
@@ -109,7 +109,7 @@ priv fn run(text: str) -> str {
                                 environment: f[5].clone(),
                                 repository: opt(f[6]),
                                 deployment_id: opt(f[7]),
-                                region: opt(f[8]),
+                                location: opt(f[8]),
                                 state: st,
                                 owner: f[10].clone(),
                                 tenant_id: opt(f[11]),

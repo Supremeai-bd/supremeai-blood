@@ -123,7 +123,7 @@ pub struct Resource {
     pub environment: str,
     pub repository: Option<str>,
     pub deployment_id: Option<str>,
-    pub region: Option<str>,
+    pub location: Option<str>,
     pub state: ResourceState,
     pub owner: str,
     pub tenant_id: Option<str>,

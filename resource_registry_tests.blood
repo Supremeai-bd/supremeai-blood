@@ -10,7 +10,7 @@ priv fn res(move rid: str, prov: ProviderKind, created: str) -> Resource {
         environment: "production",
         repository: .None,
         deployment_id: .None,
-        region: .None,
+        location: .None,
         state: .REGISTERED,
         owner: "system",
         tenant_id: .None,
