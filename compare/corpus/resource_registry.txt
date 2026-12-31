@@ -1,0 +1,730 @@
+adapter	render	full
+adapter	github	base
+adapter	ci	boom
+adapter	redis	missing
+adapter	kaggle	noimport
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:01+00:00	2026-01-01T00:00:02+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:03+00:00	2026-01-01T00:00:04+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:05+00:00	2026-01-01T00:00:06+00:00
+reg	r2	name-r2	supabase	db	staging	-	d2	-	OFFLINE	system	t1	2026-01-01T00:00:07+00:00	2026-01-01T00:00:07+00:00
+reg	r5	name-r5	custom	worker	staging	owner/repo	d2	us	MAINTENANCE	mcp	t2	2026-01-01T00:00:08+00:00	2026-01-01T00:00:08+00:00
+reg	r4	name-r4	supabase	worker	staging	owner/repo	-	us	MAINTENANCE	system	t1	2026-01-01T00:00:09+00:00	2026-01-01T00:00:09+00:00
+reg	r5	name-r5	supabase	web_service	staging	owner/repo	-	-	healthy	system	t1	2026-01-01T00:00:10+00:00	2026-01-01T00:00:10+00:00
+reg	r5	name-r5	ci	worker	production	-	-	us	DEGRADED	system	t2	2026-01-01T00:00:11+00:00	2026-01-01T00:00:11+00:00
+reg	r3	name-r3	redis	worker	staging	owner/repo	d1	us	UNKNOWN	mcp	t2	2026-01-01T00:00:12+00:00	2026-01-01T00:00:12+00:00
+reg	r4	name-r4	redis	db	production	owner/repo	-	-	OFFLINE	mcp	-	2026-01-01T00:00:13+00:00	2026-01-01T00:00:13+00:00
+reg	r1	name-r1	render	web_service	production	owner/repo	d1	-	OFFLINE	mcp	-	2026-01-01T00:00:14+00:00	2026-01-01T00:00:14+00:00
+get	zz
+get	r2
+list	limit=0
+list	provider=redis	environment=production	tenant_id=t1	limit=-1
+list	environment=staging	owner=mcp	limit=5
+state	c1	DEGRADED	2026-01-01T00:00:15+00:00
+state	r2	REGISTERED	2026-01-01T00:00:16+00:00
+state	c2	HEALTHY	2026-01-01T00:00:17+00:00
+control	c1	bogus
+control	r5	list_resources
+control	c2	get_deployment
+control	c1	get_metrics
+control	c2	get_resource
+control	c2	get_metrics
+control	c2	resource
+control	c2	
+control	c1	get_resource
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:18+00:00	2026-01-01T00:00:19+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:20+00:00	2026-01-01T00:00:21+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:22+00:00	2026-01-01T00:00:23+00:00
+reg	r1	name-r1	kaggle	db	staging	owner/repo	d1	-	OFFLINE	system	-	2026-01-01T00:00:24+00:00	2026-01-01T00:00:24+00:00
+reg	r1	name-r1	bogus	web_service	staging	owner/repo	d2	-	CRITICAL	mcp	t2	2026-01-01T00:00:25+00:00	2026-01-01T00:00:25+00:00
+reg	r5	name-r5	ci	worker	production	-	d1	-	CRITICAL	mcp	t1	2026-01-01T00:00:26+00:00	2026-01-01T00:00:26+00:00
+reg	r5	name-r5	custom	web_service	staging	owner/repo	d2	us	OFFLINE	system	-	2026-01-01T00:00:27+00:00	2026-01-01T00:00:27+00:00
+reg	r1	name-r1	ci	worker	staging	owner/repo	d2	us	UNKNOWN	system	-	2026-01-01T00:00:28+00:00	2026-01-01T00:00:28+00:00
+reg	r4	name-r4	redis	web_service	staging	owner/repo	d1	-	MAINTENANCE	mcp	t1	2026-01-01T00:00:29+00:00	2026-01-01T00:00:29+00:00
+reg	r1	name-r1	ci	web_service	production	-	-	-	HEALTHY	system	t1	2026-01-01T00:00:30+00:00	2026-01-01T00:00:30+00:00
+reg	r1	name-r1	firebase	worker	staging	owner/repo	d2	us	DEGRADED	mcp	t1	2026-01-01T00:00:31+00:00	2026-01-01T00:00:31+00:00
+get	r5
+get	r5
+get	r5
+list	limit=-1
+list	state=UNKNOWN	environment=staging	tenant_id=t1	limit=1
+list	provider=kaggle	owner=mcp	tenant_id=t2	limit=2
+link	r4	d3	2026-01-01T00:00:32+00:00
+control	c3	get_deployment
+control	c2	restart
+control	c2	get_metrics
+control	c1	bogus
+control	r3	get_metrics
+control	r5	get_metrics
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:33+00:00	2026-01-01T00:00:34+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:35+00:00	2026-01-01T00:00:36+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:37+00:00	2026-01-01T00:00:38+00:00
+reg	r3	name-r3	supabase	db	production	-	d1	-	CRITICAL	system	t2	2026-01-01T00:00:39+00:00	2026-01-01T00:00:39+00:00
+reg	r4	name-r4	custom	worker	production	-	d2	us	MAINTENANCE	system	-	2026-01-01T00:00:40+00:00	2026-01-01T00:00:40+00:00
+reg	r5	name-r5	github	db	staging	-	-	us	OFFLINE	system	t2	2026-01-01T00:00:41+00:00	2026-01-01T00:00:41+00:00
+reg	r4	name-r4	kaggle	db	staging	-	d1	-	OFFLINE	system	-	2026-01-01T00:00:42+00:00	2026-01-01T00:00:42+00:00
+reg	r5	name-r5	custom	db	production	-	d1	us	DEGRADED	system	t1	2026-01-01T00:00:43+00:00	2026-01-01T00:00:43+00:00
+reg	r1	name-r1	render	worker	production	owner/repo	d2	-	UNKNOWN	system	t2	2026-01-01T00:00:44+00:00	2026-01-01T00:00:44+00:00
+reg	r3	name-r3	firebase	db	staging	-	d2	-	MAINTENANCE	system	-	2026-01-01T00:00:45+00:00	2026-01-01T00:00:45+00:00
+reg	r1	name-r1	custom	worker	production	owner/repo	d1	-	UNKNOWN	system	-	2026-01-01T00:00:46+00:00	2026-01-01T00:00:46+00:00
+get	c2
+get	r4
+get	r5
+list	provider=ci	limit=0
+list	state=CRITICAL	limit=2
+list	environment=staging	owner=mcp	limit=0
+link	zz	d2	2026-01-01T00:00:47+00:00
+state	r5	OFFLINE	2026-01-01T00:00:48+00:00
+link	zz	d1	2026-01-01T00:00:49+00:00
+control	c3	list_resources
+control	c2	list_resources
+control	r2	restart
+control	c3	deploy	commit_sha=abc123
+control	c1	list_resources
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:50+00:00	2026-01-01T00:00:51+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:52+00:00	2026-01-01T00:00:53+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:00:54+00:00	2026-01-01T00:00:55+00:00
+reg	r4	name-r4	supabase	db	staging	-	d1	us	CRITICAL	system	t1	2026-01-01T00:00:56+00:00	2026-01-01T00:00:56+00:00
+reg	r5	name-r5	github	worker	staging	-	d1	-	CRITICAL	system	-	2026-01-01T00:00:57+00:00	2026-01-01T00:00:57+00:00
+reg	r1	name-r1	github	db	production	-	-	us	DEGRADED	mcp	-	2026-01-01T00:00:58+00:00	2026-01-01T00:00:58+00:00
+reg	r2	name-r2	firebase	web_service	production	owner/repo	d1	us	REGISTERED	mcp	t1	2026-01-01T00:00:59+00:00	2026-01-01T00:00:59+00:00
+reg	r2	name-r2	github	web_service	production	owner/repo	-	us	CRITICAL	mcp	-	2026-01-01T00:01:00+00:00	2026-01-01T00:01:00+00:00
+get	c2
+get	c1
+get	c1
+list	environment=production	tenant_id=t1	limit=0
+list	state=DEGRADED	owner=mcp	tenant_id=t2	limit=200
+list	provider=ci	state=UNKNOWN	tenant_id=t1	limit=2
+state	c3	MAINTENANCE	2026-01-01T00:01:01+00:00
+state	c1	OFFLINE	2026-01-01T00:01:02+00:00
+link	r5	d2	2026-01-01T00:01:03+00:00
+control	c1	deploy	commit_sha=abc123
+control	c2	deploy	commit_sha=abc123
+control	c2	get_deployment
+control	r1	deploy	commit_sha=abc123
+control	c3	
+control	c3	resource
+control	c1	restart
+control	r1	get_logs
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:04+00:00	2026-01-01T00:01:05+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:06+00:00	2026-01-01T00:01:07+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:08+00:00	2026-01-01T00:01:09+00:00
+reg	r1	name-r1	redis	web_service	staging	-	-	-	HEALTHY	system	t2	2026-01-01T00:01:10+00:00	2026-01-01T00:01:10+00:00
+reg	r5	name-r5	firebase	worker	staging	owner/repo	d1	-	CRITICAL	mcp	t2	2026-01-01T00:01:11+00:00	2026-01-01T00:01:11+00:00
+reg	r2	name-r2	ci	db	production	owner/repo	-	us	DEGRADED	mcp	-	2026-01-01T00:01:12+00:00	2026-01-01T00:01:12+00:00
+reg	r1	name-r1	custom	db	staging	-	-	us	REGISTERED	mcp	t1	2026-01-01T00:01:13+00:00	2026-01-01T00:01:13+00:00
+get	r4
+list	limit=1
+list	provider=render	limit=0
+list	owner=mcp	tenant_id=t1	limit=1
+state	r5	OFFLINE	2026-01-01T00:01:14+00:00
+state	r4	REGISTERED	2026-01-01T00:01:15+00:00
+state	r2	REGISTERED	2026-01-01T00:01:16+00:00
+control	c1	deploy	commit_sha=abc123
+control	c3	get_resource
+control	c1	list_resources
+control	c3	get_health
+control	c3	
+control	c2	get_deployment
+control	r1	get_logs
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:17+00:00	2026-01-01T00:01:18+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:19+00:00	2026-01-01T00:01:20+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:21+00:00	2026-01-01T00:01:22+00:00
+reg	r1	name-r1	firebase	worker	production	-	-	us	CRITICAL	system	-	2026-01-01T00:01:23+00:00	2026-01-01T00:01:23+00:00
+reg	r4	name-r4	kaggle	worker	staging	-	d2	us	MAINTENANCE	system	t2	2026-01-01T00:01:24+00:00	2026-01-01T00:01:24+00:00
+reg	r4	name-r4	github	db	staging	-	-	us	DEGRADED	mcp	-	2026-01-01T00:01:25+00:00	2026-01-01T00:01:25+00:00
+get	r5
+get	r4
+list	environment=production	tenant_id=t1	limit=200
+list	state=DEGRADED	limit=0
+list	provider=ci	environment=staging	tenant_id=t1	limit=-1
+state	r1	REGISTERED	2026-01-01T00:01:26+00:00
+state	r2	CRITICAL	2026-01-01T00:01:27+00:00
+control	c3	get_deployment
+control	c2	list_resources
+control	r2	deploy
+control	c1	deploy
+control	c1	rollback	deployment_id=d1
+control	r1	restart
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:28+00:00	2026-01-01T00:01:29+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:30+00:00	2026-01-01T00:01:31+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:32+00:00	2026-01-01T00:01:33+00:00
+reg	r5	name-r5	render	db	staging	owner/repo	d2	-	MAINTENANCE	mcp	-	2026-01-01T00:01:34+00:00	2026-01-01T00:01:34+00:00
+reg	r4	name-r4	github	worker	staging	owner/repo	-	us	DEGRADED	mcp	-	2026-01-01T00:01:35+00:00	2026-01-01T00:01:35+00:00
+reg	r2	name-r2	ci	worker	staging	-	-	-	HEALTHY	system	-	2026-01-01T00:01:36+00:00	2026-01-01T00:01:36+00:00
+reg	r5	name-r5	github	web_service	staging	-	-	us	healthy	mcp	t1	2026-01-01T00:01:37+00:00	2026-01-01T00:01:37+00:00
+reg	r5	name-r5	kaggle	worker	staging	owner/repo	d2	-	DOWN	system	-	2026-01-01T00:01:38+00:00	2026-01-01T00:01:38+00:00
+reg	r4	name-r4	kaggle	db	staging	owner/repo	-	us	HEALTHY	mcp	-	2026-01-01T00:01:39+00:00	2026-01-01T00:01:39+00:00
+reg	r1	name-r1	github	db	staging	-	d2	us	MAINTENANCE	system	t2	2026-01-01T00:01:40+00:00	2026-01-01T00:01:40+00:00
+get	r1
+get	c3
+get	c3
+list	provider=github	limit=0
+list	state=MAINTENANCE	limit=0
+list	provider=firebase	owner=mcp	limit=2
+link	r1	d3	2026-01-01T00:01:41+00:00
+link	c2	d1	2026-01-01T00:01:42+00:00
+link	r5	d3	2026-01-01T00:01:43+00:00
+control	c2	get_metrics
+control	c2	get_logs
+control	c3	get_deployment
+control	zz	
+control	c3	get_logs
+control	c2	
+control	c2	get_resource
+control	c2	rollback	deployment_id=d1
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:44+00:00	2026-01-01T00:01:45+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:46+00:00	2026-01-01T00:01:47+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:01:48+00:00	2026-01-01T00:01:49+00:00
+reg	r2	name-r2	supabase	db	production	-	-	-	DEGRADED	mcp	t1	2026-01-01T00:01:50+00:00	2026-01-01T00:01:50+00:00
+reg	r1	name-r1	firebase	web_service	production	-	d2	-	DEGRADED	system	t1	2026-01-01T00:01:51+00:00	2026-01-01T00:01:51+00:00
+reg	r2	name-r2	github	web_service	staging	-	d1	-	REGISTERED	mcp	t1	2026-01-01T00:01:52+00:00	2026-01-01T00:01:52+00:00
+reg	r3	name-r3	supabase	db	production	owner/repo	d2	us	DEGRADED	system	t2	2026-01-01T00:01:53+00:00	2026-01-01T00:01:53+00:00
+reg	r4	name-r4	render	web_service	production	owner/repo	d1	us	UNKNOWN	system	t2	2026-01-01T00:01:54+00:00	2026-01-01T00:01:54+00:00
+reg	r2	name-r2	firebase	web_service	staging	owner/repo	-	us	MAINTENANCE	system	t2	2026-01-01T00:01:55+00:00	2026-01-01T00:01:55+00:00
+reg	r5	name-r5	supabase	worker	staging	owner/repo	d1	-	OFFLINE	mcp	t2	2026-01-01T00:01:56+00:00	2026-01-01T00:01:56+00:00
+get	zz
+get	c2
+list	state=CRITICAL	environment=staging	tenant_id=t2	limit=2
+list	environment=staging	limit=5
+list	environment=staging	limit=200
+link	r3	d2	2026-01-01T00:01:57+00:00
+link	r4	d1	2026-01-01T00:01:58+00:00
+link	zz	d3	2026-01-01T00:01:59+00:00
+control	c3	get_resource
+control	c3	get_deployment
+control	c1	get_deployment
+control	c1	bogus
+control	c2	list_resources
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:00+00:00	2026-01-01T00:02:01+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:02+00:00	2026-01-01T00:02:03+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:04+00:00	2026-01-01T00:02:05+00:00
+reg	r4	name-r4	redis	web_service	production	owner/repo	-	-	REGISTERED	mcp	t2	2026-01-01T00:02:06+00:00	2026-01-01T00:02:06+00:00
+reg	r5	name-r5	render	db	staging	owner/repo	-	us	MAINTENANCE	system	t1	2026-01-01T00:02:07+00:00	2026-01-01T00:02:07+00:00
+reg	r4	name-r4	redis	web_service	staging	-	-	us	OFFLINE	system	t1	2026-01-01T00:02:08+00:00	2026-01-01T00:02:08+00:00
+reg	r3	name-r3	firebase	db	production	-	d2	-	OFFLINE	system	t1	2026-01-01T00:02:09+00:00	2026-01-01T00:02:09+00:00
+reg	r5	name-r5	custom	web_service	staging	-	-	us	HEALTHY	system	-	2026-01-01T00:02:10+00:00	2026-01-01T00:02:10+00:00
+get	r3
+get	zz
+get	r2
+list	provider=custom	owner=mcp	limit=1
+list	provider=firebase	limit=0
+list	environment=staging	tenant_id=t2	limit=-1
+link	r1	d3	2026-01-01T00:02:11+00:00
+control	c2	get_resource
+control	c1	rollback	deployment_id=d1
+control	c2	get_metrics
+control	c1	get_logs
+control	c3	get_health
+control	c1	get_deployment
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:12+00:00	2026-01-01T00:02:13+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:14+00:00	2026-01-01T00:02:15+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:16+00:00	2026-01-01T00:02:17+00:00
+reg	r2	name-r2	firebase	db	production	-	-	-	REGISTERED	mcp	t2	2026-01-01T00:02:18+00:00	2026-01-01T00:02:18+00:00
+reg	r1	name-r1	firebase	web_service	production	owner/repo	-	us	MAINTENANCE	mcp	t2	2026-01-01T00:02:19+00:00	2026-01-01T00:02:19+00:00
+reg	r5	name-r5	custom	worker	staging	owner/repo	d1	us	HEALTHY	mcp	-	2026-01-01T00:02:20+00:00	2026-01-01T00:02:20+00:00
+reg	r2	name-r2	render	worker	staging	owner/repo	d1	-	CRITICAL	system	-	2026-01-01T00:02:21+00:00	2026-01-01T00:02:21+00:00
+reg	r3	name-r3	kaggle	worker	production	-	d2	-	UNKNOWN	system	-	2026-01-01T00:02:22+00:00	2026-01-01T00:02:22+00:00
+reg	r3	name-r3	redis	worker	production	-	d2	-	REGISTERED	system	t1	2026-01-01T00:02:23+00:00	2026-01-01T00:02:23+00:00
+get	r2
+get	c3
+get	r2
+list	tenant_id=t1	limit=2
+list	provider=kaggle	limit=200
+list	provider=render	state=OFFLINE	environment=production	owner=system	tenant_id=t1	limit=0
+state	zz	UNKNOWN	2026-01-01T00:02:24+00:00
+control	c3	bogus
+control	c3	get_deployment
+control	c3	restart
+control	c3	get_metrics
+control	c2	deploy
+control	c1	bogus
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:25+00:00	2026-01-01T00:02:26+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:27+00:00	2026-01-01T00:02:28+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:29+00:00	2026-01-01T00:02:30+00:00
+reg	r4	name-r4	github	web_service	production	-	d1	-	OFFLINE	system	t1	2026-01-01T00:02:31+00:00	2026-01-01T00:02:31+00:00
+reg	r3	name-r3	ci	db	staging	owner/repo	d1	us	REGISTERED	mcp	t2	2026-01-01T00:02:32+00:00	2026-01-01T00:02:32+00:00
+reg	r5	name-r5	ci	db	staging	-	d2	-	CRITICAL	mcp	t2	2026-01-01T00:02:33+00:00	2026-01-01T00:02:33+00:00
+reg	r1	name-r1	firebase	worker	production	-	-	us	OFFLINE	mcp	-	2026-01-01T00:02:34+00:00	2026-01-01T00:02:34+00:00
+reg	r2	name-r2	ci	web_service	production	-	-	us	UNKNOWN	mcp	t1	2026-01-01T00:02:35+00:00	2026-01-01T00:02:35+00:00
+reg	r1	name-r1	render	worker	production	owner/repo	-	us	UNKNOWN	mcp	t1	2026-01-01T00:02:36+00:00	2026-01-01T00:02:36+00:00
+reg	r2	name-r2	ci	web_service	staging	-	d1	-	DEGRADED	system	t1	2026-01-01T00:02:37+00:00	2026-01-01T00:02:37+00:00
+reg	r5	name-r5	custom	web_service	production	owner/repo	d2	-	REGISTERED	system	t1	2026-01-01T00:02:38+00:00	2026-01-01T00:02:38+00:00
+get	c2
+get	r1
+get	r4
+list	tenant_id=t2	limit=0
+list	state=UNKNOWN	environment=production	limit=5
+list	state=HEALTHY	limit=0
+state	r5	CRITICAL	2026-01-01T00:02:39+00:00
+state	c3	DEGRADED	2026-01-01T00:02:40+00:00
+control	c2	
+control	c3	restart
+control	c1	rollback	deployment_id=d1
+control	c2	resource
+control	zz	bogus
+control	c3	get_resource
+control	c3	rollback	deployment_id=d1
+control	c1	bogus
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:41+00:00	2026-01-01T00:02:42+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:43+00:00	2026-01-01T00:02:44+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:45+00:00	2026-01-01T00:02:46+00:00
+reg	r2	name-r2	firebase	web_service	production	-	d2	us	OFFLINE	system	t2	2026-01-01T00:02:47+00:00	2026-01-01T00:02:47+00:00
+reg	r1	name-r1	ci	db	staging	owner/repo	d2	-	DEGRADED	mcp	-	2026-01-01T00:02:48+00:00	2026-01-01T00:02:48+00:00
+reg	r3	name-r3	redis	worker	staging	owner/repo	d2	-	MAINTENANCE	system	t2	2026-01-01T00:02:49+00:00	2026-01-01T00:02:49+00:00
+get	r2
+get	r1
+list	limit=200
+list	provider=redis	tenant_id=t2	limit=200
+list	owner=mcp	limit=0
+link	r5	d1	2026-01-01T00:02:50+00:00
+state	c3	MAINTENANCE	2026-01-01T00:02:51+00:00
+control	c3	get_deployment
+control	c1	resource
+control	c2	get_metrics
+control	r4	resource
+control	c3	bogus
+control	c2	
+control	c3	restart
+control	c1	deploy	commit_sha=abc123
+control	c2	
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:52+00:00	2026-01-01T00:02:53+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:54+00:00	2026-01-01T00:02:55+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:02:56+00:00	2026-01-01T00:02:57+00:00
+reg	r3	name-r3	firebase	web_service	staging	-	-	-	DEGRADED	system	-	2026-01-01T00:02:58+00:00	2026-01-01T00:02:58+00:00
+reg	r4	name-r4	supabase	db	production	-	d1	-	REGISTERED	mcp	t1	2026-01-01T00:02:59+00:00	2026-01-01T00:02:59+00:00
+reg	r2	name-r2	custom	worker	production	owner/repo	-	us	CRITICAL	mcp	t1	2026-01-01T00:03:00+00:00	2026-01-01T00:03:00+00:00
+reg	r4	name-r4	supabase	worker	staging	owner/repo	-	us	OFFLINE	mcp	-	2026-01-01T00:03:01+00:00	2026-01-01T00:03:01+00:00
+reg	r1	name-r1	ci	db	production	owner/repo	-	us	OFFLINE	system	t1	2026-01-01T00:03:02+00:00	2026-01-01T00:03:02+00:00
+get	r1
+list	environment=staging	limit=1
+list	limit=-1
+list	state=DEGRADED	environment=production	limit=1
+state	r1	HEALTHY	2026-01-01T00:03:03+00:00
+state	zz	DEGRADED	2026-01-01T00:03:04+00:00
+state	r5	HEALTHY	2026-01-01T00:03:05+00:00
+control	c3	get_metrics
+control	r1	get_resource
+control	c3	get_metrics
+control	c1	get_metrics
+control	c3	get_deployment
+control	r5	resource
+control	c2	
+control	c2	rollback	deployment_id=d1
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:06+00:00	2026-01-01T00:03:07+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:08+00:00	2026-01-01T00:03:09+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:10+00:00	2026-01-01T00:03:11+00:00
+reg	r3	name-r3	supabase	web_service	staging	-	d2	-	CRITICAL	system	t1	2026-01-01T00:03:12+00:00	2026-01-01T00:03:12+00:00
+reg	r2	name-r2	github	worker	production	owner/repo	d2	-	OFFLINE	system	t1	2026-01-01T00:03:13+00:00	2026-01-01T00:03:13+00:00
+reg	r1	name-r1	redis	worker	staging	-	d1	us	HEALTHY	system	t2	2026-01-01T00:03:14+00:00	2026-01-01T00:03:14+00:00
+reg	r4	name-r4	ci	web_service	staging	owner/repo	d2	-	MAINTENANCE	system	t1	2026-01-01T00:03:15+00:00	2026-01-01T00:03:15+00:00
+reg	r1	name-r1	supabase	worker	staging	-	d1	-	MAINTENANCE	mcp	t1	2026-01-01T00:03:16+00:00	2026-01-01T00:03:16+00:00
+reg	r1	name-r1	github	db	production	owner/repo	d2	-	REGISTERED	system	-	2026-01-01T00:03:17+00:00	2026-01-01T00:03:17+00:00
+reg	r2	name-r2	firebase	web_service	staging	owner/repo	-	-	OFFLINE	system	-	2026-01-01T00:03:18+00:00	2026-01-01T00:03:18+00:00
+reg	r1	name-r1	kaggle	db	production	owner/repo	d2	-	healthy	mcp	-	2026-01-01T00:03:19+00:00	2026-01-01T00:03:19+00:00
+get	zz
+list	provider=supabase	environment=staging	limit=1
+list	provider=ci	environment=staging	owner=system	tenant_id=t1	limit=2
+list	state=OFFLINE	environment=production	tenant_id=t2	limit=2
+state	r3	DEGRADED	2026-01-01T00:03:20+00:00
+state	r1	OFFLINE	2026-01-01T00:03:21+00:00
+link	c1	d1	2026-01-01T00:03:22+00:00
+control	c1	get_deployment
+control	c2	get_resource
+control	c3	deploy
+control	c3	resource
+control	r5	restart
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:23+00:00	2026-01-01T00:03:24+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:25+00:00	2026-01-01T00:03:26+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:27+00:00	2026-01-01T00:03:28+00:00
+reg	r3	name-r3	github	worker	production	owner/repo	d2	-	MAINTENANCE	system	-	2026-01-01T00:03:29+00:00	2026-01-01T00:03:29+00:00
+reg	r1	name-r1	render	worker	production	-	-	-	MAINTENANCE	mcp	-	2026-01-01T00:03:30+00:00	2026-01-01T00:03:30+00:00
+reg	r1	name-r1	custom	db	staging	-	d1	-	DEGRADED	mcp	t2	2026-01-01T00:03:31+00:00	2026-01-01T00:03:31+00:00
+reg	r1	name-r1	github	worker	staging	owner/repo	d2	us	HEALTHY	system	-	2026-01-01T00:03:32+00:00	2026-01-01T00:03:32+00:00
+reg	r1	name-r1	github	db	staging	-	d1	us	CRITICAL	system	-	2026-01-01T00:03:33+00:00	2026-01-01T00:03:33+00:00
+reg	r4	name-r4	firebase	db	staging	-	d2	us	OFFLINE	system	-	2026-01-01T00:03:34+00:00	2026-01-01T00:03:34+00:00
+reg	r1	name-r1	ci	worker	production	owner/repo	-	us	CRITICAL	system	t2	2026-01-01T00:03:35+00:00	2026-01-01T00:03:35+00:00
+reg	r1	name-r1	render	worker	staging	-	d1	-	DEGRADED	mcp	t2	2026-01-01T00:03:36+00:00	2026-01-01T00:03:36+00:00
+get	r4
+get	c1
+list	limit=200
+list	provider=render	limit=1
+list	provider=firebase	limit=-1
+link	r2	d1	2026-01-01T00:03:37+00:00
+link	r2	d2	2026-01-01T00:03:38+00:00
+control	r2	restart
+control	c3	get_resource
+control	c2	rollback	deployment_id=d1
+control	c3	bogus
+control	c2	get_logs
+control	r3	bogus
+control	c1	bogus
+control	c1	get_resource
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:39+00:00	2026-01-01T00:03:40+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:41+00:00	2026-01-01T00:03:42+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:43+00:00	2026-01-01T00:03:44+00:00
+reg	r2	name-r2	github	db	staging	owner/repo	-	us	CRITICAL	system	t1	2026-01-01T00:03:45+00:00	2026-01-01T00:03:45+00:00
+reg	r1	name-r1	firebase	worker	staging	owner/repo	d1	us	HEALTHY	system	t1	2026-01-01T00:03:46+00:00	2026-01-01T00:03:46+00:00
+reg	r5	name-r5	custom	worker	production	owner/repo	d1	-	HEALTHY	system	t2	2026-01-01T00:03:47+00:00	2026-01-01T00:03:47+00:00
+reg	r2	name-r2	github	db	production	-	d2	-	MAINTENANCE	mcp	t1	2026-01-01T00:03:48+00:00	2026-01-01T00:03:48+00:00
+reg	r4	name-r4	firebase	worker	staging	owner/repo	-	us	REGISTERED	mcp	t1	2026-01-01T00:03:49+00:00	2026-01-01T00:03:49+00:00
+get	r3
+get	r5
+list	tenant_id=t2	limit=2
+list	limit=1
+list	environment=production	owner=system	tenant_id=t2	limit=0
+link	r1	d3	2026-01-01T00:03:50+00:00
+control	c3	get_health
+control	c1	bogus
+control	c3	get_metrics
+control	c1	get_deployment
+control	c1	bogus
+control	c1	get_health
+control	c3	get_resource
+control	c1	get_metrics
+control	c3	deploy
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:51+00:00	2026-01-01T00:03:52+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:53+00:00	2026-01-01T00:03:54+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:03:55+00:00	2026-01-01T00:03:56+00:00
+reg	r3	name-r3	firebase	worker	staging	owner/repo	d2	us	CRITICAL	mcp	t2	2026-01-01T00:03:57+00:00	2026-01-01T00:03:57+00:00
+reg	r3	name-r3	kaggle	db	staging	owner/repo	d2	us	DEGRADED	mcp	t1	2026-01-01T00:03:58+00:00	2026-01-01T00:03:58+00:00
+reg	r1	name-r1	custom	web_service	production	-	-	us	DEGRADED	mcp	-	2026-01-01T00:03:59+00:00	2026-01-01T00:03:59+00:00
+reg	r2	name-r2	custom	worker	staging	owner/repo	d1	-	MAINTENANCE	mcp	t1	2026-01-01T00:04:00+00:00	2026-01-01T00:04:00+00:00
+reg	r1	name-r1	github	db	staging	owner/repo	d2	-	MAINTENANCE	mcp	t2	2026-01-01T00:04:01+00:00	2026-01-01T00:04:01+00:00
+reg	r4	name-r4	firebase	worker	staging	-	d2	-	MAINTENANCE	system	-	2026-01-01T00:04:02+00:00	2026-01-01T00:04:02+00:00
+reg	r2	name-r2	custom	web_service	staging	-	-	us	DEGRADED	system	t1	2026-01-01T00:04:03+00:00	2026-01-01T00:04:03+00:00
+reg	r5	name-r5	supabase	worker	staging	owner/repo	-	us	DEGRADED	mcp	t2	2026-01-01T00:04:04+00:00	2026-01-01T00:04:04+00:00
+get	c1
+get	r3
+list	environment=production	tenant_id=t2	limit=1
+list	provider=github	owner=mcp	limit=-1
+list	provider=custom	environment=staging	limit=2
+state	c3	DEGRADED	2026-01-01T00:04:05+00:00
+control	c2	rollback	deployment_id=d1
+control	c3	get_resource
+control	c1	get_resource
+control	c1	resource
+control	c2	bogus
+control	c3	
+control	c3	get_deployment
+control	r5	bogus
+control	c1	get_health
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:06+00:00	2026-01-01T00:04:07+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:08+00:00	2026-01-01T00:04:09+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:10+00:00	2026-01-01T00:04:11+00:00
+reg	r2	name-r2	render	worker	production	owner/repo	-	-	REGISTERED	mcp	t2	2026-01-01T00:04:12+00:00	2026-01-01T00:04:12+00:00
+reg	r2	name-r2	firebase	web_service	production	-	d1	-	CRITICAL	system	-	2026-01-01T00:04:13+00:00	2026-01-01T00:04:13+00:00
+reg	r3	name-r3	supabase	web_service	staging	owner/repo	-	-	HEALTHY	system	-	2026-01-01T00:04:14+00:00	2026-01-01T00:04:14+00:00
+reg	r4	name-r4	redis	db	production	-	d2	us	REGISTERED	system	t2	2026-01-01T00:04:15+00:00	2026-01-01T00:04:15+00:00
+get	r2
+get	r2
+get	r4
+list	provider=kaggle	tenant_id=t2	limit=5
+list	state=HEALTHY	environment=staging	tenant_id=t2	limit=-1
+list	limit=-1
+state	r1	HEALTHY	2026-01-01T00:04:16+00:00
+state	r3	REGISTERED	2026-01-01T00:04:17+00:00
+link	r1	d3	2026-01-01T00:04:18+00:00
+control	c2	get_deployment
+control	c1	get_health
+control	c3	get_health
+control	c3	resource
+control	c3	
+control	c3	restart
+control	r2	bogus
+control	c1	restart
+control	c2	bogus
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:19+00:00	2026-01-01T00:04:20+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:21+00:00	2026-01-01T00:04:22+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:23+00:00	2026-01-01T00:04:24+00:00
+reg	r3	name-r3	firebase	web_service	production	-	d2	us	UNKNOWN	mcp	t2	2026-01-01T00:04:25+00:00	2026-01-01T00:04:25+00:00
+reg	r4	name-r4	firebase	db	production	owner/repo	d1	us	DEGRADED	system	t2	2026-01-01T00:04:26+00:00	2026-01-01T00:04:26+00:00
+reg	r2	name-r2	firebase	worker	staging	owner/repo	d1	us	REGISTERED	mcp	t1	2026-01-01T00:04:27+00:00	2026-01-01T00:04:27+00:00
+reg	r3	name-r3	kaggle	web_service	staging	-	d2	-	MAINTENANCE	mcp	t2	2026-01-01T00:04:28+00:00	2026-01-01T00:04:28+00:00
+get	c2
+get	r2
+list	tenant_id=t1	limit=0
+list	state=OFFLINE	environment=production	tenant_id=t1	limit=-1
+list	state=OFFLINE	environment=production	owner=system	limit=-1
+link	c3	d2	2026-01-01T00:04:29+00:00
+state	r5	OFFLINE	2026-01-01T00:04:30+00:00
+link	c1	d2	2026-01-01T00:04:31+00:00
+control	c3	get_metrics
+control	zz	list_resources
+control	c1	resource
+control	c1	list_resources
+control	c2	get_logs
+control	c3	get_health
+control	c2	bogus
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:32+00:00	2026-01-01T00:04:33+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:34+00:00	2026-01-01T00:04:35+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:36+00:00	2026-01-01T00:04:37+00:00
+reg	r4	name-r4	ci	db	production	owner/repo	d1	-	CRITICAL	mcp	t2	2026-01-01T00:04:38+00:00	2026-01-01T00:04:38+00:00
+reg	r4	name-r4	kaggle	web_service	production	owner/repo	-	-	UNKNOWN	system	t2	2026-01-01T00:04:39+00:00	2026-01-01T00:04:39+00:00
+reg	r3	name-r3	kaggle	worker	production	-	d1	us	DEGRADED	system	t2	2026-01-01T00:04:40+00:00	2026-01-01T00:04:40+00:00
+reg	r3	name-r3	kaggle	worker	production	owner/repo	-	-	DEGRADED	system	t2	2026-01-01T00:04:41+00:00	2026-01-01T00:04:41+00:00
+reg	r1	name-r1	firebase	worker	staging	owner/repo	d1	-	HEALTHY	mcp	-	2026-01-01T00:04:42+00:00	2026-01-01T00:04:42+00:00
+reg	r1	name-r1	custom	worker	production	owner/repo	d1	-	OFFLINE	mcp	t1	2026-01-01T00:04:43+00:00	2026-01-01T00:04:43+00:00
+reg	r2	name-r2	github	worker	staging	owner/repo	-	-	DEGRADED	system	-	2026-01-01T00:04:44+00:00	2026-01-01T00:04:44+00:00
+reg	r1	name-r1	ci	db	staging	-	d2	-	MAINTENANCE	mcp	t1	2026-01-01T00:04:45+00:00	2026-01-01T00:04:45+00:00
+get	r2
+get	c1
+get	r2
+list	environment=production	owner=system	limit=0
+list	provider=kaggle	owner=mcp	tenant_id=t2	limit=1
+list	provider=firebase	state=REGISTERED	environment=production	limit=200
+link	r3	d2	2026-01-01T00:04:46+00:00
+control	c3	get_metrics
+control	c1	get_deployment
+control	c3	
+control	c1	get_health
+control	c1	
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:47+00:00	2026-01-01T00:04:48+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:49+00:00	2026-01-01T00:04:50+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:51+00:00	2026-01-01T00:04:52+00:00
+reg	r4	name-r4	firebase	db	production	owner/repo	d1	us	MAINTENANCE	mcp	-	2026-01-01T00:04:53+00:00	2026-01-01T00:04:53+00:00
+reg	r4	name-r4	supabase	worker	staging	owner/repo	d2	-	UNKNOWN	system	-	2026-01-01T00:04:54+00:00	2026-01-01T00:04:54+00:00
+reg	r2	name-r2	github	worker	production	-	d2	-	REGISTERED	system	-	2026-01-01T00:04:55+00:00	2026-01-01T00:04:55+00:00
+get	r1
+list	provider=ci	environment=staging	owner=mcp	limit=-1
+list	state=MAINTENANCE	owner=system	tenant_id=t2	limit=200
+list	owner=system	limit=0
+state	r1	MAINTENANCE	2026-01-01T00:04:56+00:00
+link	r3	d3	2026-01-01T00:04:57+00:00
+state	c3	CRITICAL	2026-01-01T00:04:58+00:00
+control	c1	
+control	c2	
+control	c2	restart
+control	c3	get_logs
+control	c3	get_resource
+control	c3	get_resource
+control	c1	deploy
+control	c1	deploy	commit_sha=abc123
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:04:59+00:00	2026-01-01T00:05:00+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:01+00:00	2026-01-01T00:05:02+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:03+00:00	2026-01-01T00:05:04+00:00
+reg	r2	name-r2	github	web_service	staging	owner/repo	-	us	HEALTHY	system	t2	2026-01-01T00:05:05+00:00	2026-01-01T00:05:05+00:00
+reg	r3	name-r3	github	worker	production	owner/repo	-	-	DEGRADED	system	t2	2026-01-01T00:05:06+00:00	2026-01-01T00:05:06+00:00
+reg	r3	name-r3	kaggle	web_service	staging	-	d1	-	HEALTHY	system	t2	2026-01-01T00:05:07+00:00	2026-01-01T00:05:07+00:00
+reg	r2	name-r2	firebase	db	production	owner/repo	-	-	REGISTERED	system	t2	2026-01-01T00:05:08+00:00	2026-01-01T00:05:08+00:00
+get	c3
+list	provider=ci	state=OFFLINE	limit=200
+list	provider=github	state=HEALTHY	environment=staging	owner=mcp	tenant_id=t2	limit=2
+list	provider=supabase	state=MAINTENANCE	tenant_id=t1	limit=1
+state	r3	UNKNOWN	2026-01-01T00:05:09+00:00
+state	c2	CRITICAL	2026-01-01T00:05:10+00:00
+link	c2	d3	2026-01-01T00:05:11+00:00
+control	r4	list_resources
+control	c1	get_deployment
+control	c1	rollback	deployment_id=d1
+control	c1	get_health
+control	c3	get_health
+control	c2	restart
+control	c3	get_deployment
+control	c3	deploy	commit_sha=abc123
+control	c2	get_health
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:12+00:00	2026-01-01T00:05:13+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:14+00:00	2026-01-01T00:05:15+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:16+00:00	2026-01-01T00:05:17+00:00
+reg	r4	name-r4	custom	db	production	-	d2	-	UNKNOWN	system	t1	2026-01-01T00:05:18+00:00	2026-01-01T00:05:18+00:00
+reg	r3	name-r3	firebase	db	staging	owner/repo	d2	us	DEGRADED	system	t1	2026-01-01T00:05:19+00:00	2026-01-01T00:05:19+00:00
+reg	r4	name-r4	redis	worker	staging	-	d2	-	MAINTENANCE	mcp	t1	2026-01-01T00:05:20+00:00	2026-01-01T00:05:20+00:00
+reg	r2	name-r2	ci	db	staging	owner/repo	d1	us	DEGRADED	system	t1	2026-01-01T00:05:21+00:00	2026-01-01T00:05:21+00:00
+reg	r5	name-r5	firebase	db	staging	owner/repo	-	us	OFFLINE	mcp	-	2026-01-01T00:05:22+00:00	2026-01-01T00:05:22+00:00
+reg	r4	name-r4	custom	db	production	-	-	-	HEALTHY	system	-	2026-01-01T00:05:23+00:00	2026-01-01T00:05:23+00:00
+reg	r1	name-r1	github	worker	staging	owner/repo	d1	us	HEALTHY	system	-	2026-01-01T00:05:24+00:00	2026-01-01T00:05:24+00:00
+get	r3
+list	limit=2
+list	owner=system	limit=2
+list	limit=-1
+link	r4	d1	2026-01-01T00:05:25+00:00
+link	r1	d2	2026-01-01T00:05:26+00:00
+control	c2	get_health
+control	c3	resource
+control	c2	deploy	commit_sha=abc123
+control	c1	get_resource
+control	c3	
+control	c3	deploy	commit_sha=abc123
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:27+00:00	2026-01-01T00:05:28+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:29+00:00	2026-01-01T00:05:30+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:31+00:00	2026-01-01T00:05:32+00:00
+reg	r5	name-r5	github	db	production	owner/repo	d1	us	MAINTENANCE	mcp	-	2026-01-01T00:05:33+00:00	2026-01-01T00:05:33+00:00
+reg	r2	name-r2	firebase	db	staging	owner/repo	d1	us	OFFLINE	system	-	2026-01-01T00:05:34+00:00	2026-01-01T00:05:34+00:00
+reg	r1	name-r1	custom	worker	production	owner/repo	d1	-	OFFLINE	system	t1	2026-01-01T00:05:35+00:00	2026-01-01T00:05:35+00:00
+reg	r3	name-r3	firebase	db	production	owner/repo	d2	us	HEALTHY	system	-	2026-01-01T00:05:36+00:00	2026-01-01T00:05:36+00:00
+reg	r5	name-r5	render	worker	staging	-	-	-	UNKNOWN	mcp	t1	2026-01-01T00:05:37+00:00	2026-01-01T00:05:37+00:00
+reg	r1	name-r1	firebase	db	staging	-	d2	us	CRITICAL	mcp	-	2026-01-01T00:05:38+00:00	2026-01-01T00:05:38+00:00
+get	c3
+list	provider=ci	environment=staging	limit=0
+list	provider=github	limit=0
+list	owner=system	tenant_id=t1	limit=2
+state	r2	HEALTHY	2026-01-01T00:05:39+00:00
+state	c1	OFFLINE	2026-01-01T00:05:40+00:00
+link	r5	d1	2026-01-01T00:05:41+00:00
+control	c3	deploy	commit_sha=abc123
+control	c1	get_logs
+control	c3	bogus
+control	c3	deploy	commit_sha=abc123
+control	r1	list_resources
+control	r5	list_resources
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:42+00:00	2026-01-01T00:05:43+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:44+00:00	2026-01-01T00:05:45+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:46+00:00	2026-01-01T00:05:47+00:00
+reg	r1	name-r1	redis	worker	production	owner/repo	-	us	DEGRADED	mcp	t2	2026-01-01T00:05:48+00:00	2026-01-01T00:05:48+00:00
+reg	r4	name-r4	custom	web_service	production	-	d2	us	OFFLINE	mcp	t2	2026-01-01T00:05:49+00:00	2026-01-01T00:05:49+00:00
+reg	r5	name-r5	redis	web_service	production	owner/repo	-	us	HEALTHY	system	t2	2026-01-01T00:05:50+00:00	2026-01-01T00:05:50+00:00
+reg	r3	name-r3	redis	worker	production	owner/repo	d2	-	HEALTHY	system	-	2026-01-01T00:05:51+00:00	2026-01-01T00:05:51+00:00
+reg	r4	name-r4	redis	worker	staging	-	d2	-	CRITICAL	system	t2	2026-01-01T00:05:52+00:00	2026-01-01T00:05:52+00:00
+get	c3
+list	provider=custom	state=REGISTERED	environment=staging	limit=0
+list	provider=github	limit=1
+list	limit=200
+state	r4	MAINTENANCE	2026-01-01T00:05:53+00:00
+state	r3	HEALTHY	2026-01-01T00:05:54+00:00
+state	r2	MAINTENANCE	2026-01-01T00:05:55+00:00
+control	c1	get_health
+control	c2	
+control	c2	deploy	commit_sha=abc123
+control	c2	
+control	c2	list_resources
+control	c2	restart
+control	c2	deploy	commit_sha=abc123
+control	r3	list_resources
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:56+00:00	2026-01-01T00:05:57+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:05:58+00:00	2026-01-01T00:05:59+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:00+00:00	2026-01-01T00:06:01+00:00
+reg	r5	name-r5	custom	web_service	staging	owner/repo	d1	us	UNKNOWN	mcp	t1	2026-01-01T00:06:02+00:00	2026-01-01T00:06:02+00:00
+reg	r1	name-r1	ci	db	production	-	-	-	HEALTHY	mcp	t1	2026-01-01T00:06:03+00:00	2026-01-01T00:06:03+00:00
+reg	r4	name-r4	custom	db	staging	-	-	-	DEGRADED	system	t1	2026-01-01T00:06:04+00:00	2026-01-01T00:06:04+00:00
+reg	r5	name-r5	kaggle	web_service	production	-	d2	-	OFFLINE	mcp	t1	2026-01-01T00:06:05+00:00	2026-01-01T00:06:05+00:00
+reg	r2	name-r2	supabase	worker	staging	-	d1	us	CRITICAL	system	-	2026-01-01T00:06:06+00:00	2026-01-01T00:06:06+00:00
+get	r5
+list	provider=render	state=REGISTERED	limit=2
+list	environment=staging	limit=-1
+list	provider=ci	environment=staging	limit=-1
+link	c1	d1	2026-01-01T00:06:07+00:00
+link	c1	d3	2026-01-01T00:06:08+00:00
+control	c2	bogus
+control	c3	get_metrics
+control	c2	get_resource
+control	c3	resource
+control	c2	resource
+control	c2	restart
+control	c3	get_metrics
+control	c1	get_logs
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:09+00:00	2026-01-01T00:06:10+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:11+00:00	2026-01-01T00:06:12+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:13+00:00	2026-01-01T00:06:14+00:00
+reg	r2	name-r2	ci	web_service	staging	-	d1	-	CRITICAL	mcp	t2	2026-01-01T00:06:15+00:00	2026-01-01T00:06:15+00:00
+reg	r4	name-r4	firebase	web_service	staging	-	-	-	DEGRADED	mcp	t1	2026-01-01T00:06:16+00:00	2026-01-01T00:06:16+00:00
+reg	r3	name-r3	custom	db	production	-	d1	us	DEGRADED	mcp	t2	2026-01-01T00:06:17+00:00	2026-01-01T00:06:17+00:00
+reg	r3	name-r3	render	web_service	production	owner/repo	-	us	HEALTHY	mcp	-	2026-01-01T00:06:18+00:00	2026-01-01T00:06:18+00:00
+reg	r1	name-r1	kaggle	worker	staging	owner/repo	d1	us	OFFLINE	mcp	t2	2026-01-01T00:06:19+00:00	2026-01-01T00:06:19+00:00
+reg	r1	name-r1	github	web_service	staging	-	d1	-	MAINTENANCE	system	t1	2026-01-01T00:06:20+00:00	2026-01-01T00:06:20+00:00
+reg	r3	name-r3	supabase	web_service	staging	-	d1	-	CRITICAL	mcp	t1	2026-01-01T00:06:21+00:00	2026-01-01T00:06:21+00:00
+get	zz
+get	r2
+get	r3
+list	provider=ci	tenant_id=t1	limit=200
+list	provider=render	limit=5
+list	limit=0
+link	c3	d3	2026-01-01T00:06:22+00:00
+state	c3	DEGRADED	2026-01-01T00:06:23+00:00
+control	c1	get_logs
+control	c3	get_deployment
+control	c3	get_health
+control	c3	get_metrics
+control	c1	restart
+control	c2	bogus
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:24+00:00	2026-01-01T00:06:25+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:26+00:00	2026-01-01T00:06:27+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:28+00:00	2026-01-01T00:06:29+00:00
+reg	r2	name-r2	firebase	db	staging	-	d2	us	MAINTENANCE	system	t2	2026-01-01T00:06:30+00:00	2026-01-01T00:06:30+00:00
+reg	r1	name-r1	render	db	production	-	d1	us	healthy	system	t2	2026-01-01T00:06:31+00:00	2026-01-01T00:06:31+00:00
+reg	r5	name-r5	render	db	staging	-	-	-	HEALTHY	mcp	-	2026-01-01T00:06:32+00:00	2026-01-01T00:06:32+00:00
+reg	r5	name-r5	ci	db	production	owner/repo	d2	us	HEALTHY	system	t2	2026-01-01T00:06:33+00:00	2026-01-01T00:06:33+00:00
+reg	r2	name-r2	supabase	web_service	production	-	-	-	HEALTHY	mcp	t2	2026-01-01T00:06:34+00:00	2026-01-01T00:06:34+00:00
+get	r3
+list	state=CRITICAL	environment=staging	limit=5
+list	provider=ci	tenant_id=t2	limit=2
+list	provider=ci	state=MAINTENANCE	limit=200
+state	r2	UNKNOWN	2026-01-01T00:06:35+00:00
+link	r4	d2	2026-01-01T00:06:36+00:00
+control	r5	resource
+control	c1	get_deployment
+control	c3	list_resources
+control	c3	restart
+control	c1	restart
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:37+00:00	2026-01-01T00:06:38+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:39+00:00	2026-01-01T00:06:40+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:41+00:00	2026-01-01T00:06:42+00:00
+reg	r4	name-r4	redis	worker	staging	-	d1	-	HEALTHY	mcp	-	2026-01-01T00:06:43+00:00	2026-01-01T00:06:43+00:00
+reg	r5	name-r5	custom	worker	production	-	d2	us	HEALTHY	system	t2	2026-01-01T00:06:44+00:00	2026-01-01T00:06:44+00:00
+reg	r5	name-r5	ci	web_service	staging	owner/repo	d1	us	DEGRADED	mcp	t1	2026-01-01T00:06:45+00:00	2026-01-01T00:06:45+00:00
+reg	r1	name-r1	render	db	production	owner/repo	-	us	HEALTHY	mcp	t2	2026-01-01T00:06:46+00:00	2026-01-01T00:06:46+00:00
+reg	r4	name-r4	custom	worker	production	owner/repo	d1	-	MAINTENANCE	system	t1	2026-01-01T00:06:47+00:00	2026-01-01T00:06:47+00:00
+reg	r3	name-r3	redis	db	production	owner/repo	-	-	OFFLINE	system	t1	2026-01-01T00:06:48+00:00	2026-01-01T00:06:48+00:00
+reg	r4	name-r4	kaggle	db	staging	-	d2	us	UNKNOWN	system	t1	2026-01-01T00:06:49+00:00	2026-01-01T00:06:49+00:00
+get	r1
+get	r3
+list	state=MAINTENANCE	owner=mcp	tenant_id=t2	limit=200
+list	state=UNKNOWN	environment=production	owner=system	limit=2
+list	state=OFFLINE	limit=5
+link	zz	d2	2026-01-01T00:06:50+00:00
+control	c3	restart
+control	c1	
+control	c1	get_logs
+control	c1	list_resources
+control	r5	deploy	commit_sha=abc123
+control	c2	get_metrics
+control	c2	list_resources
+control	c2	get_metrics
+reset
+reg	c1	c1	github	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:51+00:00	2026-01-01T00:06:52+00:00
+reg	c2	c2	ci	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:53+00:00	2026-01-01T00:06:54+00:00
+reg	c3	c3	render	web_service	production	-	-	-	REGISTERED	system	-	2026-01-01T00:06:55+00:00	2026-01-01T00:06:56+00:00
+reg	r5	name-r5	supabase	db	production	owner/repo	d2	us	DEGRADED	mcp	-	2026-01-01T00:06:57+00:00	2026-01-01T00:06:57+00:00
+reg	r3	name-r3	custom	worker	staging	-	-	-	HEALTHY	system	t2	2026-01-01T00:06:58+00:00	2026-01-01T00:06:58+00:00
+reg	r3	name-r3	github	worker	staging	owner/repo	d2	us	CRITICAL	mcp	t1	2026-01-01T00:06:59+00:00	2026-01-01T00:06:59+00:00
+reg	r3	name-r3	ci	db	staging	-	d1	-	HEALTHY	mcp	-	2026-01-01T00:07:00+00:00	2026-01-01T00:07:00+00:00
+get	r1
+list	state=UNKNOWN	environment=production	limit=-1
+list	state=CRITICAL	environment=production	tenant_id=t2	limit=200
+list	environment=staging	limit=200
+state	r3	OFFLINE	2026-01-01T00:07:01+00:00
+state	r5	CRITICAL	2026-01-01T00:07:02+00:00
+control	c1	get_resource
+control	c1	get_logs
+control	c2	
+control	c3	list_resources
+control	c2	get_resource
+control	c1	get_health
+bogus

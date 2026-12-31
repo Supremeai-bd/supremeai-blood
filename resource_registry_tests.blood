@@ -1,0 +1,86 @@
+/// Unit tests for the resource_registry port. Expected values come from the upstream Python reference.
+namespace resource_registry
+
+priv fn res(move rid: str, prov: ProviderKind, move created: str) -> Resource {
+    Resource {
+        resource_id: rid,
+        name: "n",
+        provider: prov,
+        rtype: "web_service",
+        environment: "production",
+        repository: .None,
+        deployment_id: .None,
+        location: .None,
+        state: .REGISTERED,
+        owner: "system",
+        tenant_id: .None,
+        created_at: created.clone(),
+        updated_at: created.clone(),
+    }
+}
+
+priv fn all_filter() -> Filter {
+    Filter {
+        use_provider: false,
+        provider: .CUSTOM,
+        use_state: false,
+        state: .UNKNOWN,
+        use_environment: false,
+        environment: "",
+        use_owner: false,
+        owner: "",
+        use_tenant: false,
+        tenant: "",
+        limit: 200,
+    }
+}
+
+test "provider and state spellings are exact" {
+    assert ProviderKind.parse("RENDER").is_none()
+    assert ProviderKind.parse("render").is_some()
+    assert ResourceState.parse("healthy").is_none()
+    assert ResourceState.parse("HEALTHY").is_some()
+}
+
+test "a duplicate id is refused, and the first record stays" {
+    let s = Store.empty()
+    assert Store.register(mut s, res("a", .RENDER, "2026-01-01T00:00:01+00:00"))
+    assert !Store.register(mut s, res("a", .GITHUB, "2026-01-01T00:00:02+00:00"))
+    match Store.get(s, "a") {
+        .Some(r) => assert wire_is(r.provider, "render"),
+        .None => assert false,
+    }
+}
+
+priv fn wire_is(p: ProviderKind, want: str) -> bool {
+    ProviderKind.wire(p) == want
+}
+
+test "list is newest first; a negative limit returns every row" {
+    let s = Store.empty()
+    assert Store.register(mut s, res("old", .RENDER, "2026-01-01T00:00:01+00:00"))
+    assert Store.register(mut s, res("new", .RENDER, "2026-01-01T00:00:09+00:00"))
+    let f = all_filter()
+    let ids = Store.list(s, f)
+    assert ids.len() == 2
+    assert ids[0] == "new"
+    f.limit = -1
+    assert Store.list(s, f).len() == 2
+    f.limit = 1
+    assert Store.list(s, f).len() == 1
+}
+
+test "control: no adapter for the provider is adapter_not_registered; restart on BASE is not implemented" {
+    let s = Store.empty()
+    assert Store.register(mut s, res("c1", .GITHUB, "2026-01-01T00:00:01+00:00"))
+    let a = Adapters.empty()
+    match control(s, a, "c1", "restart", "", "") {
+        .NotRegistered(p) => assert p == "github",
+        _ => assert false,
+    }
+    Adapters.register(mut a, .GITHUB, .BASE)
+    match control(s, a, "c1", "restart", "", "") {
+        .NotImplemented(d) => assert d == "custom adapter does not implement restart",
+        _ => assert false,
+    }
+}

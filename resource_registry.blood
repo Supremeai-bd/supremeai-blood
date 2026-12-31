@@ -1,0 +1,475 @@
+/// Port of the pure part of `apps/core/adaptive_engine/resource_registry.py` (supremeai @ 9d5065c).
+///
+/// In scope: the provider and state vocabularies, the resource record, the in-memory store with the same CRUD
+/// results as the SQL in upstream (register, get, list with filters and limit, update_state, link_deployment),
+/// the adapter table (`register_adapter` / `resolve_adapter`, last registration wins), and the generic
+/// `control()` dispatch over the stub adapter behaviours that the parity corpus uses.
+/// Out of scope: the SQLite schema and statements (the store here is a Vec), `metadata`, `dependencies`,
+/// `capabilities` and `provider_config_ref` (JSON and secret references), the real `importlib` resolution (the
+/// adapter kinds are given explicitly; a path that does not import is `UNRESOLVED`), the singleton, and adapters
+/// other than the stub kinds.
+///
+/// Differences and rules, all deliberate:
+/// - Timestamps are the caller's ISO strings. `list` orders by `created_at` descending; equal `created_at` values
+///   are not ordered in upstream (SQL), and the corpus never produces them.
+/// - `list(limit)` with a negative limit returns every row (SQLite treats a negative LIMIT as no limit). The port
+///   does the same (UB-025, probe-confirmed).
+/// - Registering an existing `resource_id` is refused with `false`, which the harness renders as
+///   `integrity_error`. That is what upstream does: a `sqlite3.IntegrityError`, not the declared
+///   `ResourceExistsError`, which is never raised (UB-024).
+/// - `control()` payloads: `commit_sha` (deploy) and `deployment_id` (rollback). An empty string means "not
+///   given" (Python `None`). Calls that upstream rejects with TypeError on argument binding are outside the corpus.
+/// - Stub adapter kinds: `FULL` implements every generic operation; `BASE` inherits NotImplementedError for
+///   restart, deploy and rollback; `BOOM` raises RuntimeError("boom") from restart. Their read operations return
+///   fixed values (see `dispatch`), which the Python driver's stub classes also return.
+namespace resource_registry
+
+@derive(Copy, Eq) pub enum ProviderKind {
+    RENDER,
+    GITHUB,
+    KAGGLE,
+    SUPABASE,
+    FIREBASE,
+    REDIS,
+    CI,
+    CUSTOM,
+}
+
+@derive(Copy, Eq) pub enum ResourceState {
+    REGISTERED,
+    HEALTHY,
+    DEGRADED,
+    CRITICAL,
+    UNKNOWN,
+    MAINTENANCE,
+    OFFLINE,
+}
+
+pub fn ProviderKind.wire(p: ProviderKind) -> str {
+    match p {
+        .RENDER => "render",
+        .GITHUB => "github",
+        .KAGGLE => "kaggle",
+        .SUPABASE => "supabase",
+        .FIREBASE => "firebase",
+        .REDIS => "redis",
+        .CI => "ci",
+        .CUSTOM => "custom",
+    }
+}
+
+/// `ProviderKind(value)`: exact, case-sensitive spellings only.
+pub fn ProviderKind.parse(s: str) -> Option<ProviderKind> {
+    if s == "render" {
+        .Some(.RENDER)
+    } else if s == "github" {
+        .Some(.GITHUB)
+    } else if s == "kaggle" {
+        .Some(.KAGGLE)
+    } else if s == "supabase" {
+        .Some(.SUPABASE)
+    } else if s == "firebase" {
+        .Some(.FIREBASE)
+    } else if s == "redis" {
+        .Some(.REDIS)
+    } else if s == "ci" {
+        .Some(.CI)
+    } else if s == "custom" {
+        .Some(.CUSTOM)
+    } else {
+        .None
+    }
+}
+
+pub fn ResourceState.wire(s: ResourceState) -> str {
+    match s {
+        .REGISTERED => "REGISTERED",
+        .HEALTHY => "HEALTHY",
+        .DEGRADED => "DEGRADED",
+        .CRITICAL => "CRITICAL",
+        .UNKNOWN => "UNKNOWN",
+        .MAINTENANCE => "MAINTENANCE",
+        .OFFLINE => "OFFLINE",
+    }
+}
+
+/// `ResourceState(value)`: exact, case-sensitive spellings only.
+pub fn ResourceState.parse(s: str) -> Option<ResourceState> {
+    if s == "REGISTERED" {
+        .Some(.REGISTERED)
+    } else if s == "HEALTHY" {
+        .Some(.HEALTHY)
+    } else if s == "DEGRADED" {
+        .Some(.DEGRADED)
+    } else if s == "CRITICAL" {
+        .Some(.CRITICAL)
+    } else if s == "UNKNOWN" {
+        .Some(.UNKNOWN)
+    } else if s == "MAINTENANCE" {
+        .Some(.MAINTENANCE)
+    } else if s == "OFFLINE" {
+        .Some(.OFFLINE)
+    } else {
+        .None
+    }
+}
+
+/// One row of `ecosystem_resources` (the JSON columns are out of this slice).
+pub struct Resource {
+    pub resource_id: str,
+    pub name: str,
+    pub provider: ProviderKind,
+    pub rtype: str,
+    pub environment: str,
+    pub repository: Option<str>,
+    pub deployment_id: Option<str>,
+    pub location: Option<str>,
+    pub state: ResourceState,
+    pub owner: str,
+    pub tenant_id: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+pub struct Store {
+    pub items: Vec<Resource>,
+}
+
+/// The filters of `ResourceRegistry.list`. `use_*` false means the filter is not applied (Python `None`).
+pub struct Filter {
+    pub use_provider: bool,
+    pub provider: ProviderKind,
+    pub use_state: bool,
+    pub state: ResourceState,
+    pub use_environment: bool,
+    pub environment: str,
+    pub use_owner: bool,
+    pub owner: str,
+    pub use_tenant: bool,
+    pub tenant: str,
+    pub limit: i64,
+}
+
+pub fn Store.empty() -> Store {
+    let items: Vec<Resource> = []
+    Store { items: items }
+}
+
+/// Removes every row (`DELETE FROM ecosystem_resources`).
+pub fn Store.clear(mut s: Store) {
+    while s.items.len() > 0 {
+        let _gone = take_last(mut s.items)
+    }
+}
+
+/// Pop the last element; `None` when the vector is empty.
+priv fn take_last(mut v: Vec<Resource>) -> Option<Resource> {
+    try {
+        .Some(v.pop()?)
+    } catch {
+        NotFound { .. } => .None,
+    }
+}
+
+/// Moves the elements after position `i` out of `r` into `tail` (last element first).
+priv fn cut_tail(mut r: Store, i: u64, mut tail: Vec<Resource>) {
+    while r.items.len() > i + 1 {
+        match take_last(mut r.items) {
+            .Some(x) => tail.push(move x),
+            .None => {},
+        }
+    }
+}
+
+/// Puts the tail back, first element first.
+priv fn restore_tail(mut r: Store, mut tail: Vec<Resource>) {
+    while tail.len() > 0 {
+        match take_last(mut tail) {
+            .Some(x) => r.items.push(move x),
+            .None => {},
+        }
+    }
+}
+
+/// Replaces element `i`; every other element keeps its position.
+priv fn replace_at(mut r: Store, i: u64, move fresh: Resource) {
+    let tail: Vec<Resource> = []
+    cut_tail(mut r, i, mut tail)
+    let _old = take_last(mut r.items)
+    r.items.push(move fresh)
+    restore_tail(mut r, mut tail)
+}
+
+priv fn idx_of(s: Store, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.items.len() {
+        if s.items[i].resource_id == id {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+priv fn has_id(s: Store, id: str) -> bool {
+    match idx_of(s, id) {
+        .Some(_i) => true,
+        .None => false,
+    }
+}
+
+/// `str` ordering by bytes (the SQL TEXT order for ASCII).
+priv fn str_lt(a: str, b: str) -> bool {
+    let na = a.len()
+    let nb = b.len()
+    let i: u64 = 0
+    while i < na && i < nb {
+        let ca = std.text.byte(a, i).to_u64()
+        let cb = std.text.byte(b, i).to_u64()
+        if ca != cb {
+            return ca < cb
+        }
+        i = i + 1
+    }
+    na < nb
+}
+
+/// Inserts `idx` into `order` before the first entry with an earlier `created_at`: newest first.
+priv fn insert_recent(move order: Vec<u64>, idx: u64, s: Store) -> Vec<u64> {
+    let pos = order.len()
+    let k: u64 = 0
+    let found = false
+    while k < order.len() && !found {
+        if str_lt(s.items[order[k]].created_at, s.items[idx].created_at) {
+            pos = k
+            found = true
+        }
+        k = k + 1
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    let placed = false
+    for x in move order {
+        if j == pos {
+            out.push(idx)
+            placed = true
+        }
+        out.push(x)
+        j = j + 1
+    }
+    if !placed {
+        out.push(idx)
+    }
+    out
+}
+
+/// `register`: `false` when the id already exists (upstream: sqlite3.IntegrityError, UB-024).
+pub fn Store.register(mut s: Store, move r: Resource) -> bool {
+    if has_id(s, r.resource_id) {
+        return false
+    }
+    s.items.push(move r)
+    true
+}
+
+pub fn Store.get(s: Store, id: str) -> Option<Resource> {
+    match idx_of(s, id) {
+        .Some(i) => .Some(s.items[i].clone()),
+        .None => .None,
+    }
+}
+
+priv fn passes(s: Store, i: u64, f: Filter) -> bool {
+    if f.use_provider && s.items[i].provider != f.provider {
+        return false
+    }
+    if f.use_state && s.items[i].state != f.state {
+        return false
+    }
+    if f.use_environment && s.items[i].environment != f.environment {
+        return false
+    }
+    if f.use_owner && s.items[i].owner != f.owner {
+        return false
+    }
+    if f.use_tenant {
+        let tid = s.items[i].tenant_id.clone()
+        match tid {
+            .Some(t) => {
+                if t != f.tenant {
+                    return false
+                }
+            },
+            .None => {},
+        }
+    }
+    true
+}
+
+/// `list(...)`: matching resource ids, newest `created_at` first, then `LIMIT` (a negative limit means no limit).
+pub fn Store.list(s: Store, f: Filter) -> Vec<str> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < s.items.len() {
+        if passes(s, i, f) {
+            order = insert_recent(move order, i, s)
+        }
+        i = i + 1
+    }
+    let n = order.len().to_i64()
+    let take = if f.limit < 0 {
+        n
+    } else if f.limit < n {
+        f.limit
+    } else {
+        n
+    }
+    let out: Vec<str> = []
+    let j: u64 = 0
+    while j < take.to_u64() {
+        out.push(s.items[order[j]].resource_id.clone())
+        j = j + 1
+    }
+    out
+}
+
+/// `update_state`: sets the state and `updated_at`. `false` when the id is unknown.
+pub fn Store.update_state(mut s: Store, id: str, st: ResourceState, now: str) -> bool {
+    match idx_of(s, id) {
+        .None => false,
+        .Some(i) => {
+            let nr = s.items[i].clone()
+            nr.state = st
+            nr.updated_at = now.clone()
+            replace_at(mut s, i, nr)
+            true
+        },
+    }
+}
+
+/// `link_deployment`: sets `deployment_id` and `updated_at`. `false` when the id is unknown.
+pub fn Store.link(mut s: Store, id: str, dep: str, now: str) -> bool {
+    match idx_of(s, id) {
+        .None => false,
+        .Some(i) => {
+            let nr = s.items[i].clone()
+            nr.deployment_id = .Some(dep.clone())
+            nr.updated_at = now.clone()
+            replace_at(mut s, i, nr)
+            true
+        },
+    }
+}
+
+/// The adapter kinds the parity corpus uses. `UNRESOLVED` is a path that does not import or has no class
+/// (`resolve_adapter` returns None).
+@derive(Copy, Eq) pub enum AdapterKind {
+    FULL,
+    BASE,
+    BOOM,
+    UNRESOLVED,
+}
+
+pub struct AdapterEntry {
+    pub provider: ProviderKind,
+    pub kind: AdapterKind,
+}
+
+pub struct Adapters {
+    pub entries: Vec<AdapterEntry>,
+}
+
+pub fn Adapters.empty() -> Adapters {
+    let entries: Vec<AdapterEntry> = []
+    Adapters { entries: entries }
+}
+
+/// `register_adapter`: a later registration for the same provider wins.
+pub fn Adapters.register(mut a: Adapters, p: ProviderKind, k: AdapterKind) {
+    a.entries.push(AdapterEntry { provider: p, kind: k })
+}
+
+/// `resolve_adapter` for a provider: the last registered kind, or None when there is none or it does not resolve.
+priv fn adapter_for(a: Adapters, p: ProviderKind) -> Option<AdapterKind> {
+    let found: Option<AdapterKind> = .None
+    let i: u64 = 0
+    while i < a.entries.len() {
+        if a.entries[i].provider == p {
+            found = .Some(a.entries[i].kind)
+        }
+        i = i + 1
+    }
+    match found {
+        .Some(k) => {
+            if k == .UNRESOLVED {
+                return .None
+            }
+            .Some(k)
+        },
+        .None => .None,
+    }
+}
+
+/// The result of a successful `control` call (the Python dict's `resource_id`, `operation` and `result`).
+pub struct Done {
+    pub rid: str,
+    pub op: str,
+    pub result: str,
+}
+
+pub enum ControlOutcome {
+    Done(Done),
+    NotImplemented(str),
+    AdapterError(str),
+    NotFound(str),
+    NotRegistered(str),
+    NotSupported(str),
+}
+
+/// Stub adapter behaviour for one generic operation. `sha` and `dep` are "" when the payload did not give them.
+priv fn dispatch(k: AdapterKind, rid: str, op: str, sha: str, dep: str) -> ControlOutcome {
+    if op == "restart" || op == "deploy" || op == "rollback" {
+        if k == .BASE {
+            return .NotImplemented("custom adapter does not implement ${op}")
+        }
+        if k == .BOOM && op == "restart" {
+            return .AdapterError("boom")
+        }
+        if op == "restart" {
+            return .Done(Done { rid: rid.clone(), op: op.clone(), result: "{\"restarted\":true}" })
+        }
+        if op == "deploy" {
+            if sha == "" {
+                return .Done(Done { rid: rid.clone(), op: op.clone(), result: "{\"deployed\":\"none\"}" })
+            }
+            return .Done(Done { rid: rid.clone(), op: op.clone(), result: "{\"deployed\":\"${sha}\"}" })
+        }
+        return .Done(Done { rid: rid.clone(), op: op.clone(), result: "{\"rolled_back\":\"${dep}\"}" })
+    }
+    if op == "get_health" {
+        return .Done(Done { rid: rid.clone(), op: op.clone(), result: "{\"status\":\"healthy\"}" })
+    }
+    if op == "list_resources" || op == "get_logs" {
+        return .Done(Done { rid: rid.clone(), op: op.clone(), result: "[]" })
+    }
+    if op == "get_resource" || op == "get_metrics" {
+        return .Done(Done { rid: rid.clone(), op: op.clone(), result: "{}" })
+    }
+    if op == "get_deployment" {
+        return .Done(Done { rid: rid.clone(), op: op.clone(), result: "null" })
+    }
+    .NotSupported(op.clone())
+}
+
+/// `ResourceRegistry.control`: resource lookup, adapter resolution, then the operation.
+pub fn control(s: Store, a: Adapters, rid: str, op: str, sha: str, dep: str) -> ControlOutcome {
+    match Store.get(s, rid) {
+        .None => return .NotFound(rid.clone()),
+        .Some(r) => {
+            match adapter_for(a, r.provider) {
+                .None => return .NotRegistered(ProviderKind.wire(r.provider)),
+                .Some(k) => return dispatch(k, rid, op, sha, dep),
+            }
+        },
+    }
+}

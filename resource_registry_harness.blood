@@ -1,0 +1,253 @@
+/// Parity harness for the resource_registry port. Script lines (TAB-separated), one output line each:
+///   reset                                   -> reset (empties the table; adapter registrations persist)
+///   reg<TAB>RID<TAB>NAME<TAB>PROVIDER<TAB>TYPE<TAB>ENV<TAB>REPO<TAB>DEPLOY<TAB>REGION<TAB>STATE<TAB>OWNER<TAB>TENANT<TAB>CREATED<TAB>UPDATED
+///                                           -> ok | integrity_error | err   ("-" is None; err = bad enum name)
+///   get<TAB>RID                             -> rec|...  | none
+///   list<TAB>K=V...                         -> list=RID,...  | list=none | err
+///                                              (K: provider, state, environment, owner, tenant_id, limit)
+///   state<TAB>RID<TAB>STATE<TAB>NOW         -> rec|...  | none | err
+///   link<TAB>RID<TAB>DEPLOY<TAB>NOW         -> rec|...  | none
+///   adapter<TAB>PROVIDER<TAB>KIND           -> ok | err   (KIND: full, base, boom, missing, noimport)
+///   control<TAB>RID<TAB>OP[<TAB>K=V...]     -> ok=true op=... rid=... result=...
+///                                              | ok=false error=... (see render_control)
+/// Record format: rec|RID|NAME|PROVIDER|TYPE|ENV|REPO|DEPLOY|REGION|STATE|OWNER|TENANT|CREATED|UPDATED
+/// Format matches `compare/run_resource_registry_python.py`. Blank lines are skipped.
+namespace resource_registry_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+/// "-" is None.
+priv fn opt(v: str) -> Option<str> {
+    if v == "-" {
+        .None
+    } else {
+        .Some(v.clone())
+    }
+}
+
+priv fn dash(move v: Option<str>) -> str {
+    match v {
+        .Some(s) => s,
+        .None => "-",
+    }
+}
+
+priv fn rec_line(move r: resource_registry.Resource) -> str {
+    let pv = resource_registry.ProviderKind.wire(r.provider)
+    let stv = resource_registry.ResourceState.wire(r.state)
+    let repo = dash(r.repository.clone())
+    let dep = dash(r.deployment_id.clone())
+    let reg = dash(r.location.clone())
+    let tenant = dash(r.tenant_id.clone())
+    "rec|${r.resource_id}|${r.name}|${pv}|${r.rtype}|${r.environment}|${repo}|${dep}|${reg}|${stv}|${r.owner}|${tenant}|${r.created_at}|${r.updated_at}"
+}
+
+priv fn adapter_kind(s: str) -> resource_registry.AdapterKind {
+    if s == "full" {
+        .FULL
+    } else if s == "base" {
+        .BASE
+    } else if s == "boom" {
+        .BOOM
+    } else {
+        .UNRESOLVED
+    }
+}
+
+priv fn render_control(move o: resource_registry.ControlOutcome) -> str {
+    match o {
+        .Done(d) => "ok=true op=${d.op} rid=${d.rid} result=${d.result}",
+        .NotImplemented(detail) => "ok=false error=not_implemented detail=${detail}",
+        .AdapterError(detail) => "ok=false error=adapter_error detail=${detail}",
+        .NotFound(rid) => "ok=false error=resource_not_found resource_id=${rid}",
+        .NotRegistered(p) => "ok=false error=adapter_not_registered provider=${p}",
+        .NotSupported(op) => "ok=false error=operation_not_supported operation=${op}",
+    }
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let store = resource_registry.Store.empty()
+    let adapters = resource_registry.Adapters.empty()
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "reset" {
+                resource_registry.Store.clear(mut store)
+                out.push("reset")
+            } else if op == "reg" {
+                match resource_registry.ProviderKind.parse(f[3]) {
+                    .None => out.push("err"),
+                    .Some(p) => match resource_registry.ResourceState.parse(f[9]) {
+                        .None => out.push("err"),
+                        .Some(st) => {
+                            let rec = resource_registry.Resource {
+                                resource_id: f[1].clone(),
+                                name: f[2].clone(),
+                                provider: p,
+                                rtype: f[4].clone(),
+                                environment: f[5].clone(),
+                                repository: opt(f[6]),
+                                deployment_id: opt(f[7]),
+                                location: opt(f[8]),
+                                state: st,
+                                owner: f[10].clone(),
+                                tenant_id: opt(f[11]),
+                                created_at: f[12].clone(),
+                                updated_at: f[13].clone(),
+                            }
+                            if resource_registry.Store.register(mut store, move rec) {
+                                out.push("ok")
+                            } else {
+                                out.push("integrity_error")
+                            }
+                        },
+                    },
+                }
+            } else if op == "get" {
+                match resource_registry.Store.get(store, f[1]) {
+                    .None => out.push("none"),
+                    .Some(r) => out.push(rec_line(move r)),
+                }
+            } else if op == "list" {
+                let filt = resource_registry.Filter {
+                    use_provider: false,
+                    provider: .CUSTOM,
+                    use_state: false,
+                    state: .UNKNOWN,
+                    use_environment: false,
+                    environment: "",
+                    use_owner: false,
+                    owner: "",
+                    use_tenant: false,
+                    tenant: "",
+                    limit: 200,
+                }
+                let bad = false
+                let k: u64 = 1
+                while k < f.len() {
+                    let kv = f[k].split("=")
+                    if kv[0] == "provider" {
+                        match resource_registry.ProviderKind.parse(kv[1]) {
+                            .Some(p) => {
+                                filt.use_provider = true
+                                filt.provider = p
+                            },
+                            .None => bad = true,
+                        }
+                    } else if kv[0] == "state" {
+                        match resource_registry.ResourceState.parse(kv[1]) {
+                            .Some(st) => {
+                                filt.use_state = true
+                                filt.state = st
+                            },
+                            .None => bad = true,
+                        }
+                    } else if kv[0] == "environment" {
+                        filt.use_environment = true
+                        filt.environment = kv[1].clone()
+                    } else if kv[0] == "owner" {
+                        filt.use_owner = true
+                        filt.owner = kv[1].clone()
+                    } else if kv[0] == "tenant_id" {
+                        filt.use_tenant = true
+                        filt.tenant = kv[1].clone()
+                    } else if kv[0] == "limit" {
+                        filt.limit = inum(kv[1])
+                    }
+                    k = k + 1
+                }
+                if bad {
+                    out.push("err")
+                } else {
+                    let ids = resource_registry.Store.list(store, filt)
+                    if ids.len() == 0 {
+                        out.push("list=none")
+                    } else {
+                        let body = ""
+                        let first = true
+                        for id in ids {
+                            if !first {
+                                body.push(",")
+                            }
+                            first = false
+                            body.push(id)
+                        }
+                        out.push("list=${body}")
+                    }
+                }
+            } else if op == "state" {
+                match resource_registry.ResourceState.parse(f[2]) {
+                    .None => out.push("err"),
+                    .Some(st) => {
+                        if resource_registry.Store.update_state(mut store, f[1], st, f[3]) {
+                            match resource_registry.Store.get(store, f[1]) {
+                                .None => out.push("none"),
+                                .Some(r) => out.push(rec_line(move r)),
+                            }
+                        } else {
+                            out.push("none")
+                        }
+                    },
+                }
+            } else if op == "link" {
+                if resource_registry.Store.link(mut store, f[1], f[2], f[3]) {
+                    match resource_registry.Store.get(store, f[1]) {
+                        .None => out.push("none"),
+                        .Some(r) => out.push(rec_line(move r)),
+                    }
+                } else {
+                    out.push("none")
+                }
+            } else if op == "adapter" {
+                match resource_registry.ProviderKind.parse(f[1]) {
+                    .None => out.push("err"),
+                    .Some(p) => {
+                        resource_registry.Adapters.register(mut adapters, p, adapter_kind(f[2]))
+                        out.push("ok")
+                    },
+                }
+            } else if op == "control" {
+                let sha = ""
+                let dep = ""
+                let k: u64 = 3
+                while k < f.len() {
+                    let kv = f[k].split("=")
+                    if kv[0] == "commit_sha" {
+                        sha = kv[1].clone()
+                    }
+                    if kv[0] == "deployment_id" {
+                        dep = kv[1].clone()
+                    }
+                    k = k + 1
+                }
+                let res = resource_registry.control(store, adapters, f[1], f[2], sha, dep)
+                out.push(render_control(move res))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
