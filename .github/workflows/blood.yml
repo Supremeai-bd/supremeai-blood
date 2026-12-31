@@ -35,6 +35,11 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
+      - name: Lint
+        run: |
+          set -o pipefail
+          blood lint 2>&1 | tee build/blood-lint.log
+
       # TEMP debug: publish check and lint logs as annotations (readable via the REST API). Remove before merge.
       - name: TEMP publish check and lint logs
         if: always()
@@ -53,11 +58,6 @@ jobs:
               esc = m.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
               print("::error title=debug::" + esc)
           PY
-
-      - name: Lint
-        run: |
-          set -o pipefail
-          blood lint 2>&1 | tee build/blood-lint.log
 
       - name: Unit tests
         run: |
