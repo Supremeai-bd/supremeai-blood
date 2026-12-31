@@ -50,6 +50,22 @@ jobs:
         if: failure()
         run: |
           blood --json lint > build/blood-lint.json 2>/dev/null || true
+          python3 -c 'import json,sys; d=json.load(open("build/blood-lint.json")); print("count", d.get("count"), "errors", len(d.get("errors",[])), "warnings", len(d.get("warnings",[])), "advice", len(d.get("advice",[]))); [print("::error::"+k+" "+json.dumps(f)[:350].replace("%","%25")) for k in ("errors","warnings") for f in d.get(k,[])[:30]]'
+
+      - name: TEMP surface check errors
+        if: failure()
+        run: |
+          sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-check.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+
+      - name: Lint
+        run: |
+          set -o pipefail
+          blood lint 2>&1 | tee build/blood-lint.log
+
+      - name: TEMP surface lint errors
+        if: failure()
+        run: |
+          blood --json lint > build/blood-lint.json 2>/dev/null || true
           python3 - <<'PY'
           import json
           d = json.load(open("build/blood-lint.json"))
