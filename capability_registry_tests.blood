@@ -23,9 +23,9 @@ priv fn mk(id: str, sig: str, st: LifecycleState) -> Capability {
     }
 }
 
-priv fn reg_ok(mut r: Registry, c: Capability) -> bool {
+priv fn reg_ok(mut r: Registry, move c: Capability) -> bool {
     try {
-        Registry.register(mut r, c)?
+        Registry.register(mut r, move c)?
         true
     } catch {
         CapabilityError { .. } => false,

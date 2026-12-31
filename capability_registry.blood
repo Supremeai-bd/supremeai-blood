@@ -336,7 +336,7 @@ pub fn Registry.empty() -> Registry {
 
 /// Python `CapabilityRegistry.register`: rejects a duplicate signature (explosion guard) and a duplicate id
 /// (the SQLite primary key). Nothing is stored on rejection.
-pub fn Registry.register(mut r: Registry, c: Capability) fails { CapabilityError } {
+pub fn Registry.register(mut r: Registry, move c: Capability) fails { CapabilityError } {
     if has_sig(r.clone(), c.signature.clone()) {
         fail CapabilityError { why: "signature already exists" }
     }

@@ -26,7 +26,7 @@ priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std
     buf.to_str()?
 }
 
-priv fn opt_str(v: Option<str>) -> str {
+priv fn opt_str(move v: Option<str>) -> str {
     match v {
         .Some(x) => x,
         .None => "-",
@@ -90,7 +90,7 @@ priv fn op_reg(mut reg: capability_registry.Registry, f: [str]) -> str fails { c
         promoted_at: .None,
         archived_at: .None,
     }
-    capability_registry.Registry.register(mut reg, c)?
+    capability_registry.Registry.register(mut reg, move c)?
     "ok"
 }
 
