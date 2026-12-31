@@ -1,0 +1,288 @@
+/// Parity harness for the task_engine port (in-memory core: submit, get, list, transition, cancel, plan, artifact,
+/// verify, deliver). Script lines are TAB-separated, one output line each. Format matches
+/// `compare/run_task_engine_python.py`. Generated corpus: `compare/corpus/task_engine.txt`.
+///   clock<TAB>SEC                                       -> clock
+///   new                                                 -> new (empty engine)
+///   ctx<TAB>AUD<TAB>HEADERS                             -> ctx (AUD: audit id; HEADERS: "-" or k=v,k2=v2)
+///   submit<TAB>ID<TAB>GOAL<TAB>OWNER<TAB>SCOPE<TAB>CREATED_BY<TAB>TENANT<TAB>RISK<TAB>RETRY<TAB>TIME
+///       TENANT: "~" = None -> the stored record
+///   get<TAB>ID                                          -> the record, or "none"
+///   list<TAB>STATE<TAB>OWNER<TAB>TENANT<TAB>LIMIT       -> records newest first joined by ";", or "-"
+///       "~" = no filter; a negative LIMIT returns every row
+///   transition<TAB>ID<TAB>TO<TAB>ERROR                  -> the record, "illegal", or "not_found"; ERROR "~" = none
+///   cancel<TAB>ID<TAB>REASON                            -> the record or "not_found"; REASON "~" = none
+///   plan<TAB>ID<TAB>STEPS                               -> the record, or "none" for an unknown id
+///   artifact<TAB>ID<TAB>NAME                            -> the record or "not_found"
+///   verify<TAB>ID<TAB>TEXT                              -> the record or "none"
+///   deliver<TAB>ID<TAB>TEXT                             -> the record or "none"
+/// A record is: id|goal|owner|scope|state|plan|artifacts|result|verification|retry|retry_limit|time_limit|risk|
+///              corr|created_by|tenant|audit|error|created|updated|started|completed
+/// Text fields use "-" for empty and "~" for None. Scalar fields never contain TAB, `|`, `;`, `,`, or `=`.
+namespace task_engine_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn opt_s(s: str) -> Option<str> {
+    if s == "~" {
+        .None
+    } else {
+        .Some(s.clone())
+    }
+}
+
+/// "~" becomes the empty string (the port's None for text arguments).
+priv fn empty_if_tilde(s: str) -> str {
+    if s == "~" {
+        ""
+    } else {
+        s.clone()
+    }
+}
+
+/// Non-empty comma list; "-" is empty.
+priv fn split_list(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "-" {
+        return out
+    }
+    for part in s.split(",") {
+        out.push(part.clone())
+    }
+    out
+}
+
+priv fn join_csv(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(",")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn join_semi(v: Vec<str>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < v.len() {
+        if i > 0 {
+            buf.push_str(";")
+        }
+        buf.push_str(v[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn opt_text(o: Option<str>) -> str {
+    match o {
+        .Some(x) => x.clone(),
+        .None => "~",
+    }
+}
+
+/// Empty text prints as "-" (the driver's `text_of`).
+priv fn dash_text(s: str) -> str {
+    if s.is_empty() {
+        "-"
+    } else {
+        s.clone()
+    }
+}
+
+priv fn iso(sec: u64) -> str {
+    utc_clock.iso_text(utc_clock.Clock { sec: sec, us: 0 })
+}
+
+priv fn opt_iso(o: Option<u64>) -> str {
+    match o {
+        .Some(x) => iso(x),
+        .None => "~",
+    }
+}
+
+/// Decimal text of a count (no interpolation of integers).
+priv fn count_text(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let div: u64 = 1
+    while n / div >= 10 {
+        div = div * 10
+    }
+    while div > 0 {
+        buf.push_str(digit((n / div) % 10))
+        div = div / 10
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn digit(d: u64) -> str {
+    if d == 0 {
+        "0"
+    } else if d == 1 {
+        "1"
+    } else if d == 2 {
+        "2"
+    } else if d == 3 {
+        "3"
+    } else if d == 4 {
+        "4"
+    } else if d == 5 {
+        "5"
+    } else if d == 6 {
+        "6"
+    } else if d == 7 {
+        "7"
+    } else if d == 8 {
+        "8"
+    } else {
+        "9"
+    }
+}
+
+priv fn state_of(s: str) -> task_engine.TaskState {
+    match task_engine.TaskState.parse(s) {
+        .Some(x) => x,
+        .None => .RECEIVED,
+    }
+}
+
+priv fn owner_of(s: str) -> task_engine.TaskOwner {
+    match task_engine.TaskOwner.parse(s) {
+        .Some(x) => x,
+        .None => .USER,
+    }
+}
+
+priv fn fmt_record(r: task_engine.TaskRecord) -> str {
+    "${r.task_id}|${r.goal}|${task_engine.TaskOwner.wire(r.owner)}|${r.scope}|${task_engine.TaskState.wire(r.state)}|${join_csv(r.plan.clone())}|${join_csv(r.artifacts.clone())}|${dash_text(r.result.clone())}|${dash_text(r.verification.clone())}|${count_text(r.retry_count)}|${count_text(r.retry_limit)}|${count_text(r.time_limit_seconds)}|${r.risk_level}|${join_csv(r.correlation.clone())}|${r.created_by}|${opt_text(r.tenant_id.clone())}|${opt_text(r.audit_id.clone())}|${opt_text(r.error.clone())}|${iso(r.created_sec)}|${iso(r.updated_sec)}|${opt_iso(r.started_sec.clone())}|${opt_iso(r.completed_sec.clone())}"
+}
+
+priv fn fmt_opt(o: Option<task_engine.TaskRecord>) -> str {
+    match o {
+        .Some(r) => fmt_record(r),
+        .None => "none",
+    }
+}
+
+priv fn fmt_list(v: Vec<task_engine.TaskRecord>) -> str {
+    let texts: Vec<str> = []
+    let i: u64 = 0
+    while i < v.len() {
+        texts.push(fmt_record(v[i].clone()))
+        i = i + 1
+    }
+    join_semi(texts)
+}
+
+priv fn run(text: str) -> str {
+    let now: u64 = 0
+    let t = task_engine.TaskEngine.new()
+    let audit: Option<str> = .None
+    let headers: Vec<str> = []
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "clock" {
+                now = unum(f[1].clone())
+                out.push("clock")
+            } else if op == "new" {
+                t = task_engine.TaskEngine.new()
+                out.push("new")
+            } else if op == "ctx" {
+                audit = opt_s(f[1].clone())
+                headers = split_list(f[2].clone())
+                out.push("ctx")
+            } else if op == "submit" {
+                t = task_engine.TaskEngine.submit(t, f[1].clone(), f[2].clone(), owner_of(f[3].clone()), f[4].clone(), f[5].clone(), opt_s(f[6].clone()), f[7].clone(), unum(f[8].clone()), unum(f[9].clone()), headers.clone(), audit.clone(), now)
+                out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+            } else if op == "get" {
+                out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+            } else if op == "list" {
+                let unlimited = inum(f[4].clone()) < 0
+                let cap: u64 = 0
+                if !unlimited {
+                    cap = unum(f[4].clone())
+                }
+                let found = task_engine.TaskEngine.list(t.clone(), empty_if_tilde(f[1].clone()), empty_if_tilde(f[2].clone()), empty_if_tilde(f[3].clone()), unlimited, cap)
+                out.push(fmt_list(found))
+            } else if op == "transition" {
+                let o = task_engine.TaskEngine.transition(t, f[1].clone(), state_of(f[2].clone()), empty_if_tilde(f[3].clone()), now)
+                let kind = o.kind.clone()
+                t = o.engine
+                if kind == "ok" {
+                    out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+                } else {
+                    out.push(kind)
+                }
+            } else if op == "cancel" {
+                let o = task_engine.TaskEngine.cancel(t, f[1].clone(), empty_if_tilde(f[2].clone()), now)
+                let kind = o.kind.clone()
+                t = o.engine
+                if kind == "ok" {
+                    out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+                } else {
+                    out.push(kind)
+                }
+            } else if op == "plan" {
+                let o = task_engine.TaskEngine.attach_plan(t, f[1].clone(), split_list(f[2].clone()), now)
+                t = o.engine
+                out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+            } else if op == "artifact" {
+                let o = task_engine.TaskEngine.record_artifact(t, f[1].clone(), f[2].clone(), now)
+                let kind = o.kind.clone()
+                t = o.engine
+                if kind == "ok" {
+                    out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+                } else {
+                    out.push(kind)
+                }
+            } else if op == "verify" {
+                let o = task_engine.TaskEngine.record_verification(t, f[1].clone(), f[2].clone(), now)
+                t = o.engine
+                out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+            } else if op == "deliver" {
+                let o = task_engine.TaskEngine.deliver(t, f[1].clone(), f[2].clone(), now)
+                t = o.engine
+                out.push(fmt_opt(task_engine.TaskEngine.get(t.clone(), f[1].clone())))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -1,0 +1,37 @@
+/// Unit tests for the task_engine port. Expected values follow the upstream Python (see the corpus).
+namespace task_engine_tests
+
+priv fn submit_one(retry: u64) -> task_engine.TaskEngine {
+    task_engine.TaskEngine.submit(task_engine.TaskEngine.new(), "task-0000000000000001", "build it", .USER, "USER_WORKSPACE", "cli", .None, "medium", retry, 1800, [], .None, 10)
+}
+
+priv fn state_is(e: task_engine.TaskEngine, id: str, s: task_engine.TaskState) -> bool {
+    match task_engine.TaskEngine.get(e, id) {
+        .Some(r) => r.state == s,
+        .None => false,
+    }
+}
+
+test "an illegal transition is rejected and the state is kept" {
+    let t = submit_one(3)
+    let o = task_engine.TaskEngine.transition(t, "task-0000000000000001", .EXECUTING, "", 11)
+    assert o.kind == "illegal"
+    assert state_is(o.engine, "task-0000000000000001", .RECEIVED)
+}
+
+test "retry at the limit escalates with retry_limit_exhausted" {
+    let t = submit_one(0)
+    t = task_engine.TaskEngine.transition(t, "task-0000000000000001", .UNDERSTANDING, "", 11).engine
+    t = task_engine.TaskEngine.transition(t, "task-0000000000000001", .PLANNING, "", 12).engine
+    t = task_engine.TaskEngine.transition(t, "task-0000000000000001", .CAPABILITY_CHECK, "", 13).engine
+    t = task_engine.TaskEngine.transition(t, "task-0000000000000001", .REPAIRING, "", 14).engine
+    let o = task_engine.TaskEngine.transition(t, "task-0000000000000001", .EXECUTING, "", 15)
+    assert o.kind == "ok"
+    assert state_is(o.engine.clone(), "task-0000000000000001", .ESCALATED)
+}
+
+test "deliver from RECEIVED completes the task (UB-132)" {
+    let t = submit_one(3)
+    let o = task_engine.TaskEngine.deliver(t, "task-0000000000000001", "done", 12)
+    assert state_is(o.engine, "task-0000000000000001", .COMPLETED)
+}

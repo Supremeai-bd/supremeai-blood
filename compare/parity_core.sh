@@ -37,6 +37,9 @@ suite platform_learner compare/corpus/platform_learner.txt compare/run_platform_
 # deployment_tracker (in-memory core: start, finish, get, list by resource and commit, trace; SQLite schema, uuid default and singleton out of slice).
 suite deployment_tracker compare/corpus/deployment_tracker.txt compare/run_deployment_tracker_python.py deployment_tracker_harness.main
 
+# task_engine (in-memory core: submit, get, list, transition, cancel, plan, artifact, verify, deliver; SQLite, uuid, correlation context and dict scope out of slice).
+suite task_engine compare/corpus/task_engine.txt compare/run_task_engine_python.py task_engine_harness.main
+
 # mcp_skeleton (dispatch core: categories, manifest, ACT TypeError per UB-016, pure analyze handlers).
 suite mcp_skeleton compare/corpus/mcp_skeleton.txt compare/run_mcp_skeleton_python.py mcp_skeleton_harness.main
 

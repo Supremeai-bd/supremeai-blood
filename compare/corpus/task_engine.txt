@@ -1,0 +1,848 @@
+clock	0
+new
+ctx	AUD-1	span=s1
+clock	0
+clock	16
+clock	36
+ctx	AUD-4	-
+submit	task-0000000000000001	build it	ADMIN	USER_WORKSPACE	api	~	low	2	8
+clock	39
+transition	task-0000000000000001	FAILED	~
+clock	50
+transition	task-0000000000000001	REPAIRING	~
+clock	53
+transition	task-0000000000000001	EXECUTING	net_down
+list	~	USER	~	0
+clock	87
+ctx	AUD-3	-
+submit	task-0000000000000002	build it	ADMIN	USER_WORKSPACE	cli	~	low	3	120
+clock	128
+ctx	AUD-3	req=c74,trace=c35
+submit	task-0000000000000003	sync data	USER	USER_WORKSPACE	api	~	low	3	8
+clock	132
+transition	task-0000000000000003	CANCELLED	~
+get	task-0000000000000002
+verify	task-0000000000000001	verified
+clock	132
+transition	task-0000000000000001	VERIFYING	~
+plan	task-0000000000000001	build,ship
+clock	154
+transition	task-0000000000000003	PLANNING	~
+plan	task-0000000000000002	fetch
+clock	194
+cancel	task-0000000000000002	user asked
+plan	task-0000000000000002	build,ship
+clock	230
+ctx	AUD-1	req=c98,trace=c91
+submit	task-0000000000000004	build it	USER	USER_WORKSPACE	api	t-beta	safe	1	30
+clock	236
+ctx	AUD-5	req=c59,trace=c92
+submit	task-0000000000000005	fix bug	USER	USER_WORKSPACE	cron	t-beta	high	0	1800
+verify	task-0000000000000005	ok
+clock	258
+transition	task-0000000000000005	UNDERSTANDING	~
+list	~	USER	~	3
+clock	265
+ctx	AUD-6	-
+submit	task-0000000000000006	rotate keys	USER	USER_WORKSPACE	api	t-beta	high	3	30
+list	EXECUTING	USER	t-acme	-1
+clock	292
+transition	task-0000000000000003	CAPABILITY_CHECK	~
+list	~	ADMIN	~	3
+clock	301
+transition	task-0000000000000006	VERIFYING	~
+clock	306
+transition	task-0000000000000006	EXECUTING	~
+clock	335
+ctx	AUD-7	req=c46,trace=c67
+submit	task-0000000000000007	build it	SYSTEM	USER_WORKSPACE	cli	~	safe	3	8
+clock	340
+transition	task-0000000000000001	DELIVERING	net_down
+verify	task-0000000000000001	verified
+clock	375
+transition	task-0000000000000006	REPAIRING	net_down
+clock	408
+transition	task-0000000000000004	VERIFYING	boom
+clock	432
+transition	task-0000000000000005	CANCELLED	~
+clock	472
+transition	task-0000000000000002	CANCELLED	~
+clock	507
+transition	task-0000000000000001	FAILED	net_down
+clock	510
+transition	task-0000000000000001	CANCELLED	~
+clock	540
+transition	task-0000000000000001	PREPARING	~
+clock	585
+ctx	AUD-7	req=c62,span=c41
+submit	task-0000000000000008	fix bug	ADMIN	USER_WORKSPACE	api	t-beta	low	0	8
+clock	595
+transition	task-0000000000000001	EXECUTING	~
+clock	618
+transition	task-0000000000000004	DELIVERING	~
+new
+clock	647
+get	task-ffffffffffffffff
+clock	687
+clock	703
+clock	746
+ctx	AUD-4	trace=c57
+submit	task-0000000000000009	sync data	ADMIN	USER_WORKSPACE	cron	t-acme	high	1	120
+clock	765
+transition	task-0000000000000009	CANCELLED	~
+plan	task-0000000000000009	build
+clock	800
+transition	task-0000000000000009	DELIVERING	net_down
+list	EXECUTING	ADMIN	t-acme	10
+clock	834
+transition	task-0000000000000009	COMPLETED	~
+verify	task-0000000000000009	verified
+get	task-0000000000000009
+plan	task-ffffffffffffffff	ship,test
+list	RECEIVED	USER	~	10
+clock	865
+ctx	AUD-4	trace=c98
+submit	task-000000000000000a	sync data	SYSTEM	USER_WORKSPACE	cron	~	high	0	120
+clock	883
+transition	task-0000000000000009	EXECUTING	~
+clock	885
+ctx	AUD-9	-
+submit	task-000000000000000b	sync data	SYSTEM	USER_WORKSPACE	cli	~	high	2	8
+clock	914
+transition	task-000000000000000b	VERIFYING	~
+clock	938
+transition	task-000000000000000a	CANCELLED	~
+plan	task-0000000000000009	ship
+list	COMPLETED	~	t-acme	10
+get	task-ffffffffffffffff
+clock	973
+transition	task-0000000000000009	VERIFYING	~
+clock	975
+transition	task-000000000000000b	FAILED	~
+clock	990
+ctx	AUD-6	req=c80,span=c66
+submit	task-000000000000000c	sync data	SYSTEM	USER_WORKSPACE	cron	t-beta	high	1	8
+get	task-0000000000000009
+artifact	task-ffffffffffffffff	log
+clock	998
+transition	task-0000000000000009	DELIVERING	~
+clock	1042
+ctx	AUD-5	span=c65,trace=c55
+submit	task-000000000000000d	fix bug	USER	USER_WORKSPACE	api	t-acme	safe	1	1800
+clock	1069
+transition	task-000000000000000d	UNDERSTANDING	~
+clock	1097
+transition	task-000000000000000a	VERIFYING	~
+plan	task-0000000000000009	ship,fetch
+clock	1129
+transition	task-0000000000000009	COMPLETED	net_down
+clock	1158
+transition	task-0000000000000009	DELIVERING	~
+clock	1198
+transition	task-000000000000000d	CANCELLED	~
+list	COMPLETED	USER	t-acme	0
+get	task-000000000000000b
+clock	1238
+transition	task-000000000000000b	ESCALATED	~
+clock	1261
+ctx	AUD-4	-
+submit	task-000000000000000e	sync data	SYSTEM	USER_WORKSPACE	cron	~	medium	1	30
+clock	1296
+transition	task-000000000000000e	UNDERSTANDING	~
+clock	1307
+ctx	AUD-2	-
+submit	task-000000000000000f	fix bug	SYSTEM	USER_WORKSPACE	cli	t-beta	medium	3	30
+artifact	task-000000000000000f	report
+clock	1326
+ctx	AUD-1	req=c2
+submit	task-0000000000000010	sync data	ADMIN	USER_WORKSPACE	api	t-acme	high	3	30
+clock	1379
+ctx	AUD-9	req=c39,trace=c95
+submit	task-0000000000000011	build it	ADMIN	USER_WORKSPACE	cron	t-beta	safe	3	30
+clock	1406
+cancel	task-000000000000000d	timeout
+clock	1454
+ctx	AUD-6	span=c46
+submit	task-0000000000000012	rotate keys	SYSTEM	USER_WORKSPACE	cli	t-acme	high	2	120
+get	task-0000000000000011
+clock	1468
+transition	task-0000000000000012	DELIVERING	~
+list	~	ADMIN	t-acme	-1
+clock	1474
+transition	task-000000000000000c	FAILED	~
+artifact	task-ffffffffffffffff	log
+artifact	task-0000000000000011	patch
+get	task-0000000000000009
+clock	1507
+transition	task-000000000000000f	FAILED	boom
+list	EXECUTING	USER	t-acme	0
+clock	1561
+ctx	AUD-9	span=c79
+submit	task-0000000000000013	rotate keys	USER	USER_WORKSPACE	api	~	high	0	30
+get	task-000000000000000f
+clock	1571
+transition	task-0000000000000012	COMPLETED	~
+artifact	task-000000000000000e	report
+clock	1588
+transition	task-0000000000000009	FAILED	~
+clock	1614
+transition	task-000000000000000a	REPAIRING	~
+clock	1642
+transition	task-000000000000000e	FAILED	~
+clock	1663
+transition	task-0000000000000010	UNDERSTANDING	~
+list	~	~	t-acme	10
+clock	1687
+transition	task-0000000000000009	EXECUTING	~
+clock	1715
+transition	task-000000000000000d	VERIFYING	net_down
+clock	1726
+ctx	AUD-5	span=c42,trace=c7
+submit	task-0000000000000014	rotate keys	ADMIN	USER_WORKSPACE	api	t-beta	safe	1	1800
+clock	1756
+ctx	AUD-9	-
+submit	task-0000000000000015	build it	USER	USER_WORKSPACE	cli	t-acme	high	2	120
+clock	1807
+ctx	AUD-6	-
+submit	task-0000000000000016	rotate keys	USER	USER_WORKSPACE	api	t-acme	safe	2	8
+clock	1833
+transition	task-000000000000000b	DELIVERING	boom
+clock	1855
+transition	task-0000000000000010	CANCELLED	net_down
+artifact	task-000000000000000e	log
+clock	1871
+transition	task-0000000000000015	CANCELLED	~
+verify	task-0000000000000015	verified
+verify	task-0000000000000010	partial
+list	~	ADMIN	~	0
+clock	1895
+transition	task-000000000000000d	FAILED	~
+clock	1900
+transition	task-000000000000000f	REPAIRING	net_down
+list	COMPLETED	~	~	-1
+get	task-ffffffffffffffff
+clock	1954
+ctx	AUD-5	-
+submit	task-0000000000000017	fix bug	ADMIN	USER_WORKSPACE	api	t-acme	medium	3	8
+deliver	task-000000000000000e	verified
+verify	task-0000000000000011	done
+clock	1983
+ctx	AUD-3	trace=c22
+submit	task-0000000000000018	build it	ADMIN	USER_WORKSPACE	api	t-beta	safe	2	8
+new
+clock	2022
+clock	2047
+clock	2082
+ctx	AUD-1	-
+submit	task-0000000000000019	rotate keys	SYSTEM	USER_WORKSPACE	cron	~	safe	3	120
+new
+clock	2110
+clock	2126
+clock	2130
+clock	2143
+list	~	USER	~	10
+clock	2162
+list	RECEIVED	~	~	3
+clock	2196
+clock	2236
+list	RECEIVED	~	t-acme	10
+new
+clock	2282
+ctx	AUD-7	-
+submit	task-000000000000001a	build it	USER	USER_WORKSPACE	cron	t-beta	high	1	120
+get	task-000000000000001a
+clock	2329
+ctx	AUD-6	trace=c82
+submit	task-000000000000001b	build it	SYSTEM	USER_WORKSPACE	cli	t-acme	low	2	30
+artifact	task-000000000000001b	patch
+clock	2369
+transition	task-000000000000001a	CAPABILITY_CHECK	net_down
+get	task-000000000000001b
+clock	2414
+ctx	AUD-8	req=c11,trace=c87
+submit	task-000000000000001c	build it	USER	USER_WORKSPACE	api	~	medium	3	120
+clock	2433
+transition	task-ffffffffffffffff	CANCELLED	~
+clock	2455
+transition	task-000000000000001b	EXECUTING	~
+clock	2504
+ctx	AUD-9	trace=c74
+submit	task-000000000000001d	sync data	USER	USER_WORKSPACE	api	t-acme	high	1	120
+clock	2544
+ctx	AUD-1	req=c13,span=c4
+submit	task-000000000000001e	sync data	USER	USER_WORKSPACE	api	t-beta	low	1	120
+clock	2572
+transition	task-000000000000001a	RESOURCE_CHECK	net_down
+get	task-000000000000001d
+clock	2579
+ctx	AUD-7	-
+submit	task-000000000000001f	build it	USER	USER_WORKSPACE	api	t-acme	safe	2	30
+clock	2584
+ctx	AUD-9	-
+submit	task-0000000000000020	rotate keys	SYSTEM	USER_WORKSPACE	cli	t-acme	medium	1	30
+plan	task-000000000000001d	fetch,build
+clock	2640
+ctx	AUD-1	-
+submit	task-0000000000000021	fix bug	SYSTEM	USER_WORKSPACE	cli	~	high	0	30
+plan	task-000000000000001d	ship,test,fetch
+verify	task-000000000000001e	verified
+clock	2679
+ctx	AUD-6	-
+submit	task-0000000000000022	fix bug	USER	USER_WORKSPACE	api	t-acme	medium	1	30
+clock	2706
+transition	task-0000000000000022	FAILED	~
+get	task-000000000000001e
+verify	task-0000000000000021	ok
+clock	2745
+transition	task-000000000000001a	FAILED	~
+clock	2759
+transition	task-0000000000000021	FAILED	~
+plan	task-000000000000001d	ship
+clock	2763
+ctx	AUD-6	req=c34
+submit	task-0000000000000023	build it	USER	USER_WORKSPACE	cli	t-beta	safe	3	30
+clock	2781
+transition	task-000000000000001c	CANCELLED	net_down
+clock	2826
+ctx	AUD-3	-
+submit	task-0000000000000024	sync data	ADMIN	USER_WORKSPACE	cron	t-acme	safe	1	8
+clock	2828
+transition	task-000000000000001d	UNDERSTANDING	net_down
+plan	task-0000000000000022	fetch,test,build
+clock	2846
+transition	task-ffffffffffffffff	COMPLETED	boom
+clock	2859
+transition	task-0000000000000020	FAILED	net_down
+plan	task-ffffffffffffffff	fetch
+get	task-0000000000000022
+deliver	task-0000000000000024	done
+plan	task-0000000000000021	test,ship
+clock	2865
+transition	task-0000000000000020	ESCALATED	net_down
+get	task-ffffffffffffffff
+new
+clock	2901
+ctx	AUD-9	req=c26,span=c86
+submit	task-0000000000000025	sync data	ADMIN	USER_WORKSPACE	api	~	safe	1	120
+clock	2925
+cancel	task-0000000000000025	user asked
+clock	2929
+transition	task-0000000000000025	UNDERSTANDING	~
+plan	task-0000000000000025	fetch,test,ship
+get	task-0000000000000025
+clock	2965
+ctx	AUD-6	trace=c31
+submit	task-0000000000000026	sync data	SYSTEM	USER_WORKSPACE	cli	t-acme	low	1	120
+clock	3003
+transition	task-0000000000000025	FAILED	~
+clock	3046
+ctx	AUD-4	req=c20
+submit	task-0000000000000027	sync data	ADMIN	USER_WORKSPACE	cron	~	low	1	8
+plan	task-0000000000000027	fetch,ship,build
+clock	3056
+transition	task-0000000000000025	ESCALATED	~
+clock	3081
+transition	task-0000000000000027	UNDERSTANDING	~
+clock	3114
+transition	task-ffffffffffffffff	FAILED	~
+plan	task-0000000000000026	fetch,build
+list	EXECUTING	ADMIN	~	3
+get	task-0000000000000025
+clock	3149
+transition	task-0000000000000025	CANCELLED	~
+clock	3191
+ctx	AUD-1	trace=c18
+submit	task-0000000000000028	fix bug	SYSTEM	USER_WORKSPACE	cli	t-acme	high	3	120
+clock	3192
+transition	task-0000000000000028	UNDERSTANDING	~
+clock	3193
+cancel	task-0000000000000026	~
+get	task-0000000000000027
+clock	3233
+transition	task-0000000000000028	FAILED	~
+clock	3252
+transition	task-0000000000000028	ESCALATED	boom
+plan	task-ffffffffffffffff	build
+clock	3287
+cancel	task-0000000000000027	~
+clock	3325
+ctx	AUD-3	-
+submit	task-0000000000000029	sync data	SYSTEM	USER_WORKSPACE	api	~	medium	1	8
+plan	task-0000000000000028	ship
+clock	3339
+transition	task-0000000000000029	EXECUTING	~
+plan	task-0000000000000029	fetch,ship
+clock	3345
+transition	task-0000000000000029	UNDERSTANDING	net_down
+clock	3381
+transition	task-0000000000000027	UNDERSTANDING	~
+deliver	task-0000000000000029	verified
+clock	3390
+transition	task-0000000000000029	EXECUTING	~
+clock	3415
+ctx	AUD-4	span=c41
+submit	task-000000000000002a	rotate keys	SYSTEM	USER_WORKSPACE	cron	~	safe	2	30
+clock	3442
+transition	task-0000000000000028	COMPLETED	net_down
+clock	3461
+transition	task-0000000000000027	PLANNING	~
+clock	3488
+transition	task-0000000000000025	CANCELLED	boom
+clock	3525
+ctx	AUD-3	req=c19,span=c72
+submit	task-000000000000002b	rotate keys	USER	USER_WORKSPACE	cli	~	high	2	8
+clock	3565
+transition	task-0000000000000026	CANCELLED	~
+clock	3599
+cancel	task-0000000000000028	~
+clock	3632
+transition	task-000000000000002a	FAILED	~
+plan	task-000000000000002a	ship,fetch
+clock	3651
+transition	task-ffffffffffffffff	UNDERSTANDING	~
+clock	3655
+transition	task-0000000000000029	EXECUTING	~
+clock	3682
+transition	task-0000000000000027	CAPABILITY_CHECK	net_down
+clock	3691
+ctx	AUD-6	-
+submit	task-000000000000002c	sync data	USER	USER_WORKSPACE	cron	t-beta	medium	0	120
+artifact	task-0000000000000027	patch
+clock	3698
+cancel	task-000000000000002c	user asked
+deliver	task-ffffffffffffffff	ok
+list	RECEIVED	ADMIN	t-acme	-1
+clock	3700
+cancel	task-0000000000000029	~
+clock	3728
+transition	task-0000000000000028	REPAIRING	~
+clock	3743
+ctx	AUD-3	span=c11,trace=c19
+submit	task-000000000000002d	fix bug	SYSTEM	USER_WORKSPACE	cron	t-acme	high	1	1800
+plan	task-0000000000000025	ship
+clock	3783
+cancel	task-0000000000000027	~
+plan	task-0000000000000028	ship
+artifact	task-000000000000002a	log
+list	COMPLETED	~	~	1
+get	task-000000000000002a
+list	~	~	~	0
+clock	3803
+transition	task-0000000000000028	CAPABILITY_CHECK	~
+clock	3817
+transition	task-0000000000000029	VERIFYING	boom
+clock	3843
+ctx	AUD-9	req=c8,trace=c18
+submit	task-000000000000002e	rotate keys	USER	USER_WORKSPACE	cron	t-beta	high	1	120
+plan	task-0000000000000026	build,test,fetch
+clock	3879
+transition	task-0000000000000027	RESOURCE_CHECK	boom
+get	task-0000000000000026
+clock	3894
+transition	task-0000000000000028	CAPABILITY_CHECK	~
+clock	3933
+transition	task-000000000000002c	FAILED	boom
+clock	3972
+ctx	AUD-7	req=c48,trace=c95
+submit	task-000000000000002f	sync data	ADMIN	USER_WORKSPACE	cron	~	medium	3	1800
+clock	3985
+transition	task-0000000000000026	CAPABILITY_CHECK	~
+list	~	~	t-acme	3
+clock	3989
+transition	task-ffffffffffffffff	PREPARING	~
+clock	3998
+cancel	task-0000000000000025	~
+clock	3998
+transition	task-0000000000000028	FAILED	~
+clock	4028
+transition	task-0000000000000026	RESOURCE_CHECK	~
+artifact	task-0000000000000025	patch
+clock	4064
+transition	task-0000000000000028	RECEIVED	~
+get	task-000000000000002c
+clock	4089
+transition	task-0000000000000029	FAILED	~
+verify	task-0000000000000028	verified
+list	~	ADMIN	~	3
+clock	4118
+transition	task-000000000000002d	FAILED	~
+verify	task-ffffffffffffffff	ok
+clock	4138
+transition	task-0000000000000025	RESOURCE_CHECK	~
+list	COMPLETED	~	t-acme	3
+clock	4163
+ctx	AUD-1	req=c9,span=c50
+submit	task-0000000000000030	rotate keys	ADMIN	USER_WORKSPACE	cli	~	safe	2	8
+plan	task-000000000000002e	ship
+clock	4197
+transition	task-0000000000000028	UNDERSTANDING	~
+clock	4229
+transition	task-0000000000000028	CAPABILITY_CHECK	boom
+clock	4271
+ctx	AUD-1	req=c83,span=c43
+submit	task-0000000000000031	rotate keys	USER	USER_WORKSPACE	cli	~	medium	3	8
+list	~	ADMIN	~	3
+clock	4302
+transition	task-000000000000002c	REPAIRING	~
+clock	4304
+transition	task-000000000000002a	CANCELLED	~
+clock	4340
+transition	task-000000000000002f	FAILED	~
+clock	4362
+transition	task-0000000000000027	FAILED	~
+clock	4398
+transition	task-000000000000002e	UNDERSTANDING	~
+new
+clock	4418
+list	EXECUTING	USER	~	1
+clock	4449
+clock	4474
+clock	4484
+get	task-ffffffffffffffff
+clock	4524
+clock	4559
+clock	4560
+get	task-ffffffffffffffff
+clock	4594
+list	RECEIVED	ADMIN	~	0
+clock	4631
+clock	4649
+clock	4667
+clock	4686
+ctx	AUD-8	span=c73
+submit	task-0000000000000032	rotate keys	USER	USER_WORKSPACE	cron	t-beta	medium	2	1800
+get	task-0000000000000032
+clock	4688
+cancel	task-0000000000000032	timeout
+clock	4701
+cancel	task-0000000000000032	user asked
+clock	4748
+ctx	AUD-7	req=c58,trace=c50
+submit	task-0000000000000033	fix bug	USER	USER_WORKSPACE	cron	~	high	2	1800
+list	~	ADMIN	~	10
+artifact	task-0000000000000033	log
+clock	4764
+transition	task-0000000000000032	EXECUTING	net_down
+artifact	task-0000000000000033	log
+clock	4764
+transition	task-0000000000000033	CANCELLED	boom
+clock	4770
+cancel	task-0000000000000032	timeout
+clock	4783
+transition	task-0000000000000032	FAILED	~
+clock	4815
+transition	task-0000000000000033	CAPABILITY_CHECK	boom
+clock	4855
+ctx	AUD-4	trace=c66
+submit	task-0000000000000034	build it	USER	USER_WORKSPACE	cron	~	low	0	30
+clock	4875
+transition	task-0000000000000033	DELIVERING	net_down
+clock	4890
+transition	task-0000000000000032	CANCELLED	~
+clock	4908
+transition	task-0000000000000034	EXECUTING	~
+clock	4918
+cancel	task-0000000000000033	~
+deliver	task-0000000000000032	done
+list	~	~	~	10
+new
+clock	4947
+list	RECEIVED	ADMIN	~	0
+clock	4949
+clock	4977
+clock	4984
+clock	4991
+list	~	USER	~	0
+clock	5023
+clock	5046
+get	task-ffffffffffffffff
+clock	5046
+clock	5057
+ctx	AUD-8	span=c20,trace=c73
+submit	task-0000000000000035	fix bug	USER	USER_WORKSPACE	cli	t-acme	safe	0	120
+clock	5088
+transition	task-0000000000000035	UNDERSTANDING	~
+get	task-0000000000000035
+plan	task-0000000000000035	test,ship
+plan	task-0000000000000035	test,build,ship
+clock	5123
+transition	task-0000000000000035	PLANNING	~
+clock	5182
+ctx	AUD-2	span=c49,trace=c77
+submit	task-0000000000000036	sync data	USER	USER_WORKSPACE	cli	t-beta	safe	1	1800
+list	~	~	t-acme	1
+verify	task-0000000000000035	ok
+clock	5183
+transition	task-0000000000000036	CANCELLED	~
+deliver	task-0000000000000035	ok
+verify	task-0000000000000035	done
+clock	5223
+transition	task-0000000000000036	PREPARING	~
+plan	task-0000000000000035	fetch,build
+clock	5250
+transition	task-0000000000000036	EXECUTING	~
+clock	5261
+cancel	task-0000000000000035	~
+clock	5267
+transition	task-0000000000000035	PLANNING	~
+clock	5290
+cancel	task-0000000000000035	~
+clock	5300
+transition	task-0000000000000036	REPAIRING	boom
+clock	5307
+transition	task-0000000000000035	CAPABILITY_CHECK	~
+verify	task-0000000000000035	ok
+get	task-0000000000000036
+artifact	task-0000000000000036	report
+clock	5316
+transition	task-0000000000000035	RESOURCE_CHECK	~
+get	task-0000000000000035
+clock	5325
+ctx	AUD-5	-
+submit	task-0000000000000037	fix bug	ADMIN	USER_WORKSPACE	cron	t-acme	low	1	120
+deliver	task-0000000000000035	partial
+deliver	task-0000000000000037	verified
+clock	5327
+transition	task-0000000000000035	REPAIRING	boom
+clock	5335
+ctx	AUD-5	trace=c48
+submit	task-0000000000000038	build it	SYSTEM	USER_WORKSPACE	cron	t-acme	safe	0	30
+clock	5342
+transition	task-0000000000000037	RECEIVED	boom
+clock	5383
+ctx	AUD-7	-
+submit	task-0000000000000039	sync data	ADMIN	USER_WORKSPACE	cli	~	safe	1	1800
+clock	5398
+transition	task-0000000000000035	FAILED	~
+clock	5424
+transition	task-0000000000000037	CAPABILITY_CHECK	net_down
+clock	5481
+ctx	AUD-4	span=c46
+submit	task-000000000000003a	fix bug	USER	USER_WORKSPACE	api	~	safe	1	120
+clock	5518
+transition	task-0000000000000038	UNDERSTANDING	~
+clock	5559
+ctx	AUD-8	req=c84,trace=c80
+submit	task-000000000000003b	build it	USER	USER_WORKSPACE	api	~	low	1	30
+clock	5615
+ctx	AUD-3	req=c84,span=c59
+submit	task-000000000000003c	rotate keys	SYSTEM	USER_WORKSPACE	cron	t-acme	medium	2	120
+verify	task-0000000000000039	verified
+clock	5651
+transition	task-0000000000000037	REPAIRING	~
+clock	5688
+transition	task-000000000000003b	CANCELLED	~
+get	task-000000000000003a
+list	RECEIVED	~	~	10
+clock	5688
+transition	task-0000000000000039	CANCELLED	~
+clock	5695
+transition	task-ffffffffffffffff	FAILED	~
+get	task-0000000000000039
+clock	5727
+transition	task-0000000000000036	EXECUTING	~
+clock	5732
+transition	task-0000000000000035	CANCELLED	boom
+clock	5758
+ctx	AUD-1	req=c6
+submit	task-000000000000003d	rotate keys	SYSTEM	USER_WORKSPACE	cron	t-beta	safe	0	30
+clock	5793
+cancel	task-000000000000003d	~
+clock	5815
+cancel	task-000000000000003a	user asked
+clock	5841
+transition	task-000000000000003a	CANCELLED	~
+get	task-0000000000000036
+plan	task-0000000000000035	build,fetch
+clock	5875
+transition	task-0000000000000036	VERIFYING	~
+clock	5908
+transition	task-0000000000000039	RECEIVED	~
+clock	5944
+transition	task-0000000000000038	PLANNING	~
+clock	5948
+transition	task-0000000000000037	FAILED	net_down
+clock	5950
+cancel	task-0000000000000036	~
+clock	5967
+ctx	AUD-4	span=c14
+submit	task-000000000000003e	sync data	ADMIN	USER_WORKSPACE	cron	t-acme	high	3	1800
+clock	5998
+ctx	AUD-4	-
+submit	task-000000000000003f	rotate keys	ADMIN	USER_WORKSPACE	cli	~	safe	0	8
+clock	6001
+ctx	AUD-9	span=c17,trace=c60
+submit	task-0000000000000040	build it	USER	USER_WORKSPACE	cli	t-beta	medium	1	1800
+artifact	task-0000000000000035	log
+get	task-0000000000000040
+clock	6041
+transition	task-000000000000003c	DELIVERING	boom
+clock	6064
+transition	task-000000000000003e	FAILED	boom
+clock	6092
+transition	task-0000000000000035	ESCALATED	boom
+verify	task-000000000000003a	partial
+clock	6129
+transition	task-000000000000003f	CANCELLED	~
+clock	6154
+transition	task-000000000000003f	VERIFYING	~
+clock	6158
+transition	task-000000000000003d	UNDERSTANDING	net_down
+clock	6178
+transition	task-000000000000003b	CAPABILITY_CHECK	~
+list	RECEIVED	~	~	-1
+clock	6207
+transition	task-000000000000003c	RECEIVED	~
+list	RECEIVED	ADMIN	t-acme	0
+clock	6245
+transition	task-000000000000003f	DELIVERING	net_down
+list	COMPLETED	~	~	10
+get	task-ffffffffffffffff
+clock	6260
+transition	task-000000000000003b	REPAIRING	~
+plan	task-0000000000000039	test,build,ship
+clock	6303
+ctx	AUD-5	-
+submit	task-0000000000000041	rotate keys	SYSTEM	USER_WORKSPACE	cron	t-acme	high	3	30
+clock	6333
+cancel	task-000000000000003b	user asked
+clock	6345
+transition	task-ffffffffffffffff	ESCALATED	~
+clock	6362
+cancel	task-000000000000003c	user asked
+plan	task-0000000000000035	ship,test,build
+list	~	ADMIN	~	0
+clock	6363
+transition	task-0000000000000036	RESOURCE_CHECK	net_down
+clock	6390
+transition	task-000000000000003f	REPAIRING	boom
+clock	6398
+transition	task-0000000000000037	ESCALATED	~
+plan	task-000000000000003d	fetch,ship,test
+clock	6452
+ctx	AUD-7	trace=c2
+submit	task-0000000000000042	build it	ADMIN	USER_WORKSPACE	cron	~	safe	0	30
+clock	6475
+transition	task-000000000000003d	PLANNING	~
+list	RECEIVED	USER	t-acme	3
+deliver	task-000000000000003f	partial
+clock	6520
+ctx	AUD-1	req=c72,span=c41
+submit	task-0000000000000043	rotate keys	SYSTEM	USER_WORKSPACE	api	~	medium	1	120
+clock	6533
+transition	task-0000000000000035	VERIFYING	~
+clock	6566
+transition	task-000000000000003c	CANCELLED	~
+clock	6592
+transition	task-000000000000003b	FAILED	net_down
+verify	task-0000000000000039	verified
+clock	6614
+transition	task-0000000000000041	CANCELLED	~
+clock	6658
+ctx	AUD-4	-
+submit	task-0000000000000044	build it	SYSTEM	USER_WORKSPACE	api	t-acme	safe	3	120
+clock	6669
+transition	task-0000000000000037	COMPLETED	net_down
+clock	6719
+ctx	AUD-9	-
+submit	task-0000000000000045	build it	USER	USER_WORKSPACE	cron	~	medium	1	1800
+list	~	USER	~	10
+clock	6779
+ctx	AUD-6	req=c31
+submit	task-0000000000000046	fix bug	USER	USER_WORKSPACE	cron	t-beta	medium	1	8
+plan	task-000000000000003c	ship
+clock	6797
+transition	task-0000000000000035	REPAIRING	~
+new
+clock	6810
+ctx	AUD-1	span=c3,trace=c18
+submit	task-0000000000000047	build it	USER	USER_WORKSPACE	cli	t-beta	high	0	30
+clock	6832
+transition	task-ffffffffffffffff	UNDERSTANDING	boom
+plan	task-0000000000000047	ship,build,test
+clock	6853
+transition	task-0000000000000047	UNDERSTANDING	net_down
+clock	6867
+cancel	task-0000000000000047	timeout
+list	COMPLETED	ADMIN	t-acme	-1
+list	~	ADMIN	~	-1
+clock	6888
+transition	task-0000000000000047	FAILED	~
+clock	6915
+transition	task-0000000000000047	EXECUTING	~
+clock	6957
+ctx	AUD-6	req=c48
+submit	task-0000000000000048	sync data	ADMIN	USER_WORKSPACE	cli	t-beta	high	2	8
+clock	6986
+transition	task-0000000000000047	FAILED	~
+clock	7008
+ctx	AUD-3	req=c25
+submit	task-0000000000000049	build it	SYSTEM	USER_WORKSPACE	cli	t-acme	high	2	30
+clock	7029
+transition	task-0000000000000048	PREPARING	~
+clock	7049
+transition	task-0000000000000047	EXECUTING	~
+clock	7086
+ctx	AUD-8	req=c59
+submit	task-000000000000004a	sync data	SYSTEM	USER_WORKSPACE	api	t-acme	medium	3	120
+clock	7094
+transition	task-0000000000000048	EXECUTING	~
+artifact	task-0000000000000049	log
+clock	7096
+transition	task-0000000000000049	CANCELLED	~
+plan	task-0000000000000047	build,fetch
+clock	7124
+transition	task-0000000000000048	RESOURCE_CHECK	~
+clock	7159
+transition	task-0000000000000047	PREPARING	~
+list	~	USER	~	1
+deliver	task-0000000000000047	verified
+get	task-0000000000000047
+get	task-000000000000004a
+clock	7185
+cancel	task-0000000000000049	timeout
+get	task-0000000000000047
+plan	task-0000000000000049	build,ship,test
+list	COMPLETED	~	~	3
+plan	task-0000000000000049	test,ship,fetch
+clock	7205
+ctx	AUD-1	req=c42,trace=c16
+submit	task-000000000000004b	rotate keys	ADMIN	USER_WORKSPACE	cli	~	safe	0	8
+get	task-0000000000000049
+clock	7216
+transition	task-0000000000000049	COMPLETED	boom
+clock	7232
+transition	task-000000000000004a	UNDERSTANDING	boom
+clock	7250
+transition	task-000000000000004a	FAILED	boom
+list	~	~	t-acme	-1
+clock	7266
+cancel	task-0000000000000048	timeout
+plan	task-0000000000000048	fetch,test,build
+artifact	task-0000000000000047	patch
+clock	7280
+transition	task-ffffffffffffffff	CANCELLED	~
+clock	7293
+transition	task-0000000000000047	ESCALATED	~
+list	EXECUTING	USER	~	3
+clock	7317
+transition	task-000000000000004a	RESOURCE_CHECK	net_down
+list	~	~	t-acme	10
+new
+clock	7336
+clock	7349
+clock	7351
+get	task-ffffffffffffffff
+get	task-ffffffffffffffff
+clock	7371
+get	task-ffffffffffffffff
+list	COMPLETED	ADMIN	t-acme	10
+clock	7412
+ctx	AUD-6	trace=c38
+submit	task-000000000000004c	fix bug	ADMIN	USER_WORKSPACE	cli	t-beta	high	1	120
+clock	7434
+transition	task-000000000000004c	UNDERSTANDING	boom
+clock	7467
+cancel	task-000000000000004c	user asked
+clock	7483
+transition	task-000000000000004c	DELIVERING	~
