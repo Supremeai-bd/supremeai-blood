@@ -9,6 +9,7 @@ Runs the real upstream `api_key_resolver` and `client_ip` functions on the opera
 """
 import importlib.util
 import os
+import socket
 import sys
 import types
 
@@ -33,9 +34,16 @@ _core.config = _core_config
 sys.modules["core"] = _core
 sys.modules["core.config"] = _core_config
 
+# platform_detect reads the filesystem (/.dockerenv) and the hostname. Both are set per op.
+_platform_state = {"docker": False, "host": "host-a"}
+_real_exists = os.path.exists
+os.path.exists = lambda p: _platform_state["docker"] if p == "/.dockerenv" else _real_exists(p)
+socket.gethostname = lambda: _platform_state["host"]
+
 api_key_resolver = load("api_key_resolver")
 client_ip = load("client_ip")
 environment = load("environment")
+platform_detect = load("platform_detect")
 
 
 class _Client:
@@ -121,10 +129,26 @@ def run_op(line):
         return "str=" + environment.supabase_service_key()
     if op == "db_url":
         return "str=" + environment.database_url()
+    if op == "plat":
+        _platform_state["docker"] = f[1] == "1"
+        _platform_state["host"] = f[2]
+        return plat_text(platform_detect.detect_platform())
     return "err"
 
 
+def plat_text(p):
+    region = "-" if p.region is None else p.region
+    url = "-" if p.external_url is None else p.external_url
+    feats = ",".join(f"{k}={'true' if v else 'false'}" for k, v in p.features.items())
+    prod = "true" if p.is_production else "false"
+    ext = "true" if p.has_external_url else "false"
+    return f"plat={p.platform.value}|prod={prod}|host={p.hostname}|region={region}|ext={ext}|url={url}|feat={feats}"
+
+
 def main():
+    # The operation script is the only source of environment. An inherited CI environment (CI=true,
+    # GITHUB_ACTIONS=true, RUNNER_NAME, ...) would otherwise change platform_detect's answer on the Python side only.
+    os.environ.clear()
     for raw in sys.stdin.read().split("\n"):
         if raw == "":
             continue

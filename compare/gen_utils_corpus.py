@@ -58,7 +58,26 @@ def env_op_line():
     return "db_url"
 
 
+PLAT_NAMES = ["RENDER_EXTERNAL_HOSTNAME", "RENDER_SERVICE_ID", "RENDER_ENV", "RENDER_REGION", "VERCEL",
+              "VERCEL_URL", "VERCEL_ENV", "VERCEL_REGION", "FIREBASE_CONFIG", "GCLOUD_PROJECT",
+              "FUNCTIONS_EMULATOR", "CI", "GITHUB_ACTIONS", "RUNNER_NAME", "ENV"]
+PLAT_VALUES = ["", "1", "true", "false", "production", "staging", "app.onrender.com", "srv-1", "my-app.vercel.app",
+               "us-east", "dev", "  ", "x", "TRUE"]
+PLAT_HOSTS = ["host-a", "box.local", "build-7"]
+
+
+def plat_op_line():
+    r = rng.random()
+    if r < 0.3:
+        return f"set\t{pick(PLAT_NAMES)}\t{pick(PLAT_VALUES)}"
+    if r < 0.4:
+        return f"unset\t{pick(PLAT_NAMES)}"
+    return f"plat\t{rng.randrange(2)}\t{pick(PLAT_HOSTS)}"
+
+
 def op_line():
+    if rng.random() < 0.25:
+        return plat_op_line()
     if rng.random() < 0.4:
         return env_op_line()
     r = rng.random()

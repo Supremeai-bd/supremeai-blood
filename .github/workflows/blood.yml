@@ -40,23 +40,6 @@ jobs:
           set -o pipefail
           blood lint 2>&1 | tee build/blood-lint.log
 
-      # Diagnostics: the check and lint logs are not downloadable from the sandbox, so every non-advice line is
-      # also published as an annotation (readable through the Checks REST API). Advice does not gate.
-      - name: Publish check and lint findings
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os
-          for p in ["build/blood-check.log", "build/blood-lint.log"]:
-              if not os.path.exists(p):
-                  continue
-              lines = [l for l in open(p, encoding="utf-8", errors="replace").read().split("\n")
-                       if l.strip() and "advice" not in l]
-              for l in lines[:50]:
-                  esc = l.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-                  print("::error title=" + os.path.basename(p) + "::" + esc)
-          PY
-
       - name: Unit tests
         run: |
           set -o pipefail
@@ -66,6 +49,36 @@ jobs:
         run: |
           set -o pipefail
           bash compare/run_parity.sh 2>&1 | tee build/blood-parity.log
+
+      # Diagnostics (after parity so the diffs exist): the check, lint and parity logs are not downloadable
+      # from the sandbox, so non-advice findings and per-suite diffs are published as annotations (readable
+      # through the Checks REST API). Advice does not gate.
+      - name: Publish check, lint and parity findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import difflib, glob, os
+          for p in ["build/blood-check.log", "build/blood-lint.log"]:
+              if not os.path.exists(p):
+                  continue
+              lines = [l for l in open(p, encoding="utf-8", errors="replace").read().split("\n")
+                       if l.strip() and "advice" not in l]
+              for l in lines[:50]:
+                  esc = l.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print("::error title=" + os.path.basename(p) + "::" + esc)
+          for py in sorted(glob.glob("build/out_*_python.txt")):
+              blood = py.replace("_python.txt", "_blood.txt")
+              if not os.path.exists(blood):
+                  print("::error title=parity::" + py + " has no blood output")
+                  continue
+              a = open(py, encoding="utf-8", errors="replace").read().split("\n")
+              b = open(blood, encoding="utf-8", errors="replace").read().split("\n")
+              d = list(difflib.unified_diff(a, b, "python", "blood", lineterm="", n=1))
+              if d:
+                  txt = "\n".join(d[:60])
+                  esc = txt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print("::error title=parity " + os.path.basename(py) + "::" + esc)
+          PY
 
       - name: Upload logs and outputs
         if: always()
