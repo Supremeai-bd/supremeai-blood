@@ -49,6 +49,29 @@ jobs:
       - name: TEMP surface lint errors
         if: failure()
         run: |
+          blood --json lint > build/blood-lint.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          d = json.load(open("build/blood-lint.json"))
+          print("count", d.get("count"), "errors", len(d.get("errors", [])), "warnings", len(d.get("warnings", [])), "advice", len(d.get("advice", [])))
+          for kind in ("errors", "warnings"):
+              for f in d.get(kind, [])[:30]:
+                  print("::error::" + kind + " " + json.dumps(f)[:400].replace("%", "%25").replace("\n", " "))
+          PY
+
+      - name: TEMP surface check errors
+        if: failure()
+        run: |
+          sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-check.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+
+      - name: Lint
+        run: |
+          set -o pipefail
+          blood lint 2>&1 | tee build/blood-lint.log
+
+      - name: TEMP surface lint errors
+        if: failure()
+        run: |
           sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' build/blood-lint.log | grep -v "^\s*$" | head -45 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
 
       - name: Unit tests
