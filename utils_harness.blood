@@ -13,6 +13,8 @@
 ///   is_test | is_admin | is_autofix             -> bool=true|false
 ///   supa_url | supa_key | db_url                -> str=VALUE
 ///   plat<TAB>DOCKER(0|1)<TAB>HOST               -> plat=... (detect_platform; "-" is None)
+///   model<TAB>RAW|-                             -> model=LABEL   (get_model_display_name)
+///   provider<TAB>RAW|-                          -> provider=NAME (get_provider_display_name)
 namespace utils_harness
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
@@ -171,6 +173,10 @@ priv fn run(text: str) -> str {
                 out.push(bool_text(environment.is_admin_authorized(env.clone(), s_admin)))
             } else if op == "is_autofix" {
                 out.push(bool_text(environment.is_autofix_authorized(env.clone(), s_auto)))
+            } else if op == "model" {
+                out.push("model=${branding.get_model_display_name(opt(f[1].clone()))}")
+            } else if op == "provider" {
+                out.push("provider=${branding.get_provider_display_name(opt(f[1].clone()))}")
             } else if op == "plat" {
                 out.push(info_line(platform_detect.detect_platform(env.clone(), f[1] == "1", f[2].clone())))
             } else if op == "supa_url" {
