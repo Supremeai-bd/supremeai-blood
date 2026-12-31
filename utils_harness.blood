@@ -8,6 +8,10 @@
 ///   resolve_alias<TAB>BASE<TAB>ALIASES|-<TAB>MAXN -> val=V | val=none
 ///   route<TAB>MAXN                              -> route=ENDPOINT|TOKEN | route=none
 ///   ip<TAB>PEER|-<TAB>XFF|-<TAB>TRUSTED         -> ip=X
+///   pytest<TAB>0|1                              -> pytest   (whether "pytest" is loaded)
+///   settings<TAB>ADMIN(0|1)<TAB>AUTOFIX(0|1)    -> settings (core.config.settings flags)
+///   is_test | is_admin | is_autofix             -> bool=true|false
+///   supa_url | supa_key | db_url                -> str=VALUE
 namespace utils_harness
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
@@ -71,9 +75,20 @@ priv fn pairs_text(xs: Vec<api_key_resolver.NamedValue>) -> str {
     "pairs=${body}"
 }
 
+priv fn bool_text(b: bool) -> str {
+    if b {
+        "bool=true"
+    } else {
+        "bool=false"
+    }
+}
+
 priv fn run(text: str) -> str {
     let out = ""
     let env = utils_env.Env.empty()
+    let pyt = false
+    let s_admin = false
+    let s_auto = false
     for line in text.split("\n") {
         if !line.is_empty() {
             let f = line.split("\t")
@@ -106,6 +121,25 @@ priv fn run(text: str) -> str {
             } else if op == "ip" {
                 let ip = client_ip.get_client_ip(opt(f[1].clone()), opt(f[2].clone()), unum(f[3]))
                 out.push("ip=${ip}")
+            } else if op == "pytest" {
+                pyt = f[1] == "1"
+                out.push("pytest")
+            } else if op == "settings" {
+                s_admin = f[1] == "1"
+                s_auto = f[2] == "1"
+                out.push("settings")
+            } else if op == "is_test" {
+                out.push(bool_text(environment.is_test_environment(env.clone(), pyt)))
+            } else if op == "is_admin" {
+                out.push(bool_text(environment.is_admin_authorized(env.clone(), s_admin)))
+            } else if op == "is_autofix" {
+                out.push(bool_text(environment.is_autofix_authorized(env.clone(), s_auto)))
+            } else if op == "supa_url" {
+                out.push("str=${environment.supabase_url(env.clone())}")
+            } else if op == "supa_key" {
+                out.push("str=${environment.supabase_service_key(env.clone())}")
+            } else if op == "db_url" {
+                out.push("str=${environment.database_url(env.clone())}")
             } else {
                 out.push("err")
             }

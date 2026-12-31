@@ -107,6 +107,7 @@
 | UB-081 | `apps/core/adaptive_engine/learning_loop.py:LearningLoop.advance_stage` | `LearningStageError` の docstring は「不正な stage 遷移」で raise すると書くが、検証しているのは値が `LearningStage` に含まれるかだけ。遷移表はなく、`ARCHIVED` から `GAP_SIGNAL` への戻しなど任意の有効な stage へ遷移できる。 | probe (`stage o9 ARCHIVED` の後 `stage o9 GAP_SIGNAL` が `staged` になる) | pending (Blood は同じ規則で再現) |
 | UB-082 | `apps/core/adaptive_engine/learning_loop.py:LearningLoop.advance_stage` | 存在しない `opportunity_id` を指定すると、`UPDATE` は 0 行で成功し、`get_opportunity` の結果 `None` が返る。戻り値の型注釈は `LearningOpportunity` だが、呼び出し側が `.stage` などを読むと `AttributeError` になる。 | probe (`stage zz REJECTED` が `none`) | pending (Blood は `none` で再現) |
 | UB-083 | `apps/core/adaptive_engine/learning_loop.py:LearningLoop.list_signals` / `list_opportunities` (`limit`) | `limit` を検証しない。負の値は SQLite の `LIMIT -1`（上限なし）になり全行を返す。`limit=0` は空。UB-025 と同じ根本原因。 | probe (`lsig -1 -` で全件, `lsig 0 -` で空) | pending (Blood は同じ規則で再現) |
+| UB-084 | `apps/core/utils/environment.py:_read_env` / `supabase_service_key` | `_read_env` は値の真偽で候補を選んでから `strip()` する。`SUPABASE_SERVICE_ROLE_KEY` が空白だけでも「設定あり」と判定されて `""` を返し、正しい旧名 `SUPABASE_SERVICE_KEY` にフォールバックしない。結果として service key が無い扱いになる。 | probe (`compare/corpus/utils.txt`: `SUPABASE_SERVICE_ROLE_KEY="  "` と `SUPABASE_SERVICE_KEY=" legacy "` で `supa_key` が `""`, Python driver) | pending (Blood は同じ規則で再現し、parity 維持のため修正しない) |
 
 ## Blood পোর্টে কী করা হয়েছে
 
