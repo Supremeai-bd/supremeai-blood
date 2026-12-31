@@ -373,16 +373,12 @@ priv fn idx_of(w: Workflow, id: str) -> Option<u64> {
 }
 
 /// The Python `dedup_key` is used only when truthy: a non-empty string.
-priv fn live_dedup(d: Option<str>) -> Option<str> {
-    match d {
-        .Some(x) => {
-            if x == "" {
-                .None
-            } else {
-                .Some(x)
-            }
-        },
-        .None => .None,
+priv fn live_dedup(move d: Option<str>) -> Option<str> {
+    let k = d ?? ""
+    if k == "" {
+        .None
+    } else {
+        .Some(k)
     }
 }
 
