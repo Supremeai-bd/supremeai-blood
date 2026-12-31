@@ -1,0 +1,451 @@
+/// Port of `apps/gateway/service/webauthn_codec.py` (supremeai @ 9d5065c):
+/// strict RFC 8949 CBOR subset decoder (`cbor_decode`), `parse_authenticator_data`,
+/// and `parse_attestation_object`.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-123 (`webauthn_codec.py:42-135`):
+///   (a) `parse_authenticator_data()` and `parse_attestation_object()` discard the
+///       returned `next_pos` from `cbor_decode()`, silently ignoring trailing garbage
+///       bytes after the COSE key / attestation map (and ignoring `FLAG_ED` extensions).
+///   (b) `cbor_decode()` silently overwrites duplicate CBOR map keys and accepts
+///       non-minimal integer encodings (`0x18 0x05`); furthermore, Python `dict` key
+///       equality collapses `True == 1` and `False == 0` (`{1: "a", True: "b"}` →
+///       `{1: "b"}`).
+///   (c) `_MAX_ITEMS = 64` is checked only for containers (major 4/5), not for
+///       major 2/3 byte/text string lengths.
+namespace webauthn_codec
+
+pub const MAX_DEPTH: u64 = 8
+pub const MAX_ITEMS: u64 = 64
+
+pub const FLAG_UP: u8 = 0x01u8
+pub const FLAG_UV: u8 = 0x04u8
+pub const FLAG_AT: u8 = 0x40u8
+pub const FLAG_ED: u8 = 0x80u8
+
+pub const COSE_ALG_ES256: i64 = -7
+pub const COSE_ALG_RS256: i64 = -257
+
+pub enum CborValue {
+    Null,
+    Bool { value: bool },
+    UInt { value: u64 },
+    /// Negative integer representing `-1 - raw` (covers full RFC 8949 major 1 range).
+    NegInt { raw: u64 },
+    Bytes { data: Vec<u8> },
+    Text { value: str },
+    Array { items: Vec<CborValue> },
+    Map { keys: Vec<CborValue>, values: Vec<CborValue> },
+}
+
+pub struct DecodeResult {
+    pub ok: bool,
+    pub error: str,
+    pub value: CborValue,
+    pub next_pos: u64,
+}
+
+pub struct AuthDataResult {
+    pub ok: bool,
+    pub error: str,
+    pub rp_id_hash: Vec<u8>,
+    pub flags: u8,
+    pub sign_count: u64,
+    pub has_cred: bool,
+    pub credential_id: Vec<u8>,
+    pub cose_key: CborValue,
+}
+
+pub struct AttestationResult {
+    pub ok: bool,
+    pub error: str,
+    pub auth_data: Vec<u8>,
+}
+
+// ---------------------------------------------------------------------------
+// Hex encoding / decoding helpers
+// ---------------------------------------------------------------------------
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+pub fn bytes_to_hex(data: Vec<u8>) -> str {
+    let out: Vec<u8> = []
+    for i in 0u64..data.len() {
+        let b = data[i]
+        out.push(hex_char(b >> 4u8))
+        out.push(hex_char(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn hex_val(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' {
+        return Option.Some(b - 48u8)
+    }
+    if b >= 'a' && b <= 'f' {
+        return Option.Some(b - 87u8)
+    }
+    if b >= 'A' && b <= 'F' {
+        return Option.Some(b - 55u8)
+    }
+    Option.None
+}
+
+pub fn hex_to_bytes(hex: str) -> Option<Vec<u8>> {
+    let hb: [u8] = hex
+    if hb.len() % 2 != 0 {
+        return Option.None
+    }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < hb.len() {
+        let hi = match hex_val(hb[i]) {
+            .Some(v) => v,
+            .None => return Option.None,
+        }
+        let lo = match hex_val(hb[i + 1]) {
+            .Some(v) => v,
+            .None => return Option.None,
+        }
+        out.push((hi << 4u8) | lo)
+        i = i + 2
+    }
+    Option.Some(move out)
+}
+
+// ---------------------------------------------------------------------------
+// Python `dict` key equality (reproducing UB-123(b): True == 1, False == 0)
+// ---------------------------------------------------------------------------
+
+priv fn bytes_eq(a: Vec<u8>, b: Vec<u8>) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0u64..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn cbor_key_eq(a: CborValue, b: CborValue) -> bool {
+    match a {
+        .Null => match b {
+            .Null => true,
+            .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } | .Map { .. } => false,
+        },
+        .Bool { value: av } => match b {
+            .Bool { value: bv } => av == bv,
+            .UInt { value: bv } => (av && bv == 1u64) || (!av && bv == 0u64),
+            .Null | .NegInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } | .Map { .. } => false,
+        },
+        .UInt { value: av } => match b {
+            .UInt { value: bv } => av == bv,
+            .Bool { value: bv } => (bv && av == 1u64) || (!bv && av == 0u64),
+            .Null | .NegInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } | .Map { .. } => false,
+        },
+        .NegInt { raw: ar } => match b {
+            .NegInt { raw: br } => ar == br,
+            .Null | .Bool { .. } | .UInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } | .Map { .. } => false,
+        },
+        .Bytes { data: ad } => match b {
+            .Bytes { data: bd } => bytes_eq(ad, bd),
+            .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Text { .. } | .Array { .. } | .Map { .. } => false,
+        },
+        .Text { value: av } => match b {
+            .Text { value: bv } => av == bv,
+            .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Array { .. } | .Map { .. } => false,
+        },
+        .Array { .. } | .Map { .. } => false,
+    }
+}
+
+priv fn is_unhashable_key(v: CborValue) -> bool {
+    match v {
+        .Array { .. } | .Map { .. } => true,
+        .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Text { .. } => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CBOR decoder (`cbor_decode`)
+// ---------------------------------------------------------------------------
+
+priv fn decode_err(msg: str) -> DecodeResult {
+    DecodeResult { ok: false, error: msg.clone(), value: CborValue.Null, next_pos: 0 }
+}
+
+priv fn read_length(data: Vec<u8>, pos: u64, info: u8) -> (bool, str, u64, u64) {
+    if info < 24u8 {
+        return (true, "", info.to_u64(), pos)
+    }
+    let size: u64 = if info == 24u8 {
+        1
+    } else if info == 25u8 {
+        2
+    } else if info == 26u8 {
+        4
+    } else if info == 27u8 {
+        8
+    } else {
+        return (false, "Indefinite or reserved CBOR length", 0, pos)
+    }
+    if size > data.len() - pos {
+        return (false, "Truncated CBOR length", 0, pos)
+    }
+    let val: u64 = 0
+    for i in 0u64..size {
+        val = (val << 8u64) | data[pos + i].to_u64()
+    }
+    (true, "", val, pos + size)
+}
+
+priv fn slice_vec_u8(data: Vec<u8>, start: u64, end: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < data.len() {
+        out.push(data[i])
+        i = i + 1
+    }
+    move out
+}
+
+priv fn decode_utf8_strict(raw: Vec<u8>) -> Option<str> {
+    let sl: [u8] = raw
+    try {
+        Option.Some(std.text.from_utf8_slice(sl)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+}
+
+pub fn cbor_decode(data: Vec<u8>, pos: u64, depth: u64) -> DecodeResult {
+    if depth > MAX_DEPTH {
+        return decode_err("CBOR nesting too deep")
+    }
+    if pos >= data.len() {
+        return decode_err("Truncated CBOR item")
+    }
+    let initial = data[pos]
+    let major = initial >> 5u8
+    let info = initial & 0x1Fu8
+    let cur = pos + 1
+
+    if major == 7u8 {
+        if info == 20u8 {
+            return DecodeResult { ok: true, error: "", value: CborValue.Bool { value: false }, next_pos: cur }
+        }
+        if info == 21u8 {
+            return DecodeResult { ok: true, error: "", value: CborValue.Bool { value: true }, next_pos: cur }
+        }
+        if info == 22u8 {
+            return DecodeResult { ok: true, error: "", value: CborValue.Null, next_pos: cur }
+        }
+        return decode_err("Unsupported CBOR simple/float value")
+    }
+
+    let (len_ok, len_err, value, next_cur) = read_length(data, cur, info)
+    if !len_ok {
+        return DecodeResult { ok: false, error: move len_err, value: CborValue.Null, next_pos: 0 }
+    }
+    cur = next_cur
+
+    if major == 0u8 {
+        return DecodeResult { ok: true, error: "", value: CborValue.UInt { value: value }, next_pos: cur }
+    }
+    if major == 1u8 {
+        return DecodeResult { ok: true, error: "", value: CborValue.NegInt { raw: value }, next_pos: cur }
+    }
+    if major == 2u8 || major == 3u8 {
+        if value > data.len() - cur {
+            return decode_err("Truncated CBOR string")
+        }
+        let end = cur + value
+        let raw = slice_vec_u8(data, cur, end)
+        if major == 2u8 {
+            return DecodeResult { ok: true, error: "", value: CborValue.Bytes { data: move raw }, next_pos: end }
+        }
+        let txt_opt = decode_utf8_strict(raw)
+        match move txt_opt {
+            .Some(txt) => return DecodeResult { ok: true, error: "", value: CborValue.Text { value: move txt }, next_pos: end },
+            .None => return decode_err("Invalid UTF-8 in CBOR text"),
+        }
+    }
+    if value > MAX_ITEMS {
+        return decode_err("CBOR container too large")
+    }
+    if major == 4u8 {
+        let items: Vec<CborValue> = []
+        let i: u64 = 0
+        while i < value {
+            let elem = cbor_decode(data, cur, depth + 1)
+            if !elem.ok {
+                return move elem
+            }
+            cur = elem.next_pos
+            items.push(move elem.value)
+            i = i + 1
+        }
+        return DecodeResult { ok: true, error: "", value: CborValue.Array { items: move items }, next_pos: cur }
+    }
+    if major == 5u8 {
+        let keys: Vec<CborValue> = []
+        let values: Vec<CborValue> = []
+        let i: u64 = 0
+        while i < value {
+            let k_res = cbor_decode(data, cur, depth + 1)
+            if !k_res.ok {
+                return move k_res
+            }
+            cur = k_res.next_pos
+            if is_unhashable_key(k_res.value) {
+                return decode_err("Unhashable CBOR map key")
+            }
+            let v_res = cbor_decode(data, cur, depth + 1)
+            if !v_res.ok {
+                return move v_res
+            }
+            cur = v_res.next_pos
+
+            let found: Option<u64> = Option.None
+            for j in 0u64..keys.len() {
+                if cbor_key_eq(keys[j], k_res.value) {
+                    found = Option.Some(j)
+                    break
+                }
+            }
+            match found {
+                .Some(idx) => {
+                    values[idx] = move v_res.value
+                },
+                .None => {
+                    keys.push(move k_res.value)
+                    values.push(move v_res.value)
+                },
+            }
+            i = i + 1
+        }
+        return DecodeResult {
+            ok: true,
+            error: "",
+            value: CborValue.Map { keys: move keys, values: move values },
+            next_pos: cur,
+        }
+    }
+    decode_err("Unsupported CBOR major type (tags)")
+}
+
+// ---------------------------------------------------------------------------
+// parse_authenticator_data & parse_attestation_object
+// ---------------------------------------------------------------------------
+
+priv fn auth_err(msg: str) -> AuthDataResult {
+    AuthDataResult {
+        ok: false,
+        error: msg.clone(),
+        rp_id_hash: [],
+        flags: 0u8,
+        sign_count: 0,
+        has_cred: false,
+        credential_id: [],
+        cose_key: CborValue.Null,
+    }
+}
+
+pub fn parse_authenticator_data(auth_data: Vec<u8>) -> AuthDataResult {
+    if auth_data.len() < 37 {
+        return auth_err("authenticatorData is too short")
+    }
+    let rp_id_hash = slice_vec_u8(auth_data, 0, 32)
+    let flags = auth_data[32]
+    let sign_count: u64 = (auth_data[33].to_u64() << 24u64)
+        | (auth_data[34].to_u64() << 16u64)
+        | (auth_data[35].to_u64() << 8u64)
+        | auth_data[36].to_u64()
+
+    if (flags & FLAG_AT) == 0u8 {
+        return AuthDataResult {
+            ok: true,
+            error: "",
+            rp_id_hash: move rp_id_hash,
+            flags: flags,
+            sign_count: sign_count,
+            has_cred: false,
+            credential_id: [],
+            cose_key: CborValue.Null,
+        }
+    }
+    if auth_data.len() < 55 {
+        return auth_err("attestedCredentialData is too short")
+    }
+    let cred_len: u64 = (auth_data[53].to_u64() << 8u64) | auth_data[54].to_u64()
+    let cred_end = 55 + cred_len
+    if cred_len == 0 || cred_len > 1023 || cred_end > auth_data.len() {
+        return auth_err("Invalid credential id length")
+    }
+    let decoded = cbor_decode(auth_data, cred_end, 0)
+    if !decoded.ok {
+        return auth_err(decoded.error)
+    }
+    let is_map = match decoded.value {
+        .Map { .. } => true,
+        .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } => false,
+    }
+    if !is_map {
+        return auth_err("Credential public key is not a COSE map")
+    }
+    let cred_id = slice_vec_u8(auth_data, 55, cred_end)
+    AuthDataResult {
+        ok: true,
+        error: "",
+        rp_id_hash: move rp_id_hash,
+        flags: flags,
+        sign_count: sign_count,
+        has_cred: true,
+        credential_id: move cred_id,
+        cose_key: move decoded.value,
+    }
+}
+
+priv fn extract_auth_data_bytes(val: CborValue) -> Option<Vec<u8>> {
+    match val {
+        .Map { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let is_target = match keys[i] {
+                    .Text { value } => value == "authData",
+                    .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Array { .. } | .Map { .. } => false,
+                }
+                if is_target {
+                    match values[i] {
+                        .Bytes { data } => {
+                            let out: Vec<u8> = []
+                            for j in 0u64..data.len() {
+                                out.push(data[j])
+                            }
+                            return Option.Some(move out)
+                        },
+                        .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Text { .. } | .Array { .. } | .Map { .. } => return Option.None,
+                    }
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } => Option.None,
+    }
+}
+
+pub fn parse_attestation_object(att_obj: Vec<u8>) -> AttestationResult {
+    let decoded = cbor_decode(att_obj, 0, 0)
+    if !decoded.ok {
+        return AttestationResult { ok: false, error: move decoded.error, auth_data: [] }
+    }
+    let ad_opt = extract_auth_data_bytes(decoded.value)
+    match move ad_opt {
+        .Some(ad) => AttestationResult { ok: true, error: "", auth_data: move ad },
+        .None => AttestationResult { ok: false, error: "attestationObject has no authData", auth_data: [] },
+    }
+}

@@ -1,0 +1,279 @@
+/// Differential parity harness for `gateway_helpers.blood` vs
+/// `reference/python/gateway_pkg/service/{branding,openai_input,logging_ring}.py`
+/// and `reference/python/gateway_pkg/service/chat_completion/fallback_errors.py`.
+namespace gateway_helpers_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_u64(v: std.json.Value, key: str, fallback: u64) -> u64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_u64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn parse_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(lv) => match lv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let s_opt = items.get(i).as_str()
+                    match move s_opt {
+                        .Some(s) => out.push(move s),
+                        .None => out.push(""),
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn dispatch(mut ring: gateway_helpers.LogRing, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    // --- 1. branding ---
+    if op == "engine_hint" {
+        let cands = parse_str_list(req, "candidates")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("hint", gateway_helpers.engine_hint(cands))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "build_brand" {
+        let ch = get_str(req, "channel", "")
+        let prov = get_str(req, "provider", "")
+        let model = get_str(req, "model", "")
+        let paid = get_bool(req, "paid", false)
+        let b = gateway_helpers.build_brand(ch, prov, model, paid)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("channel", b.channel)
+        w.field_str("engine", b.engine)
+        w.field_str("tier", b.tier)
+        w.field_str("label", b.label)
+        w.end_object()
+        return w.finish()
+    }
+
+    // --- 2. openai_input ---
+    if op == "normalize_inputs" {
+        let inp_opt = obj_get(req, "inputs")
+        let inp = match move inp_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let r = gateway_helpers.normalize_text_inputs(inp)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            w.key("items")
+            w.begin_array()
+            for s in r.items {
+                w.str(s)
+            }
+            w.end_array()
+        } else {
+            w.field_str("error", r.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    // --- 3. fallback_errors ---
+    if op == "sanitize_tried" {
+        let p_opt = obj_get(req, "providers")
+        let p = match move p_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let limit = get_i64(req, "limit", 12)
+        let kept = gateway_helpers.sanitize_tried_providers(p, limit)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("providers")
+        w.begin_array()
+        for s in kept {
+            w.str(s)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "stream_fail" {
+        let started = get_bool(req, "started", false)
+        let qerr = get_str(req, "stream_quota_err", "")
+        let lerr = get_str(req, "last_stream_err", "")
+        let p_opt = obj_get(req, "tried")
+        let p = match move p_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("error", gateway_helpers.format_stream_failure_error(started, qerr, lerr, p))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "nonstream_fail" {
+        let has_img = get_bool(req, "has_image", false)
+        let saw_429 = get_bool(req, "saw_429", false)
+        let relay_det = get_str(req, "relay_failure_detail", "")
+        let p_opt = obj_get(req, "tried")
+        let p = match move p_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("detail", gateway_helpers.format_nonstream_fallback_detail(has_img, saw_429, p, relay_det))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "extract_choice" {
+        let d_opt = obj_get(req, "data")
+        let d = match move d_opt {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", gateway_helpers.extract_choice_text(d))
+        w.end_object()
+        return w.finish()
+    }
+
+    // --- 4. logging_ring ---
+    if op == "ring_new" {
+        let ml = get_u64(req, "maxlen", 1000u64)
+        ring = gateway_helpers.LogRing.new(ml)
+        return "{\"ok\":true}"
+    }
+    if op == "ring_emit" {
+        let ms = get_i64(req, "created_ms", 0)
+        let lvl = get_str(req, "level", "INFO")
+        let name = get_str(req, "name", "app")
+        let msg = get_str(req, "message", "")
+        let rnd = get_str(req, "rand_hex4", "abcd")
+        ring.emit(ms, lvl, name, msg, rnd)
+        return "{\"ok\":true}"
+    }
+    if op == "ring_get" {
+        let limit = get_i64(req, "limit", 100)
+        let lvl = get_str(req, "level", "")
+        let search = get_str(req, "search", "")
+        let logs = ring.get_logs(limit, lvl, search)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("logs")
+        w.begin_array()
+        for e in logs {
+            w.begin_object()
+            w.field_str("id", e.id)
+            w.field_str("level", e.level)
+            w.field_str("name", e.name)
+            w.field_str("message", e.message)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let ring = gateway_helpers.LogRing.new(1000u64)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut ring, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

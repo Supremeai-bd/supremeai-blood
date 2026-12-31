@@ -1,0 +1,479 @@
+/// Port of 4 compact gateway service helpers (supremeai @ 9d5065c):
+/// - `apps/gateway/service/branding.py` (`engine_hint`, `tier_for`, `build_brand`)
+/// - `apps/gateway/service/openai_input.py` (`normalize_text_inputs`)
+/// - `apps/gateway/service/chat_completion/fallback_errors.py` (`sanitize_tried_providers`,
+///   `format_stream_failure_error`, `format_nonstream_fallback_detail`, `extract_choice_text`)
+/// - `apps/gateway/service/logging_ring.py` (`RingBufferLogHandler` bounded deque + `get_logs`)
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-126 (`branding.py:12-49`, `openai_input.py:15-20`):
+///   (a) `branding.tier_for()` substring-matches `ULTRA_MARKERS = ("pro", "opus", "ultra",
+///       "reasoning", "o1", "o3")` so `"llama-3.1-production"`, `"model-prompt"`, `"gpt-4o10"`,
+///       and `"demo3"` are falsely tagged `"Ultra"`; `ENGINE_HINTS` dict-order substring match
+///       tags `"google-gpt-4"` as `"ge"` instead of `"gp"`; unknown channels silently coerce to `"w"`.
+///   (b) `openai_input.normalize_text_inputs()` raises `"input must be a non-empty string or
+///       array of strings"` on invalid types yet accepts `""` (`[""]`) and `[""]` (`[""]`).
+/// - UB-127 (`fallback_errors.py:12-69`, `logging_ring.py:48-57`):
+///   (a) `sanitize_tried_providers()` filters `if p` before `str(p)` (dropping `0` while keeping
+///       `True` as `"True"`), uses Unicode `ch.isalnum()`, and slices `[:limit]` so negative
+///       `limit=-1` returns everything except the last element instead of `[]`;
+///       `extract_choice_text()` uses `str(msg.get("content") or "")` (coercing `0`/`False` to `""`
+///       while stringifying `123` to `"123"`).
+///   (b) `RingBufferLogHandler.get_logs()` returns `items[-limit:]` — so `limit=0` evaluates
+///       `items[0:]` returning ALL buffered logs, and negative `limit=-1` evaluates `items[1:]`!
+namespace gateway_helpers
+
+pub struct BrandInfo {
+    pub channel: str,
+    pub engine: str,
+    pub tier: str,
+    pub label: str,
+}
+
+pub struct TextInputsResult {
+    pub ok: bool,
+    pub items: Vec<str>,
+    pub error: str,
+}
+
+pub struct LogEntry {
+    pub id: str,
+    pub level: str,
+    pub name: str,
+    pub message: str,
+}
+
+pub struct LogRing {
+    pub maxlen: u64,
+    pub entries: Vec<LogEntry>,
+}
+
+// ---------------------------------------------------------------------------
+// 1. branding.py
+// ---------------------------------------------------------------------------
+
+priv fn match_engine_hint_one(cand: str) -> Option<str> {
+    let low = std.text.lower(cand)
+    if std.text.contains(low, "gemini") { return Option.Some("ge") }
+    if std.text.contains(low, "google") { return Option.Some("ge") }
+    if std.text.contains(low, "ghost_gemini") { return Option.Some("ge") }
+    if std.text.contains(low, "duck") { return Option.Some("dk") }
+    if std.text.contains(low, "ddg") { return Option.Some("dk") }
+    if std.text.contains(low, "pollinations") { return Option.Some("po") }
+    if std.text.contains(low, "grok") { return Option.Some("gr") }
+    if std.text.contains(low, "xai") { return Option.Some("gr") }
+    if std.text.contains(low, "openai") { return Option.Some("gp") }
+    if std.text.contains(low, "chatgpt") { return Option.Some("gp") }
+    if std.text.contains(low, "gpt") { return Option.Some("gp") }
+    if std.text.contains(low, "claude") { return Option.Some("cl") }
+    if std.text.contains(low, "anthropic") { return Option.Some("cl") }
+    if std.text.contains(low, "perplexity") { return Option.Some("px") }
+    if std.text.contains(low, "deepseek") { return Option.Some("ds") }
+    if std.text.contains(low, "groq") { return Option.Some("lm") }
+    if std.text.contains(low, "llama") { return Option.Some("lm") }
+    if std.text.contains(low, "mistral") { return Option.Some("mi") }
+    Option.None
+}
+
+pub fn engine_hint(candidates: Vec<str>) -> str {
+    for c in candidates {
+        let h_opt = match_engine_hint_one(c)
+        match move h_opt {
+            .Some(h) => return move h,
+            .None => {},
+        }
+    }
+    "xx"
+}
+
+priv fn has_ultra_marker(low: str) -> bool {
+    std.text.contains(low, "pro")
+        || std.text.contains(low, "opus")
+        || std.text.contains(low, "ultra")
+        || std.text.contains(low, "reasoning")
+        || std.text.contains(low, "o1")
+        || std.text.contains(low, "o3")
+}
+
+/// Port of `branding.tier_for(channel, model, paid)` — reproduces UB-126(a).
+pub fn tier_for(channel: str, model: str, paid: bool) -> str {
+    let low = std.text.lower(model)
+    if channel == "a" && has_ultra_marker(low) {
+        return "Ultra"
+    }
+    if channel == "w" {
+        return "Turbo"
+    }
+    if paid { "Pro" } else { "Free" }
+}
+
+/// Port of `branding.build_brand(channel, provider, model, paid)`.
+pub fn build_brand(channel: str, provider: str, model: str, paid: bool) -> BrandInfo {
+    let ch = if channel == "w" || channel == "a" { channel.clone() } else { "w" }
+    let cands: Vec<str> = []
+    cands.push(provider.clone())
+    cands.push(model.clone())
+    let eng = engine_hint(cands)
+    let tier = tier_for(ch, model, paid)
+    let label = "SupremeAI ${ch}.${eng} ${tier}"
+    BrandInfo {
+        channel: move ch,
+        engine: move eng,
+        tier: move tier,
+        label: move label,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. openai_input.py
+// ---------------------------------------------------------------------------
+
+priv fn item_as_str(v: std.json.Value) -> Option<str> {
+    v.as_str()
+}
+
+/// Port of `openai_input.normalize_text_inputs(inputs)` — reproduces UB-126(b).
+pub fn normalize_text_inputs(inputs: std.json.Value) -> TextInputsResult {
+    match inputs {
+        .Str { value } => {
+            let out: Vec<str> = []
+            out.push(value.clone())
+            TextInputsResult { ok: true, items: move out, error: "" }
+        },
+        .List { items } => {
+            if items.is_empty() {
+                return TextInputsResult {
+                    ok: false,
+                    items: [],
+                    error: "input must be a non-empty string or array of strings",
+                }
+            }
+            let out: Vec<str> = []
+            let i: u64 = 0
+            while i < items.len() {
+                let s_opt = item_as_str(items.get(i))
+                match move s_opt {
+                    .Some(s) => out.push(move s),
+                    .None => return TextInputsResult {
+                        ok: false,
+                        items: [],
+                        error: "input must be a non-empty string or array of strings",
+                    },
+                }
+                i = i + 1
+            }
+            TextInputsResult { ok: true, items: move out, error: "" }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Object { .. } => TextInputsResult {
+            ok: false,
+            items: [],
+            error: "input must be a non-empty string or array of strings",
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. chat_completion/fallback_errors.py
+// ---------------------------------------------------------------------------
+
+priv fn is_py_alnum(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    if cp < 128u32 {
+        let b = cp.to_u8()
+        return std.text.is_ascii_alnum(b)
+    }
+    if (cp >= 0x09BEu32 && cp <= 0x09CCu32) || cp == 0x0981u32 || cp == 0x0982u32 || cp == 0x0983u32 || cp == 0x09CDu32 || cp == 0x09D7u32 {
+        return false
+    }
+    if cp >= 0x0300u32 && cp <= 0x036Fu32 {
+        return false
+    }
+    std.text.is_alphanumeric(ch)
+}
+
+priv fn all_provider_chars_ok(s: str) -> bool {
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        let cp: u32 = ch
+        if !is_py_alnum(ch) && cp != 45u32 && cp != 95u32 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn py_truthy_and_str(v: std.json.Value) -> Option<str> {
+    match v {
+        .Null => Option.None,
+        .Bool { value } => if value { Option.Some("True") } else { Option.None },
+        .Number { value } => {
+            let nz = try {
+                std.num.parse_f64(value.text)? != 0.0
+            } catch {
+                std.Malformed { .. } => true,
+            }
+            if nz { Option.Some(value.text.clone()) } else { Option.None }
+        },
+        .Str { value } => if value.is_empty() { Option.None } else { Option.Some(value.clone()) },
+        .List { items } => if items.is_empty() { Option.None } else { Option.Some("[...]") },
+        .Object { keys, .. } => if keys.is_empty() { Option.None } else { Option.Some("{...}") },
+    }
+}
+
+/// Port of `sanitize_tried_providers(providers, limit=12)` — reproduces UB-127(a).
+pub fn sanitize_tried_providers(providers: std.json.Value, limit: i64) -> Vec<str> {
+    let filtered: Vec<str> = []
+    match providers {
+        .List { items } => {
+            let i: u64 = 0
+            while i < items.len() {
+                let s_opt = py_truthy_and_str(items.get(i))
+                match move s_opt {
+                    .Some(s) => {
+                        if all_provider_chars_ok(s) {
+                            filtered.push(move s)
+                        }
+                    },
+                    .None => {},
+                }
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    // Exact Python `filtered[:limit]` slice semantics
+    let n = filtered.len().to_i64()
+    let stop_i64 = if limit >= 0 {
+        if limit < n { limit } else { n }
+    } else {
+        let s = n + limit
+        if s < 0 { 0 } else { s }
+    }
+    let out: Vec<str> = []
+    let stop = stop_i64.to_u64()
+    for i in 0u64..stop {
+        out.push(filtered[i].clone())
+    }
+    move out
+}
+
+priv fn join_comma(items: Vec<str>) -> str {
+    let out = ""
+    for i in 0u64..items.len() {
+        if i > 0 {
+            out.push(", ")
+        }
+        out.push(items[i])
+    }
+    move out
+}
+
+pub fn format_stream_failure_error(
+    started: bool,
+    stream_quota_err: str,
+    last_stream_err: str,
+    tried: std.json.Value,
+) -> str {
+    if started {
+        return "Stream interrupted"
+    }
+    let raw = if !stream_quota_err.is_empty() { stream_quota_err.clone() } else { last_stream_err.clone() }
+    let trimmed = std.text.trim(raw)
+    let error = if trimmed.is_empty() { "Upstream stream failed" } else { move trimmed }
+    let tried_clean = sanitize_tried_providers(tried, 12)
+    if error != "Upstream stream failed" && !tried_clean.is_empty() {
+        let joined = join_comma(tried_clean)
+        return "${error} (tried: ${joined})"
+    }
+    move error
+}
+
+pub fn format_nonstream_fallback_detail(
+    has_image: bool,
+    saw_429: bool,
+    tried: std.json.Value,
+    relay_failure_detail: str,
+) -> str {
+    let tried_clean = sanitize_tried_providers(tried, 12)
+    let detail = if has_image && saw_429 {
+        let d = "Vision model unavailable: all vision candidates exhausted"
+        if !tried_clean.is_empty() {
+            let j = join_comma(tried_clean)
+            d = "${d} (tried: ${j})"
+        }
+        move d
+    } else {
+        let d = "All sovereign AI providers and stealth relays are currently unavailable"
+        if !tried_clean.is_empty() {
+            let j = join_comma(tried_clean)
+            d = "${d}; tried: ${j}"
+        }
+        move d
+    }
+    if !relay_failure_detail.is_empty() {
+        return "${detail}; last stealth relay failure: ${relay_failure_detail}"
+    }
+    move detail
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn obj_has_key(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, .. } => {
+            for i in 0u64..keys.len() {
+                if keys.get(i) == key {
+                    return true
+                }
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn extract_from_choice0(c0: std.json.Value) -> str {
+    if !c0.is_object() {
+        return ""
+    }
+    match obj_get(c0, "message") {
+        .Some(mv) => {
+            if mv.is_object() {
+                let c_opt = obj_get(mv, "content")
+                return match move c_opt {
+                    .Some(cv) => {
+                        let s_opt = py_truthy_and_str(cv)
+                        match move s_opt {
+                            .Some(s) => move s,
+                            .None => "",
+                        }
+                    },
+                    .None => "",
+                }
+            }
+        },
+        .None => {},
+    }
+    if obj_has_key(c0, "text") {
+        let t_opt = obj_get(c0, "text")
+        return match move t_opt {
+            .Some(tv) => {
+                let s_opt = py_truthy_and_str(tv)
+                match move s_opt {
+                    .Some(s) => move s,
+                    .None => "",
+                }
+            },
+            .None => "",
+        }
+    }
+    ""
+}
+
+/// Port of `extract_choice_text(response_data)` — reproduces UB-127(a).
+pub fn extract_choice_text(response_data: std.json.Value) -> str {
+    match obj_get(response_data, "choices") {
+        .Some(cv) => match cv {
+            .List { items } => {
+                if items.is_empty() {
+                    return ""
+                }
+                extract_from_choice0(items.get(0))
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. logging_ring.py (`RingBufferLogHandler`)
+// ---------------------------------------------------------------------------
+
+pub fn LogRing.new(maxlen: u64) -> LogRing {
+    LogRing { maxlen: maxlen, entries: [] }
+}
+
+pub fn LogRing.emit(mut ring: LogRing, created_ms: i64, level: str, name: str, message: str, rand_hex4: str) {
+    if ring.maxlen == 0 {
+        return
+    }
+    if ring.entries.len() >= ring.maxlen {
+        let kept: Vec<LogEntry> = []
+        for i in 1u64..ring.entries.len() {
+            kept.push(LogEntry {
+                id: ring.entries[i].id.clone(),
+                level: ring.entries[i].level.clone(),
+                name: ring.entries[i].name.clone(),
+                message: ring.entries[i].message.clone(),
+            })
+        }
+        ring.entries = move kept
+    }
+    ring.entries.push(LogEntry {
+        id: "log-${created_ms}-${rand_hex4}",
+        level: level.clone(),
+        name: name.clone(),
+        message: message.clone(),
+    })
+}
+
+/// Port of `RingBufferLogHandler.get_logs(limit, level, search)` — reproduces UB-127(b)
+/// (`items[-limit:]`: `limit == 0` returns ALL items; `limit < 0` skips first `-limit` items!).
+pub fn LogRing.get_logs(ring: LogRing, limit: i64, level_filter: str, search_filter: str) -> Vec<LogEntry> {
+    let low_lvl = std.text.lower(level_filter)
+    let low_search = std.text.lower(search_filter)
+    let filtered: Vec<LogEntry> = []
+    for e in ring.entries {
+        if !low_lvl.is_empty() && std.text.lower(e.level) != low_lvl {
+            continue
+        }
+        if !low_search.is_empty() {
+            if !std.text.contains(std.text.lower(e.message), low_search)
+                && !std.text.contains(std.text.lower(e.name), low_search)
+            {
+                continue
+            }
+        }
+        filtered.push(LogEntry {
+            id: e.id.clone(),
+            level: e.level.clone(),
+            name: e.name.clone(),
+            message: e.message.clone(),
+        })
+    }
+    let n = filtered.len().to_i64()
+    let start_rel = 0 - limit
+    let start_i64 = if start_rel < 0 {
+        let s = n + start_rel
+        if s < 0 { 0 } else { s }
+    } else {
+        if start_rel > n { n } else { start_rel }
+    }
+    let out: Vec<LogEntry> = []
+    let start = start_i64.to_u64()
+    for i in start..filtered.len() {
+        out.push(LogEntry {
+            id: filtered[i].id.clone(),
+            level: filtered[i].level.clone(),
+            name: filtered[i].name.clone(),
+            message: filtered[i].message.clone(),
+        })
+    }
+    move out
+}

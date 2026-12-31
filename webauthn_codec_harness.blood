@@ -1,0 +1,206 @@
+/// Differential parity harness for `webauthn_codec.blood` vs
+/// `reference/python/gateway_pkg/service/webauthn_codec.py`.
+namespace webauthn_codec_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_u64(v: std.json.Value, key: str, fallback: u64) -> u64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_u64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn fmt_neg_raw(raw: u64) -> str {
+    if raw == 18446744073709551615u64 {
+        return "-18446744073709551616"
+    }
+    let mag = raw + 1u64
+    "-${mag}"
+}
+
+priv fn write_cbor(mut w: std.json.Writer, val: webauthn_codec.CborValue) {
+    w.begin_object()
+    match val {
+        .Null => {
+            w.field_str("t", "null")
+        },
+        .Bool { value } => {
+            w.field_str("t", "bool")
+            w.field_bool("v", value)
+        },
+        .UInt { value } => {
+            w.field_str("t", "int")
+            w.field_str("v", "${value}")
+        },
+        .NegInt { raw } => {
+            w.field_str("t", "int")
+            w.field_str("v", fmt_neg_raw(raw))
+        },
+        .Bytes { data } => {
+            w.field_str("t", "bytes")
+            w.field_str("v", webauthn_codec.bytes_to_hex(data))
+        },
+        .Text { value } => {
+            w.field_str("t", "str")
+            w.field_str("v", value)
+        },
+        .Array { items } => {
+            w.field_str("t", "list")
+            w.key("v")
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_cbor(mut w, items[i])
+            }
+            w.end_array()
+        },
+        .Map { keys, values } => {
+            w.field_str("t", "map")
+            w.key("v")
+            w.begin_array()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.begin_array()
+                write_cbor(mut w, keys[i])
+                write_cbor(mut w, values[i])
+                w.end_array()
+            }
+            w.end_array()
+        },
+    }
+    w.end_object()
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let hex = get_str(req, "hex", "")
+    let bytes_opt = webauthn_codec.hex_to_bytes(hex)
+    let data = match move bytes_opt {
+        .Some(b) => move b,
+        .None => return "{\"error\":\"bad_hex\"}",
+    }
+
+    if op == "cbor_decode" {
+        let pos = get_u64(req, "pos", 0u64)
+        let depth = get_u64(req, "depth", 0u64)
+        let res = webauthn_codec.cbor_decode(data, pos, depth)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", res.ok)
+        if res.ok {
+            w.key("value")
+            write_cbor(mut w, res.value)
+            w.field_u64("next_pos", res.next_pos)
+        } else {
+            w.field_str("error", res.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "auth_data" {
+        let res = webauthn_codec.parse_authenticator_data(data)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", res.ok)
+        if res.ok {
+            w.field_str("rp_id_hash", webauthn_codec.bytes_to_hex(res.rp_id_hash))
+            w.field_u64("flags", res.flags.to_u64())
+            w.field_bool("user_present", (res.flags & webauthn_codec.FLAG_UP) != 0u8)
+            w.field_bool("user_verified", (res.flags & webauthn_codec.FLAG_UV) != 0u8)
+            w.field_u64("sign_count", res.sign_count)
+            if res.has_cred {
+                w.field_str("credential_id", webauthn_codec.bytes_to_hex(res.credential_id))
+                w.key("cose_key")
+                write_cbor(mut w, res.cose_key)
+            } else {
+                w.field_null("credential_id")
+                w.field_null("cose_key")
+            }
+        } else {
+            w.field_str("error", res.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "attestation" {
+        let res = webauthn_codec.parse_attestation_object(data)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", res.ok)
+        if res.ok {
+            w.field_str("auth_data", webauthn_codec.bytes_to_hex(res.auth_data))
+        } else {
+            w.field_str("error", res.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

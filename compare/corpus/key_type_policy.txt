@@ -1,0 +1,51 @@
+{"op":"load","raw":"{not-json"}
+{"op":"load","raw":"[]"}
+{"op":"load","raw":"{\"schema_version\": \"wrong/1\", \"types\": {\"a\": {}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": \"not-obj\"}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"m\"], \"zeta\": 1, \"alpha\": 2}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"lane\": \"batch\", \"scopes\": [\"chat\"], \"models\": [\"m\"]}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [], \"models\": [\"m\"]}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"admin\"], \"models\": [\"m\"]}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"   \"]}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"m\", \"m\"]}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"lane\": \"serving\", \"scopes\": [\"chat\"], \"models\": []}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"m\"], \"rate_limit\": {}}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"m\"], \"rate_limit\": {\"bad\": 1}}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"m\"], \"rate_limit\": {\"max_requests\": true}}}}"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"a\": {\"scopes\": [\"chat\"], \"models\": [\"m\"], \"rate_limit\": {\"window_seconds\": 0}}}}"}
+{"op":"enforce","key_type":"unified","model":"supreme-spark"}
+{"op":"enforce","key_type":null,"model":"supreme-spark"}
+{"op":"allowed_models","key_type":"unified"}
+{"op":"admin_summary"}
+{"op":"load","raw":"{\"schema_version\": \"gateway-key-types/1\", \"types\": {\"unified\": {\"description\": \"All serving models\", \"description_bn\": \"সব মডেল\", \"lane\": \"serving\", \"scopes\": [\"chat\", \"models\"], \"models\": [\"supreme-spark\", \" supreme-spark \", \"supreme-pro\"], \"rate_limit\": {\"max_requests\": 120, \"window_seconds\": 60}}, \"task-coding\": {\"description\": \"Coding lane only\", \"lane\": \"serving\", \"scopes\": [\"chat\"], \"models\": [\"code-v1\", \"None\"], \"rate_limit\": {\"max_requests\": 30}}, \"train\": {\"description\": \"Offline train key\", \"lane\": \"train\", \"scopes\": [\"models\"], \"models\": []}}}"}
+{"op":"admin_summary"}
+{"op":"allowed_models","key_type":null}
+{"op":"allowed_models","key_type":""}
+{"op":"allowed_models","key_type":"   "}
+{"op":"allowed_models","key_type":"unified"}
+{"op":"allowed_models","key_type":" task-coding "}
+{"op":"allowed_models","key_type":"train"}
+{"op":"allowed_models","key_type":"nonexistent"}
+{"op":"enforce","key_type":null,"model":"anything"}
+{"op":"enforce","key_type":"   ","model":"anything"}
+{"op":"enforce","key_type":"unified","model":"supreme-spark"}
+{"op":"enforce","key_type":"unified","model":"supreme-ultra"}
+{"op":"enforce","key_type":"task-coding","model":"code-v1"}
+{"op":"enforce","key_type":"task-coding","model":"supreme-pro"}
+{"op":"enforce","key_type":"train","model":"supreme-spark"}
+{"op":"enforce","key_type":"train","model":"supreme-spark","tool_iteration":true}
+{"op":"enforce","key_type":"train","model":"   "}
+{"op":"enforce","key_type":"ghost-type","model":"supreme-spark"}
+{"op":"enforce","key_type":"train","body_is_dict":false,"model":"supreme-spark"}
+{"op":"filter_models","key_type":null,"models":["supreme-spark","supreme-pro","code-v1",null,"other"]}
+{"op":"filter_models","key_type":"unified","models":["supreme-spark","supreme-pro","code-v1",null,"other"]}
+{"op":"filter_models","key_type":"task-coding","models":["supreme-spark","supreme-pro","code-v1",null,"other"]}
+{"op":"filter_models","key_type":"train","models":["supreme-spark","supreme-pro","code-v1",null,"other"]}
+{"op":"filter_models","key_type":"unknown","models":["supreme-spark","supreme-pro","code-v1",null,"other"]}
+{"op":"default_rl","key_type":null}
+{"op":"default_rl","key_type":""}
+{"op":"default_rl","key_type":"unified"}
+{"op":"default_rl","key_type":"task-coding"}
+{"op":"default_rl","key_type":"train"}
+{"op":"default_rl","key_type":"unknown"}

@@ -1,0 +1,64 @@
+{"op":"engine_hint","candidates":["gemini-2.5-flash"]}
+{"op":"engine_hint","candidates":["google-gpt-4"]}
+{"op":"engine_hint","candidates":["duckduckgo"]}
+{"op":"engine_hint","candidates":["pollinations-flux"]}
+{"op":"engine_hint","candidates":["xai-grok-3"]}
+{"op":"engine_hint","candidates":["chatgpt-4o"]}
+{"op":"engine_hint","candidates":["anthropic-sonnet"]}
+{"op":"engine_hint","candidates":["perplexity-sonar"]}
+{"op":"engine_hint","candidates":["deepseek-r1"]}
+{"op":"engine_hint","candidates":["groq-fast"]}
+{"op":"engine_hint","candidates":["mistral-large"]}
+{"op":"engine_hint","candidates":["","unknown-engine"]}
+{"op":"build_brand","channel":"w","provider":"gemini","model":"gemini-2.5-pro","paid":false}
+{"op":"build_brand","channel":"a","provider":"groq","model":"llama-3.1-production","paid":false}
+{"op":"build_brand","channel":"a","provider":"openai","model":"gpt-4o10-mini","paid":false}
+{"op":"build_brand","channel":"a","provider":"anthropic","model":"claude-3-haiku","paid":true}
+{"op":"build_brand","channel":"a","provider":"anthropic","model":"claude-3-haiku","paid":false}
+{"op":"build_brand","channel":"x","provider":"deepseek","model":"deepseek-chat","paid":true}
+{"op":"normalize_inputs","inputs":"hello"}
+{"op":"normalize_inputs","inputs":""}
+{"op":"normalize_inputs","inputs":[""]}
+{"op":"normalize_inputs","inputs":["a","b"]}
+{"op":"normalize_inputs","inputs":[]}
+{"op":"normalize_inputs","inputs":null}
+{"op":"normalize_inputs","inputs":42}
+{"op":"normalize_inputs","inputs":["ok",1]}
+{"op":"normalize_inputs","inputs":{"text":"no"}}
+{"op":"sanitize_tried","providers":["groq","gemini-2","bad space","ok_1","a/b"],"limit":12}
+{"op":"sanitize_tried","providers":["groq",true,false,0,7,null,"বাংলা","café","gemini"],"limit":12}
+{"op":"sanitize_tried","providers":["a","b","c","d"],"limit":2}
+{"op":"sanitize_tried","providers":["a","b","c","d"],"limit":0}
+{"op":"sanitize_tried","providers":["a","b","c","d"],"limit":-1}
+{"op":"sanitize_tried","providers":["a","b","c","d"],"limit":-10}
+{"op":"stream_fail","started":true,"stream_quota_err":"quota","last_stream_err":"err","tried":["groq"]}
+{"op":"stream_fail","started":false,"stream_quota_err":"Quota hit","last_stream_err":"other","tried":["groq","bad!"]}
+{"op":"stream_fail","started":false,"stream_quota_err":"","last_stream_err":"   ","tried":["groq"]}
+{"op":"stream_fail","started":false,"stream_quota_err":"","last_stream_err":"Rate limited","tried":["bad!"]}
+{"op":"nonstream_fail","has_image":true,"saw_429":true,"tried":["vision_1","vision-2"],"relay_failure_detail":""}
+{"op":"nonstream_fail","has_image":false,"saw_429":true,"tried":["groq"],"relay_failure_detail":"502 bad gateway"}
+{"op":"nonstream_fail","has_image":true,"saw_429":false,"tried":[],"relay_failure_detail":"timeout"}
+{"op":"extract_choice","data":{"choices":[{"message":{"content":"hello"}}]}}
+{"op":"extract_choice","data":{"choices":[{"message":{"content":null}}]}}
+{"op":"extract_choice","data":{"choices":[{"message":{"content":0}}]}}
+{"op":"extract_choice","data":{"choices":[{"message":{"content":123}}]}}
+{"op":"extract_choice","data":{"choices":[{"text":"legacy completion"}]}}
+{"op":"extract_choice","data":{"choices":[{"text":null}]}}
+{"op":"extract_choice","data":{"choices":[]}}
+{"op":"extract_choice","data":{"choices":["not_dict"]}}
+{"op":"extract_choice","data":{}}
+{"op":"ring_new","maxlen":3}
+{"op":"ring_emit","created_ms":1700000001000,"level":"INFO","name":"gateway.http","message":"Started request","rand_hex4":"aa01"}
+{"op":"ring_emit","created_ms":1700000002000,"level":"ERROR","name":"gateway.auth","message":"Invalid key","rand_hex4":"bb02"}
+{"op":"ring_emit","created_ms":1700000003000,"level":"WARNING","name":"gateway.cache","message":"Redis MISS","rand_hex4":"cc03"}
+{"op":"ring_emit","created_ms":1700000004000,"level":"INFO","name":"gateway.router","message":"Routed to Groq","rand_hex4":"dd04"}
+{"op":"ring_get","limit":2,"level":"","search":""}
+{"op":"ring_get","limit":10,"level":"error","search":""}
+{"op":"ring_get","limit":10,"level":"","search":"GATEWAY.CACHE"}
+{"op":"ring_get","limit":10,"level":"","search":"groq"}
+{"op":"ring_get","limit":0,"level":"","search":""}
+{"op":"ring_get","limit":-1,"level":"","search":""}
+{"op":"ring_get","limit":-5,"level":"","search":""}
+{"op":"ring_new","maxlen":0}
+{"op":"ring_emit","created_ms":1700000005000,"level":"INFO","name":"gw","message":"dropped","rand_hex4":"ee05"}
+{"op":"ring_get","limit":10,"level":"","search":""}

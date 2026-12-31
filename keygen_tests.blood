@@ -1,0 +1,40 @@
+/// Unit tests for `keygen.blood`.
+namespace keygen_tests
+
+test "generate_key and verify_key roundtrip with HMAC-SHA256, expiry, and server state" {
+    let env: Vec<keygen.EnvPair> = []
+    env.push(keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: "test-signing-secret-0123456789" })
+    let ent = "0123456789abcdef0123456789abcdef"
+
+    let g = keygen.generate_key("studio-app", "tier-1", true, true, 600, ent, 1700000000, env)
+    assert g.ok && g.key.starts_with("sk-supreme-studio-app.tier-1.")
+
+    let srv_off = keygen.ServerState { db_error: false, active_session: false, has_api_key_auth: false, api_key_type: "" }
+    // Valid before expiry
+    let v1 = keygen.verify_key(g.key, env, 1700000599, true, srv_off)
+    assert v1 is .Some(_)
+    // Expired at exact boundary (<=)
+    assert keygen.verify_key(g.key, env, 1700000600, true, srv_off) is .None
+    // Tampered signature rejected
+    let tampered = "${g.key}0"
+    assert keygen.verify_key(tampered, env, 1700000100, true, srv_off) is .None
+}
+
+test "UB-120 whitespace signing secret and legacy non-prod session without exp" {
+    let env_ws: Vec<keygen.EnvPair> = []
+    env_ws.push(keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: "   " })
+    env_ws.push(keygen.EnvPair { name: "API_KEY_SIGNING_SECRET", value: "real-secret" })
+    assert keygen.get_signing_secret(env_ws) == Option.Some("   ")
+
+    // Legacy usr- session without exp accepted in non-prod even when check_server_state=true
+    let env_dev: Vec<keygen.EnvPair> = []
+    env_dev.push(keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: "dev-secret" })
+    let ent = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let g = keygen.generate_key("usr-admin-primary", "admin", false, false, 0, ent, 1700000000, env_dev)
+    let srv_off = keygen.ServerState { db_error: false, active_session: false, has_api_key_auth: false, api_key_type: "" }
+    assert keygen.verify_key(g.key, env_dev, 1700000000, true, srv_off) is .Some(_)
+
+    // Rejected in production
+    env_dev.push(keygen.EnvPair { name: "ENVIRONMENT", value: "production" })
+    assert keygen.verify_key(g.key, env_dev, 1700000000, true, srv_off) is .None
+}

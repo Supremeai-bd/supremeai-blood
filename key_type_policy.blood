@@ -1,0 +1,635 @@
+/// Port of `apps/gateway/service/key_type_policy.py` (supremeai @ 9d5065c):
+/// fail-closed typed client-key catalog parser (`schema_version: gateway-key-types/1`),
+/// honest model permission enforcement (`403` / `503`), `/v1/models` filtering,
+/// type-default rate limits, and admin dashboard summary.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-122 (`key_type_policy.py:76-82, 217-247, 255`):
+///   (a) `_validate_entry()` checks `len(set(models)) != len(models)` BEFORE `.strip()`,
+///       then stores `tuple(m.strip() for m in models)` — so `["gpt-4", " gpt-4 "]`
+///       bypasses duplicate detection and stores duplicate `("gpt-4", "gpt-4")`.
+///   (b) **High security bypass**: `enforce_model_permission()` trusts `body.get("_tool_iteration")`
+///       from the request JSON body (`if isinstance(body, dict) and body.get("_tool_iteration"): return`),
+///       allowing any typed key (including a `train`-lane key with 0 allowed models!) to bypass
+///       model restrictions simply by including `"_tool_iteration": true` in its request payload.
+///   (c) `enforce_model_permission()` permits empty/whitespace `model` even for `train`-lane keys
+///       whose allowed set is empty; `filter_models_list()` coerces `None` id via `str(None) == "None"`.
+namespace key_type_policy
+
+pub const SCHEMA_VERSION: str = "gateway-key-types/1"
+
+@derive(Copy)
+pub struct RateLimitBudget {
+    pub has_max_requests: bool,
+    pub max_requests: i64,
+    pub has_window_seconds: bool,
+    pub window_seconds: i64,
+}
+
+pub struct KeyTypeEntry {
+    pub name: str,
+    pub description: str,
+    pub description_bn: str,
+    pub lane: str,
+    pub scopes: Vec<str>,
+    pub models: Vec<str>,
+    pub has_rate_limit: bool,
+    pub rate_limit: RateLimitBudget,
+}
+
+pub struct CatalogResult {
+    pub ok: bool,
+    pub error: str,
+    pub entries: Vec<KeyTypeEntry>,
+}
+
+pub struct EnforceDecision {
+    pub allowed: bool,
+    pub status: i64,
+    pub detail: str,
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+priv fn str_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn sort_strs(items: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in items {
+        out.push(s.clone())
+    }
+    let n = out.len()
+    let i: u64 = 1
+    while i < n {
+        let j = i
+        while j > 0 && str_lt(out[j], out[j - 1]) {
+            let tmp = out[j - 1].clone()
+            out[j - 1] = out[j].clone()
+            out[j] = move tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    move out
+}
+
+priv fn unique_sorted_strs(items: Vec<str>) -> Vec<str> {
+    let sorted = sort_strs(items)
+    let out: Vec<str> = []
+    for s in sorted {
+        if out.is_empty() || out[out.len() - 1] != s {
+            out.push(s.clone())
+        }
+    }
+    move out
+}
+
+priv fn str_in_vec(hay: Vec<str>, needle: str) -> bool {
+    for s in hay {
+        if s == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn py_repr_str(s: str) -> str {
+    if std.text.contains(s, "'") && !std.text.contains(s, "\"") {
+        return "\"${s}\""
+    }
+    "'${s}'"
+}
+
+priv fn py_str_list_repr(items: Vec<str>) -> str {
+    let out = "["
+    for i in 0u64..items.len() {
+        if i > 0 {
+            out.push(", ")
+        }
+        out.push(py_repr_str(items[i]))
+    }
+    out.push("]")
+    move out
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_allowed_entry_field(k: str) -> bool {
+    k == "description"
+        || k == "description_bn"
+        || k == "lane"
+        || k == "scopes"
+        || k == "models"
+        || k == "rate_limit"
+}
+
+priv fn is_valid_lane(s: str) -> bool {
+    s == "serving" || s == "train"
+}
+
+priv fn is_valid_scope(s: str) -> bool {
+    s == "chat" || s == "models"
+}
+
+priv fn py_truthy_str_field(v: std.json.Value, key: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Null => "",
+            .Str { value } => move value,
+            .Bool { value } => if value { "True" } else { "" },
+            .Number { value } => if value.text == "0" || value.text == "0.0" { "" } else { move value.text },
+            .List { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+}
+
+priv fn parse_scope_item(v: std.json.Value) -> Option<str> {
+    v.as_str()
+}
+
+priv fn parse_model_item(v: std.json.Value) -> Option<str> {
+    v.as_str()
+}
+
+priv fn empty_rl() -> RateLimitBudget {
+    RateLimitBudget {
+        has_max_requests: false,
+        max_requests: 0,
+        has_window_seconds: false,
+        window_seconds: 0,
+    }
+}
+
+priv fn entry_err(msg: str) -> (bool, str, KeyTypeEntry) {
+    (
+        false,
+        msg.clone(),
+        KeyTypeEntry {
+            name: "",
+            description: "",
+            description_bn: "",
+            lane: "",
+            scopes: [],
+            models: [],
+            has_rate_limit: false,
+            rate_limit: empty_rl(),
+        },
+    )
+}
+
+priv fn validate_entry(name: str, entry: std.json.Value) -> (bool, str, KeyTypeEntry) {
+    let nr = py_repr_str(name)
+    match entry {
+        .Object { keys, .. } => {
+            let unknown: Vec<str> = []
+            for i in 0u64..keys.len() {
+                if !is_allowed_entry_field(keys.get(i)) && !str_in_vec(unknown, keys.get(i)) {
+                    unknown.push(keys.get(i).clone())
+                }
+            }
+            if !unknown.is_empty() {
+                let sorted_u = sort_strs(unknown)
+                let r = py_str_list_repr(sorted_u)
+                return entry_err("key type ${nr} has unknown fields: ${r}")
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+            return entry_err("key type ${nr} must be an object")
+        },
+    }
+
+    // lane (default "serving")
+    let lane = "serving"
+    match obj_get(entry, "lane") {
+        .Some(lv) => {
+            let ls_opt = lv.as_str()
+            match move ls_opt {
+                .Some(ls) => {
+                    if !is_valid_lane(ls) {
+                        return entry_err("key type ${nr}: lane must be one of ['serving', 'train']")
+                    }
+                    lane = move ls
+                },
+                .None => return entry_err("key type ${nr}: lane must be one of ['serving', 'train']"),
+            }
+        },
+        .None => {},
+    }
+
+    // scopes: non-empty list of strings, subset of {"chat", "models"}
+    let scopes: Vec<str> = []
+    let scopes_ok = false
+    let scopes_subset_ok = true
+    match obj_get(entry, "scopes") {
+        .Some(sv) => match sv {
+            .List { items } => {
+                if !items.is_empty() {
+                    scopes_ok = true
+                    let i: u64 = 0
+                    while i < items.len() {
+                        let s_opt = parse_scope_item(items.get(i))
+                        match move s_opt {
+                            .Some(sc) => {
+                                if !is_valid_scope(sc) {
+                                    scopes_subset_ok = false
+                                }
+                                scopes.push(move sc)
+                            },
+                            .None => {
+                                scopes_ok = false
+                                break
+                            },
+                        }
+                        i = i + 1
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    if !scopes_ok {
+        return entry_err("key type ${nr}: scopes must be a non-empty string list")
+    }
+    if !scopes_subset_ok {
+        return entry_err("key type ${nr}: scopes must be a subset of ['chat', 'models']")
+    }
+
+    // models (default []): list of non-blank strings; UB-122(a) duplicate check BEFORE strip!
+    let raw_models: Vec<str> = []
+    let models_ok = true
+    match obj_get(entry, "models") {
+        .Some(mv) => match mv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let m_opt = parse_model_item(items.get(i))
+                    match move m_opt {
+                        .Some(ms) => {
+                            if std.text.trim(ms).is_empty() {
+                                models_ok = false
+                                break
+                            }
+                            raw_models.push(move ms)
+                        },
+                        .None => {
+                            models_ok = false
+                            break
+                        },
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+                models_ok = false
+            },
+        },
+        .None => {},
+    }
+    if !models_ok {
+        return entry_err("key type ${nr}: models must be a list of model slugs")
+    }
+    // Check duplicates on RAW strings (UB-122a)
+    let seen_raw: Vec<str> = []
+    for rm in raw_models {
+        if str_in_vec(seen_raw, rm) {
+            return entry_err("key type ${nr}: models contains duplicates")
+        }
+        seen_raw.push(rm.clone())
+    }
+    if raw_models.is_empty() && lane != "train" {
+        return entry_err("key type ${nr}: serving lane needs at least one model")
+    }
+    let models: Vec<str> = []
+    for rm in raw_models {
+        models.push(std.text.trim(rm))
+    }
+
+    // rate_limit (optional, non-empty object with max_requests and/or window_seconds > 0)
+    let has_rl = false
+    let rl = empty_rl()
+    match obj_get(entry, "rate_limit") {
+        .Some(rv) => match rv {
+            .Null => {},
+            .Object { keys, .. } => {
+                if keys.is_empty() {
+                    return entry_err("key type ${nr}: rate_limit takes max_requests and/or window_seconds")
+                }
+                for i in 0u64..keys.len() {
+                    if keys.get(i) != "max_requests" && keys.get(i) != "window_seconds" {
+                        return entry_err("key type ${nr}: rate_limit takes max_requests and/or window_seconds")
+                    }
+                }
+                has_rl = true
+                match obj_get(rv, "max_requests") {
+                    .Some(mv) => match mv {
+                        .Null => {},
+                        .Number { .. } => match mv.as_i64() {
+                            .Some(n) => {
+                                if n <= 0 {
+                                    return entry_err("key type ${nr}: rate_limit.max_requests must be a positive integer")
+                                }
+                                rl.has_max_requests = true
+                                rl.max_requests = n
+                            },
+                            .None => return entry_err("key type ${nr}: rate_limit.max_requests must be a positive integer"),
+                        },
+                        .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                            return entry_err("key type ${nr}: rate_limit.max_requests must be a positive integer")
+                        },
+                    },
+                    .None => {},
+                }
+                match obj_get(rv, "window_seconds") {
+                    .Some(wv) => match wv {
+                        .Null => {},
+                        .Number { .. } => match wv.as_i64() {
+                            .Some(n) => {
+                                if n <= 0 {
+                                    return entry_err("key type ${nr}: rate_limit.window_seconds must be a positive integer")
+                                }
+                                rl.has_window_seconds = true
+                                rl.window_seconds = n
+                            },
+                            .None => return entry_err("key type ${nr}: rate_limit.window_seconds must be a positive integer"),
+                        },
+                        .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                            return entry_err("key type ${nr}: rate_limit.window_seconds must be a positive integer")
+                        },
+                    },
+                    .None => {},
+                }
+            },
+            .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+                return entry_err("key type ${nr}: rate_limit takes max_requests and/or window_seconds")
+            },
+        },
+        .None => {},
+    }
+
+    (
+        true,
+        "",
+        KeyTypeEntry {
+            name: name.clone(),
+            description: py_truthy_str_field(entry, "description"),
+            description_bn: py_truthy_str_field(entry, "description_bn"),
+            lane: move lane,
+            scopes: move scopes,
+            models: move models,
+            has_rate_limit: has_rl,
+            rate_limit: rl,
+        },
+    )
+}
+
+/// Parses & validates a key-type catalog JSON document (`load_catalog` pure core).
+pub fn parse_catalog(raw_json: str) -> CatalogResult {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let root = match move parsed {
+        .Some(v) => move v,
+        .None => return CatalogResult { ok: false, error: "bad_json", entries: [] },
+    }
+    if !root.is_object() {
+        return CatalogResult { ok: false, error: "catalog must be a JSON object", entries: [] }
+    }
+    let sv_ok = match obj_get(root, "schema_version") {
+        .Some(sv) => match sv.as_str() {
+            .Some(s) => s == SCHEMA_VERSION,
+            .None => false,
+        },
+        .None => false,
+    }
+    if !sv_ok {
+        return CatalogResult {
+            ok: false,
+            error: "schema_version must be exactly '${SCHEMA_VERSION}'",
+            entries: [],
+        }
+    }
+    let types_opt = obj_get(root, "types")
+    let entries: Vec<KeyTypeEntry> = []
+    match move types_opt {
+        .Some(tv) => match tv {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                if n == 0 {
+                    return CatalogResult { ok: false, error: "types: non-empty object required", entries: [] }
+                }
+                let i: u64 = 0
+                while i < n {
+                    let (ok, err, ent) = validate_entry(keys.get(i), values.get(i))
+                    if !ok {
+                        return CatalogResult { ok: false, error: move err, entries: [] }
+                    }
+                    // Preserve last occurrence if duplicate key in JSON object
+                    let found: Option<u64> = Option.None
+                    for k in 0u64..entries.len() {
+                        if entries[k].name == ent.name {
+                            found = Option.Some(k)
+                            break
+                        }
+                    }
+                    match found {
+                        .Some(idx) => {
+                            entries[idx] = move ent
+                        },
+                        .None => {
+                            entries.push(move ent)
+                        },
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+                return CatalogResult { ok: false, error: "types: non-empty object required", entries: [] }
+            },
+        },
+        .None => {
+            return CatalogResult { ok: false, error: "types: non-empty object required", entries: [] }
+        },
+    }
+    CatalogResult { ok: true, error: "", entries: move entries }
+}
+
+priv fn find_entry_idx(entries: Vec<KeyTypeEntry>, name: str) -> Option<u64> {
+    let trimmed = std.text.trim(name)
+    for i in 0u64..entries.len() {
+        if entries[i].name == trimmed {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+/// Port of `record_key_type(record)` for string-typed `key_type` field.
+pub fn normalize_record_key_type(key_type: Option<str>) -> Option<str> {
+    match key_type {
+        .Some(s) => {
+            let t = std.text.trim(s)
+            if t.is_empty() { Option.None } else { Option.Some(move t) }
+        },
+        .None => Option.None,
+    }
+}
+
+/// Port of `catalog_types()`.
+pub fn catalog_types(cat: CatalogResult) -> Vec<str> {
+    let names: Vec<str> = []
+    for e in cat.entries {
+        names.push(e.name.clone())
+    }
+    sort_strs(names)
+}
+
+/// Port of `allowed_models_for(record)`.
+/// Returns `(is_untyped_passthrough, sorted_unique_allowed_models)`.
+pub fn allowed_models_for(cat: CatalogResult, key_type: Option<str>) -> (bool, Vec<str>) {
+    let kt_opt = normalize_record_key_type(key_type)
+    let kt = match move kt_opt {
+        .Some(s) => move s,
+        .None => return (true, []),
+    }
+    if !cat.ok {
+        return (false, [])
+    }
+    match find_entry_idx(cat.entries, kt) {
+        .Some(idx) => (false, unique_sorted_strs(cat.entries[idx].models)),
+        .None => (false, []),
+    }
+}
+
+/// Port of `enforce_model_permission(request, body)` — reproduces UB-122(b/c).
+pub fn enforce_model_permission(
+    cat: CatalogResult,
+    key_type: Option<str>,
+    body_is_dict: bool,
+    body_tool_iteration: bool,
+    body_model: str,
+) -> EnforceDecision {
+    let kt_opt = normalize_record_key_type(key_type)
+    let kt = match move kt_opt {
+        .Some(s) => move s,
+        .None => return EnforceDecision { allowed: true, status: 200, detail: "" },
+    }
+    // UB-122(b): trusts client-supplied `body["_tool_iteration"]`!
+    if body_is_dict && body_tool_iteration {
+        return EnforceDecision { allowed: true, status: 200, detail: "" }
+    }
+    let ktr = py_repr_str(kt)
+    if !cat.ok {
+        return EnforceDecision {
+            allowed: false,
+            status: 503,
+            detail: "Key-type catalog unavailable; typed key ${ktr} cannot be authorized",
+        }
+    }
+    let idx_opt = find_entry_idx(cat.entries, kt)
+    let idx = match idx_opt {
+        .Some(i) => i,
+        .None => return EnforceDecision {
+            allowed: false,
+            status: 403,
+            detail: "Unknown key type ${ktr} — deny (mint a catalog type: see apps/gateway/config/api_key_types.json)",
+        },
+    }
+    let requested = if body_is_dict { std.text.trim(body_model) } else { "" }
+    // UB-122(c): empty model passes through even for train-lane keys!
+    if requested.is_empty() {
+        return EnforceDecision { allowed: true, status: 200, detail: "" }
+    }
+    if str_in_vec(cat.entries[idx].models, requested) {
+        return EnforceDecision { allowed: true, status: 200, detail: "" }
+    }
+    let allowed = unique_sorted_strs(cat.entries[idx].models)
+    let joined = ""
+    if allowed.is_empty() {
+        joined = "none — training-lane key"
+    } else {
+        for i in 0u64..allowed.len() {
+            if i > 0 {
+                joined.push(", ")
+            }
+            joined.push(allowed[i])
+        }
+    }
+    EnforceDecision {
+        allowed: false,
+        status: 403,
+        detail: "Key type '${kt}' does not include model '${requested}' (allowed: ${joined})",
+    }
+}
+
+/// Port of `filter_models_list(record, models)` over model IDs.
+pub fn filter_models_list(cat: CatalogResult, key_type: Option<str>, model_ids: Vec<str>) -> Vec<str> {
+    let (is_untyped, allowed) = allowed_models_for(cat, key_type)
+    if is_untyped {
+        let out: Vec<str> = []
+        for m in model_ids {
+            out.push(m.clone())
+        }
+        return move out
+    }
+    let out: Vec<str> = []
+    for m in model_ids {
+        if str_in_vec(allowed, m) {
+            out.push(m.clone())
+        }
+    }
+    move out
+}
+
+/// Port of `default_rate_limit(key_type)`.
+pub fn default_rate_limit(cat: CatalogResult, key_type: Option<str>) -> (bool, RateLimitBudget) {
+    let kt_opt = normalize_record_key_type(key_type)
+    let kt = match move kt_opt {
+        .Some(s) => move s,
+        .None => return (false, empty_rl()),
+    }
+    if !cat.ok {
+        return (false, empty_rl())
+    }
+    match find_entry_idx(cat.entries, kt) {
+        .Some(idx) => {
+            if cat.entries[idx].has_rate_limit {
+                (true, cat.entries[idx].rate_limit)
+            } else {
+                (false, empty_rl())
+            }
+        },
+        .None => (false, empty_rl()),
+    }
+}

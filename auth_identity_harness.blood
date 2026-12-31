@@ -1,0 +1,200 @@
+/// Differential parity harness for `auth_identity.blood` vs
+/// `reference/python/gateway_pkg/service/auth_identity.py`.
+namespace auth_identity_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<keygen.EnvPair> {
+    let out: Vec<keygen.EnvPair> = []
+    match obj_get(v, "env") {
+        .Some(ov) => match ov {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    let v_opt = values.get(i).as_str()
+                    match move v_opt {
+                        .Some(sv) => {
+                            out.push(keygen.EnvPair {
+                                name: keys.get(i).clone(),
+                                value: move sv,
+                            })
+                        },
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn parse_server_state(v: std.json.Value) -> keygen.ServerState {
+    match obj_get(v, "server_state") {
+        .Some(sv) => keygen.ServerState {
+            db_error: get_bool(sv, "db_error", false),
+            active_session: get_bool(sv, "active_session", false),
+            has_api_key_auth: get_bool(sv, "has_api_key_auth", false),
+            api_key_type: get_str(sv, "api_key_type", ""),
+        },
+        .None => keygen.ServerState {
+            db_error: false,
+            active_session: false,
+            has_api_key_auth: false,
+            api_key_type: "",
+        },
+    }
+}
+
+priv fn write_resolve(res: auth_identity.ResolveResult) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    if res.ok {
+        w.field_str("user_id", res.user_id)
+    } else {
+        w.field_i64("status", res.status)
+        w.field_str("detail", res.detail)
+    }
+    w.end_object()
+    w.finish()
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let env = parse_env(req)
+    let now_s = get_i64(req, "now_s", 1700000000)
+    let srv = parse_server_state(req)
+
+    if op == "is_registered" {
+        let uid = get_str(req, "user_id", "")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("registered", auth_identity.is_registered_user_id(uid))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "extract_token" {
+        let auth_h = get_str(req, "authorization", "")
+        let key_h = get_str(req, "x_supremeai_key", "")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("token", auth_identity.extract_token(auth_h, key_h))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "verified_guest" {
+        let tok = get_str(req, "token", "")
+        let g = auth_identity.verified_guest_claims(tok, env, now_s, srv)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match move g {
+            .Some(v) => {
+                w.field_bool("ok", true)
+                w.field_str("entropy", v.entropy)
+            },
+            .None => w.field_bool("ok", false),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "resolve_token" {
+        let tok = get_str(req, "token", "")
+        let req_reg = get_bool(req, "require_registered", false)
+        return write_resolve(auth_identity.resolve_user_id_from_token(tok, req_reg, env, now_s, srv))
+    }
+    if op == "resolve_request" {
+        let auth_h = get_str(req, "authorization", "")
+        let key_h = get_str(req, "x_supremeai_key", "")
+        let cookie = get_str(req, "guest_cookie", "")
+        let req_reg = get_bool(req, "require_registered", false)
+        return write_resolve(auth_identity.resolve_user_id(auth_h, key_h, cookie, req_reg, env, now_s, srv))
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

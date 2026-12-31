@@ -1,0 +1,37 @@
+/// Unit tests for `auth_identity.blood` (composing `keygen.blood`).
+namespace auth_identity_tests
+
+test "is_registered_user_id and extract_token (incl. UB-121b/c)" {
+    assert auth_identity.is_registered_user_id("usr-admin-primary")
+    assert auth_identity.is_registered_user_id("usr-abcdef012345")
+    assert auth_identity.is_registered_user_id("550e8400-e29b-41d4-a716-446655440000")
+    // UB-121(c): uppercase UUID rejected by is_registered_user_id
+    assert !auth_identity.is_registered_user_id("550E8400-E29B-41D4-A716-446655440000")
+    assert !auth_identity.is_registered_user_id("usr-guest-1234")
+
+    assert auth_identity.extract_token("Bearer tok123", "fallback") == "tok123"
+    // UB-121(b): empty Bearer does not fall back to X-SupremeAI-Key
+    assert auth_identity.extract_token("Bearer   ", "fallback") == ""
+    assert auth_identity.extract_token("Basic abc", "fallback") == "fallback"
+}
+
+test "resolve_user_id_from_token handles guest, admin, usr-UUID, api-key, and generic service clients" {
+    let env: Vec<keygen.EnvPair> = []
+    env.push(keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: "id-secret-012345" })
+    let ent = "0123456789abcdef0123456789abcdef"
+    let srv_ok = keygen.ServerState { db_error: false, active_session: true, has_api_key_auth: true, api_key_type: "unified" }
+
+    let g_guest = keygen.generate_key("guest", "guest", true, true, 600, ent, 1700000000, env)
+    let r_guest = auth_identity.resolve_user_id_from_token(g_guest.key, false, env, 1700000100, srv_ok)
+    assert r_guest.ok && r_guest.user_id.starts_with("usr-guest-")
+    let r_guest_reg = auth_identity.resolve_user_id_from_token(g_guest.key, true, env, 1700000100, srv_ok)
+    assert !r_guest_reg.ok && r_guest_reg.status == 401
+
+    let g_uuid = keygen.generate_key("usr-550E8400-E29B-41D4-A716-446655440000", "pro", true, true, 600, ent, 1700000000, env)
+    let r_uuid = auth_identity.resolve_user_id_from_token(g_uuid.key, true, env, 1700000100, srv_ok)
+    assert r_uuid.ok && r_uuid.user_id == "550e8400-e29b-41d4-a716-446655440000"
+
+    let g_api = keygen.generate_key("api-key", "tier1", true, true, 600, ent, 1700000000, env)
+    let r_api = auth_identity.resolve_user_id_from_token(g_api.key, false, env, 1700000100, srv_ok)
+    assert !r_api.ok && r_api.status == 401
+}
