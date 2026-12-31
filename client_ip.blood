@@ -9,7 +9,7 @@ namespace client_ip
 priv fn split_entries(header: str) -> Vec<str> {
     let out: Vec<str> = []
     for raw in header.split(",") {
-        let t = raw.trim()
+        let t = raw.trim().clone()
         if t != "" {
             out.push(t)
         }
@@ -20,15 +20,15 @@ priv fn split_entries(header: str) -> Vec<str> {
 /// `get_client_ip(request)` with the trusted hop count passed explicitly.
 pub fn get_client_ip(peer: Option<str>, xff: Option<str>, trusted: u64) -> str {
     let raw_host = match peer {
-        .Some(p) => p,
-        .None => "unknown",
+        .Some(p) => p.clone(),
+        .None => "unknown".clone(),
     }
     if trusted == 0 {
         return raw_host
     }
     let header = match xff {
-        .Some(x) => x,
-        .None => "",
+        .Some(x) => x.clone(),
+        .None => "".clone(),
     }
     if header == "" {
         return raw_host

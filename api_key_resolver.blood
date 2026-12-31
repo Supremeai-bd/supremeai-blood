@@ -34,7 +34,7 @@ priv fn collect(env: utils_env.Env, names: Vec<str>) -> Vec<NamedValue> {
         match utils_env.Env.get(env.clone(), names[i].clone()) {
             .None => {},
             .Some(raw) => {
-                let v = raw.trim()
+                let v = raw.trim().clone()
                 if v != "" && !seen_value(pairs.clone(), v.clone()) {
                     pairs.push(NamedValue { name: names[i].clone(), value: v })
                 }
@@ -112,9 +112,9 @@ pub fn unified_llm_route(env: utils_env.Env, max_n: i64) -> Option<UnifiedRoute>
     match resolve_numbered_key(env.clone(), "SUPREMEAI_API_KEY", max_n) {
         .None => .None,
         .Some(tok) => {
-            let endpoint = utils_env.Env.get_or_empty(env.clone(), "SUPREMEAI_LLM_ENDPOINT").trim()
+            let endpoint = utils_env.Env.get_or_empty(env.clone(), "SUPREMEAI_LLM_ENDPOINT").trim().clone()
             if endpoint == "" {
-                let core = utils_env.rstrip_slash(utils_env.Env.get_or_empty(env.clone(), "SUPREMEAI_CORE_URL").trim())
+                let core = utils_env.rstrip_slash(utils_env.Env.get_or_empty(env.clone(), "SUPREMEAI_CORE_URL").trim().clone())
                 if core != "" {
                     let ep = "${core}/v1/chat/completions"
                     return .Some(UnifiedRoute { endpoint: ep, token: tok })

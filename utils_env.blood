@@ -34,7 +34,7 @@ pub fn Env.unset(e: Env, name: str) -> Env {
 /// `os.environ[name] = value`.
 pub fn Env.set(e: Env, name: str, value: str) -> Env {
     let base = utils_env.Env.unset(e, name.clone())
-    base.entries.push(EnvEntry { name: name, value: value })
+    base.entries.push(EnvEntry { name: name.clone(), value: value.clone() })
     base
 }
 
