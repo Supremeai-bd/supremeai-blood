@@ -39,7 +39,7 @@ priv fn tokens_from(f: [str], from: u64) -> Vec<str> {
     out
 }
 
-priv fn render(op: str, o: mcp_skeleton.Outcome) -> str {
+priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
     match o {
         .Unknown => "ok=false error=unknown_operation operation=${op}",
         .ActTypeError => "exception=TypeError op=${op}",
