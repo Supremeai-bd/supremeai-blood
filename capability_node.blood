@@ -1,0 +1,100 @@
+/// Port of `apps/core/adaptive_engine/capability_node.py` (supremeai @ 9d5065c): `CapabilityNodeBridge`.
+///
+/// Behaviour kept: handler duplicate check, registry insert only when the signature is absent, context/capability
+/// mismatch, unavailable capability, tenant check (`tenant_id` None allows every tenant), handler success and failure.
+/// Handlers are Python callables upstream. Here each handler is an explicit outcome (`ok` plus the returned text, or
+/// the raised message), so the same script drives both sides.
+/// `record_usage` upstream updates the metric columns (float arithmetic, not ported yet). The port records each
+/// call as `CAPID:true|false` in the `trace` argument, and the driver logs the same calls.
+/// Out of slice: `duration_ms` (perf_counter, wall clock), `dispatch_sync` (asyncio.run), and the payload dict copy.
+namespace capability_node
+
+pub struct NodeContext {
+    pub tenant_id: str,
+    pub actor_id: str,
+    pub correlation_id: str,
+    pub capability: str,
+}
+
+pub struct NodeResult {
+    pub ok: bool,
+    pub output: str,
+    pub error_code: Option<str>,
+    pub error_message: Option<str>,
+}
+
+pub struct HandlerEntry {
+    pub signature: str,
+    pub ok: bool,
+    pub text: str,
+}
+
+pub struct BridgeError {
+    pub why: str,
+}
+
+priv fn failure(code: str, message: str) -> NodeResult {
+    NodeResult { ok: false, output: "", error_code: .Some(code.clone()), error_message: .Some(message.clone()) }
+}
+
+priv fn has_handler(handlers: Vec<HandlerEntry>, sig: str) -> bool {
+    let i: u64 = 0
+    while i < handlers.len() {
+        if handlers[i].signature == sig {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn find_handler(handlers: Vec<HandlerEntry>, sig: str) -> Option<HandlerEntry> {
+    let i: u64 = 0
+    while i < handlers.len() {
+        if handlers[i].signature == sig {
+            return .Some(handlers[i].clone())
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// `CapabilityNodeBridge.register(capability, handler)`. The handler is stored before the registry insert, as upstream.
+pub fn register(mut reg: capability_registry.Registry, mut handlers: Vec<HandlerEntry>, move cap: capability_registry.Capability, ok: bool, text: str) fails { BridgeError, capability_registry.CapabilityError } {
+    if has_handler(handlers.clone(), cap.signature.clone()) {
+        fail BridgeError { why: "handler already registered" }
+    }
+    handlers.push(HandlerEntry { signature: cap.signature.clone(), ok: ok, text: text.clone() })
+    if capability_registry.Registry.find_by_signature(reg.clone(), cap.signature.clone()) is .None {
+        capability_registry.Registry.register(mut reg, move cap)?
+    }
+}
+
+priv fn run_handler(cap: capability_registry.Capability, h: HandlerEntry, mut trace: Vec<str>) -> NodeResult {
+    if h.ok {
+        trace.push("${cap.capability_id}:true")
+        return NodeResult { ok: true, output: h.text.clone(), error_code: .None, error_message: .None }
+    }
+    trace.push("${cap.capability_id}:false")
+    failure("handler_failed", h.text.clone())
+}
+
+/// `CapabilityNodeBridge.dispatch(signature, context, payload)`. The payload copy is not observable and is omitted.
+pub fn dispatch(reg: capability_registry.Registry, handlers: Vec<HandlerEntry>, mut trace: Vec<str>, sig: str, ctx: NodeContext) -> NodeResult {
+    if ctx.capability != sig {
+        return failure("capability_context_mismatch", "context capability does not match request")
+    }
+    let found_cap = capability_registry.Registry.find_by_signature(reg.clone(), sig.clone())
+    let found_h = find_handler(handlers.clone(), sig.clone())
+    if found_cap is .Some(cap) {
+        if found_h is .Some(h) {
+            if cap.tenant_id is .Some(t) {
+                if t != ctx.tenant_id {
+                    return failure("tenant_denied", "capability is not available to this tenant")
+                }
+            }
+            return run_handler(cap, h, mut trace)
+        }
+    }
+    failure("capability_unavailable", "capability is not active: ${sig}")
+}

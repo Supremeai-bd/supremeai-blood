@@ -1,0 +1,166 @@
+/// Parity harness for the capability_node port (CapabilityNodeBridge and GovernedCapabilityExecutor).
+/// Script lines are TAB-separated, one output line each. Format matches `compare/run_capability_node_python.py`.
+///   reg<TAB>CAPID<TAB>SIG<TAB>TENANT|-<TAB>ok|raise<TAB>TEXT  -> reg=ok | reg=err   (bridge.register)
+///   creg<TAB>CAPID<TAB>SIG<TAB>TENANT|-                       -> creg=ok | creg=err (registry.register, no handler)
+///   dispatch<TAB>SIG<TAB>CTX_CAP<TAB>CTX_TENANT               -> ok=OUT|usage=... | fail=CODE|MSG|usage=...
+///   exec<TAB>SIG<TAB>CTX_CAP<TAB>CTX_TENANT                   -> ev=E1;E2|ok=...|usage=... (executor events)
+/// usage = comma-separated `CAPID:true|false` (record_usage calls in order) or `-`.
+/// `-` in TENANT means None. Corpus rule: CAPID values are unique per run.
+namespace capability_node_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn tenant_opt(v: str) -> Option<str> {
+    if v == "-" {
+        .None
+    } else {
+        .Some(v.clone())
+    }
+}
+
+priv fn make_cap(id: str, sig: str, tenant: Option<str>) -> capability_registry.Capability {
+    capability_registry.Capability {
+        capability_id: id.clone(),
+        name: "name-${id}",
+        purpose: "purpose-${id}",
+        version: "0.1.0",
+        signature: sig.clone(),
+        category: "general",
+        execution_method: "in_process",
+        security_level: "standard",
+        lifecycle_state: .IDEA,
+        runtime_tier: .WARM,
+        source: "internal",
+        owner: "system",
+        tenant_id: tenant.clone(),
+        created_at: "",
+        updated_at: "",
+        promoted_at: .None,
+        archived_at: .None,
+    }
+}
+
+priv fn op_reg(mut reg: capability_registry.Registry, mut handlers: Vec<capability_node.HandlerEntry>, f: [str]) -> str fails { capability_node.BridgeError, capability_registry.CapabilityError } {
+    let c = make_cap(f[1].clone(), f[2].clone(), tenant_opt(f[3].clone()))
+    capability_node.register(mut reg, mut handlers, move c, f[4] == "ok", f[5].clone())?
+    "reg=ok"
+}
+
+priv fn op_creg(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let c = make_cap(f[1].clone(), f[2].clone(), tenant_opt(f[3].clone()))
+    capability_registry.Registry.register(mut reg, move c)?
+    "creg=ok"
+}
+
+priv fn usage_text(trace: Vec<str>) -> str {
+    if trace.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < trace.len() {
+        if i > 0 {
+            buf.push_str(",")
+        }
+        buf.push_str(trace[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn head_text(r: capability_node.NodeResult) -> str {
+    if r.ok {
+        return "ok=${r.output}"
+    }
+    let code = match r.error_code.clone() {
+        .Some(c) => c,
+        .None => "-",
+    }
+    let msg = match r.error_message.clone() {
+        .Some(m) => m,
+        .None => "-",
+    }
+    "fail=${code}|${msg}"
+}
+
+priv fn res_text(r: capability_node.NodeResult, trace: Vec<str>) -> str {
+    let head = head_text(r.clone())
+    "${head}|usage=${usage_text(trace)}"
+}
+
+priv fn op_dispatch(reg: capability_registry.Registry, handlers: Vec<capability_node.HandlerEntry>, f: [str]) -> str {
+    let trace: Vec<str> = []
+    let ctx = capability_node.NodeContext {
+        tenant_id: f[3].clone(),
+        actor_id: "actor",
+        correlation_id: "corr",
+        capability: f[2].clone(),
+    }
+    let r = capability_node.dispatch(reg, handlers, mut trace, f[1].clone(), ctx)
+    res_text(r, trace)
+}
+
+priv fn op_exec(reg: capability_registry.Registry, handlers: Vec<capability_node.HandlerEntry>, f: [str]) -> str {
+    let trace: Vec<str> = []
+    let events: Vec<str> = []
+    let ctx = capability_node.NodeContext {
+        tenant_id: f[3].clone(),
+        actor_id: "actor",
+        correlation_id: "corr",
+        capability: f[2].clone(),
+    }
+    let r = governed_executor.execute(reg, handlers, mut trace, mut events, f[1].clone(), ctx)
+    let evs = ""
+    let i: u64 = 0
+    while i < events.len() {
+        if i > 0 {
+            evs.push(";")
+        }
+        evs.push(events[i].clone())
+        i = i + 1
+    }
+    "ev=${evs}|${res_text(r, trace)}"
+}
+
+priv fn run(text: str) -> str {
+    let reg = capability_registry.Registry.empty()
+    let handlers: Vec<capability_node.HandlerEntry> = []
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "reg" {
+                out.push(op_reg(mut reg, mut handlers, f) catch {
+                    capability_node.BridgeError { .. } => "reg=err",
+                    capability_registry.CapabilityError { .. } => "reg=err",
+                })
+            } else if op == "creg" {
+                out.push(op_creg(mut reg, f) catch { capability_registry.CapabilityError { .. } => "creg=err" })
+            } else if op == "dispatch" {
+                out.push(op_dispatch(reg.clone(), handlers.clone(), f))
+            } else if op == "exec" {
+                out.push(op_exec(reg.clone(), handlers.clone(), f))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
