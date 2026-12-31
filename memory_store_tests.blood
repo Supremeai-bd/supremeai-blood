@@ -63,8 +63,14 @@ test "consented personal memory v1 and durable cloud merge (UB-061)" {
     // UB-061: upsert_user_memory returns fresh_id on conflict while store retains original id
     let r1 = st.upsert_user_memory("alice", "tech_stack", "Python", 0.95, .Some("c1"), "mem-orig", 20.0)
     let r2 = st.upsert_user_memory("alice", "tech_stack", "Blood", 0.99, .None, "mem-new", 30.0)
-    match r1 { .Some(x) => assert x.id == "mem-orig", .None => assert false }
-    match r2 { .Some(x) => assert x.id == "mem-new", .None => assert false }
+    match r1 {
+        .Some(x) => assert x.id == "mem-orig",
+        .None => assert false,
+    }
+    match r2 {
+        .Some(x) => assert x.id == "mem-new",
+        .None => assert false,
+    }
     let empty_cloud: Vec<user_memory_engine.CloudMemoryItem> = []
     let rows = st.get_user_durable_memories("alice", empty_cloud)
     assert rows.len() == 1 && rows[0].id == "mem-orig" && rows[0].memory_value == "Blood"

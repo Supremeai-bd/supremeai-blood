@@ -867,8 +867,8 @@ pub fn CanonicalMemoryStore.upsert_user_memory(
     while i < s.user_memories.len() {
         if s.user_memories[i].user_id == user_id && s.user_memories[i].memory_key == memory_key {
             // SQLite ON CONFLICT DO UPDATE retains original row `id` (UB-061) and COALESCEs source_conv_id.
-            let scid = match source_conv_id {
-                .Some(sc) => .Some(sc.clone()),
+            let scid: Option<str> = match source_conv_id {
+                .Some(sc) => Option.Some(sc.clone()),
                 .None => clone_opt_str(s.user_memories[i].source_conv_id),
             }
             let orig_id = s.user_memories[i].id.clone()
