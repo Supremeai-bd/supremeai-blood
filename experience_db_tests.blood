@@ -1,0 +1,54 @@
+/// Unit tests for the experience_db port. Expected values follow the upstream Python (see the corpus).
+namespace experience_db_tests
+
+test "a negative limit returns every row (UB-139)" {
+    let store = experience_db.ExperienceStore.new_file()
+    let autos: Vec<str> = []
+    let e = experience_db.Experience {
+        id: 0,
+        timestamp: "2026-12-30T00:00:00+00:00",
+        user_id: "u",
+        request: "r",
+        context_keys: autos.clone(),
+        context_vals: autos.clone(),
+        action_taken: "a",
+        result: "success",
+        error_message: .None,
+        user_feedback: .None,
+        generated_code: .None,
+        deployment_logs: .None,
+        what_worked: autos.clone(),
+        what_failed: autos.clone(),
+        suggested_improvements: autos.clone(),
+    }
+    let r1 = experience_db.ExperienceStore.record(store, e.clone())
+    let r2 = experience_db.ExperienceStore.record(r1.store, e)
+    let g = experience_db.ExperienceStore.get(r2.store.clone(), 0, true)
+    assert g.rows.len() == 2
+    let none = experience_db.ExperienceStore.get(r2.store, 0, false)
+    assert none.rows.len() == 0
+}
+
+test "the :memory: store fails every query (UB-140)" {
+    let store = experience_db.ExperienceStore.new_memory()
+    let autos: Vec<str> = []
+    let e = experience_db.Experience {
+        id: 0,
+        timestamp: "t",
+        user_id: "u",
+        request: "r",
+        context_keys: autos.clone(),
+        context_vals: autos.clone(),
+        action_taken: "a",
+        result: "success",
+        error_message: .None,
+        user_feedback: .None,
+        generated_code: .None,
+        deployment_logs: .None,
+        what_worked: autos.clone(),
+        what_failed: autos.clone(),
+        suggested_improvements: autos.clone(),
+    }
+    let r = experience_db.ExperienceStore.record(store, e)
+    assert r.ok == false
+}
