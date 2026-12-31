@@ -62,7 +62,7 @@ priv fn rec_line(move p: approval_workflow.Proposal) -> str {
     let by = dash(p.resolved_by.clone())
     let at = dash(p.resolved_at.clone())
     let why = dash(p.decision_reason.clone())
-    "rec|${p.proposal_id}|${kd}|${pr}|${st}|${dk}|${by}|${at}|${why}|${p.created_at}|${p.expires_at}"
+    "${p.proposal_id}|${kd}|${pr}|${st}|${dk}|${by}|${at}|${why}|${p.created_at}|${p.expires_at}"
 }
 
 priv fn prop_of(f: Vec<str>) -> Option<approval_workflow.Proposal> {
