@@ -6,7 +6,7 @@ priv fn submit_one(retry: u64) -> task_engine.TaskEngine {
 }
 
 priv fn state_is(e: task_engine.TaskEngine, id: str, s: task_engine.TaskState) -> bool {
-    match task_engine.TaskEngine.get(e, id) {
+    match task_engine.TaskEngine.get(e.clone(), id) {
         .Some(r) => r.state == s,
         .None => false,
     }

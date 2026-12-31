@@ -345,7 +345,7 @@ pub fn TaskEngine.list(e: TaskEngine, state: str, owner: str, tenant: str, unlim
 /// Shared transition rule. `error` "" means no error text.
 priv fn transition_task(e: TaskEngine, task: TaskRecord, to: TaskState, error: str, now: u64) -> Outcome {
     if !allowed(task.state, to) && !(to == .CANCELLED) {
-        return Outcome { engine: e, kind: "illegal" }
+        return Outcome { engine: e.clone(), kind: "illegal" }
     }
     let target = to
     let err = error.clone()
@@ -383,14 +383,14 @@ priv fn transition_task(e: TaskEngine, task: TaskRecord, to: TaskState, error: s
     let result = task.result.clone()
     let verification = task.verification.clone()
     let rec = with_fields(task.clone(), target, plan, arts, result, verification, retry, new_error, completed, now)
-    Outcome { engine: put(e, rec), kind: "ok" }
+    Outcome { engine: put(e.clone(), rec), kind: "ok" }
 }
 
 /// `transition`: `error` "" means none. Unknown id gives `not_found`.
 pub fn TaskEngine.transition(e: TaskEngine, task_id: str, to: TaskState, error: str, now: u64) -> Outcome {
     match TaskEngine.get(e.clone(), task_id) {
-        .None => Outcome { engine: e, kind: "not_found" },
-        .Some(task) => transition_task(e, task, to, error.clone(), now),
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
+        .Some(task) => transition_task(e.clone(), task, to, error.clone(), now),
     }
 }
 
@@ -400,42 +400,42 @@ pub fn TaskEngine.cancel(e: TaskEngine, task_id: str, reason: str, now: u64) -> 
     if reason.is_empty() {
         text = "cancelled"
     }
-    TaskEngine.transition(e, task_id, .CANCELLED, text, now)
+    TaskEngine.transition(e.clone(), task_id, .CANCELLED, text, now)
 }
 
 /// Direct writers below do not check the state (UB-132). An unknown id gives `not_found` and changes nothing.
 pub fn TaskEngine.attach_plan(e: TaskEngine, task_id: str, steps: Vec<str>, now: u64) -> Outcome {
     match TaskEngine.get(e.clone(), task_id) {
-        .None => Outcome { engine: e, kind: "not_found" },
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
         .Some(r) => {
             let arts = r.artifacts.clone()
             let rec = with_fields(r.clone(), r.state, steps.clone(), arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error.clone(), r.completed_sec.clone(), now)
-            Outcome { engine: put(e, rec), kind: "ok" }
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
 }
 
 pub fn TaskEngine.record_artifact(e: TaskEngine, task_id: str, name: str, now: u64) -> Outcome {
     match TaskEngine.get(e.clone(), task_id) {
-        .None => Outcome { engine: e, kind: "not_found" },
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
         .Some(r) => {
             let arts = r.artifacts.clone()
             arts.push(name.clone())
             let plan = r.plan.clone()
             let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), r.verification.clone(), r.retry_count, r.error.clone(), r.completed_sec.clone(), now)
-            Outcome { engine: put(e, rec), kind: "ok" }
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
 }
 
 pub fn TaskEngine.record_verification(e: TaskEngine, task_id: str, text: str, now: u64) -> Outcome {
     match TaskEngine.get(e.clone(), task_id) {
-        .None => Outcome { engine: e, kind: "not_found" },
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
         .Some(r) => {
             let plan = r.plan.clone()
             let arts = r.artifacts.clone()
             let rec = with_fields(r.clone(), r.state, plan, arts, r.result.clone(), text.clone(), r.retry_count, r.error.clone(), r.completed_sec.clone(), now)
-            Outcome { engine: put(e, rec), kind: "ok" }
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
 }
@@ -443,12 +443,12 @@ pub fn TaskEngine.record_verification(e: TaskEngine, task_id: str, text: str, no
 /// `deliver`: sets COMPLETED with the result, without checking the state (UB-132; from CANCELLED too).
 pub fn TaskEngine.deliver(e: TaskEngine, task_id: str, text: str, now: u64) -> Outcome {
     match TaskEngine.get(e.clone(), task_id) {
-        .None => Outcome { engine: e, kind: "not_found" },
+        .None => Outcome { engine: e.clone(), kind: "not_found" },
         .Some(r) => {
             let plan = r.plan.clone()
             let arts = r.artifacts.clone()
             let rec = with_fields(r.clone(), .COMPLETED, plan, arts, text.clone(), r.verification.clone(), r.retry_count, r.error.clone(), .Some(now), now)
-            Outcome { engine: put(e, rec), kind: "ok" }
+            Outcome { engine: put(e.clone(), rec), kind: "ok" }
         },
     }
 }
