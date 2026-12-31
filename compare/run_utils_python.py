@@ -38,6 +38,16 @@ _config_service = types.ModuleType("core.services.config_service")
 _config_service.ConfigService = object  # only sync_from_db uses it (out of slice)
 _core.services = _core_services
 _core_services.config_service = _config_service
+_core_http = types.ModuleType("core.http_client")
+for _n in ("close_shared_async_client", "peek_shared_async_client", "set_shared_async_client"):
+    setattr(_core_http, _n, lambda *a, **k: None)  # shared-client shims: I/O, out of slice
+_core.http_client = _core_http
+sys.modules["core.http_client"] = _core_http
+_httpx = types.ModuleType("httpx")  # http_client.py builds Timeout/Limits at import time
+_httpx.Timeout = type("Timeout", (), {"__init__": lambda self, *a, **k: None})
+_httpx.Limits = type("Limits", (), {"__init__": lambda self, *a, **k: None})
+_httpx.AsyncClient = type("AsyncClient", (), {})  # annotation only, evaluated at def time
+sys.modules["httpx"] = _httpx
 sys.modules["core"] = _core
 sys.modules["core.config"] = _core_config
 sys.modules["core.services"] = _core_services
@@ -54,6 +64,7 @@ client_ip = load("client_ip")
 environment = load("environment")
 platform_detect = load("platform_detect")
 branding = load("branding")
+http_client = load("http_client")
 api_tracker = load("api_tracker")
 timestamps = load("timestamps")
 time_utils = load("time_utils")
@@ -184,6 +195,10 @@ def run_op(line):
         if not recs:
             return "recent=none"
         return "recent=" + ";".join(rec_text(r) for r in recs)
+    if op == "apierr":
+        exc_cls = type(f[1], (Exception,), {})
+        status = None if f[2] == "-" else int(f[2])
+        return "apierr=" + http_client.handle_api_error(exc_cls(), status)
     if op == "model":
         return "model=" + branding.get_model_display_name(dash(f[1]))
     if op == "provider":

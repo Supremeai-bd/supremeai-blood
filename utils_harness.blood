@@ -21,6 +21,7 @@
 ///   ensure                                      -> ensure=... (time_utils.ensure_aware of a naive now)
 ///   rec<TAB>PROV<TAB>MODEL<TAB>TOKENS<TAB>COST<TAB>LAT<TAB>TS<TAB>SUCC(0|1)<TAB>ERR|-  -> rec
 ///   reset                                       -> reset (empty tracker)
+///   apierr<TAB>EXC_NAME<TAB>STATUS|-            -> apierr=MESSAGE (http_client.handle_api_error)
 ///   recent<TAB>LIMIT                            -> recent=... | recent=none (records[-limit:], ";" separated)
 namespace utils_harness
 
@@ -148,6 +149,14 @@ priv fn recs_text(xs: Vec<api_tracker.APICallRecord>) -> str {
     std.bytes.Bytes.into_str_lossy(move buf)
 }
 
+priv fn status_opt(v: str) -> Option<i64> {
+    if v == "-" {
+        .None
+    } else {
+        .Some(inum(v))
+    }
+}
+
 priv fn bool_text(b: bool) -> str {
     if b {
         "bool=true"
@@ -246,6 +255,9 @@ priv fn run(text: str) -> str {
                 }
                 tr = api_tracker.APITracker.record(tr, r)
                 out.push("rec")
+            } else if op == "apierr" {
+                let msg = http_client.handle_api_error(f[1].clone(), status_opt(f[2]))
+                out.push("apierr=${msg}")
             } else if op == "reset" {
                 tr = api_tracker.APITracker.empty()
                 out.push("reset")
