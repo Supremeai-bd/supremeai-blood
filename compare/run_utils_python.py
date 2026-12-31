@@ -10,6 +10,7 @@ Runs the real upstream `api_key_resolver` and `client_ip` functions on the opera
 import importlib.util
 import os
 import sys
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REF = os.path.join(HERE, "..", "reference", "python", "utils")
@@ -18,12 +19,23 @@ REF = os.path.join(HERE, "..", "reference", "python", "utils")
 def load(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(REF, name + ".py"))
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod  # upstream environment.py reads sys.modules[__name__] at import time
     spec.loader.exec_module(mod)
     return mod
 
 
+# core.config.settings: the only import environment.py needs. The flags are set per op.
+_settings = types.SimpleNamespace(admin_authorized=False, autofix_authorized=False)
+_core = types.ModuleType("core")
+_core_config = types.ModuleType("core.config")
+_core_config.settings = _settings
+_core.config = _core_config
+sys.modules["core"] = _core
+sys.modules["core.config"] = _core_config
+
 api_key_resolver = load("api_key_resolver")
 client_ip = load("client_ip")
+environment = load("environment")
 
 
 class _Client:
@@ -87,6 +99,28 @@ def run_op(line):
         client_ip._trusted_proxy_count = lambda n=int(f[3]): n
         ip = client_ip.get_client_ip(_Request(dash(f[1]), dash(f[2])))
         return f"ip={ip}"
+    if op == "pytest":
+        if f[1] == "1":
+            sys.modules["pytest"] = types.ModuleType("pytest")  # only the presence matters upstream
+        else:
+            sys.modules.pop("pytest", None)
+        return "pytest"
+    if op == "settings":
+        _settings.admin_authorized = f[1] == "1"
+        _settings.autofix_authorized = f[2] == "1"
+        return "settings"
+    if op == "is_test":
+        return "bool=" + ("true" if environment.is_test_environment() else "false")
+    if op == "is_admin":
+        return "bool=" + ("true" if environment.is_admin_authorized() else "false")
+    if op == "is_autofix":
+        return "bool=" + ("true" if environment.is_autofix_authorized() else "false")
+    if op == "supa_url":
+        return "str=" + environment.supabase_url()
+    if op == "supa_key":
+        return "str=" + environment.supabase_service_key()
+    if op == "db_url":
+        return "str=" + environment.database_url()
     return "err"
 
 
