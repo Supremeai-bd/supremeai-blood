@@ -1,0 +1,573 @@
+/// Port of `apps/gateway/dual_pool_priority_router.py` (supremeai @ 9d5065c): pre-ranked 6-model
+/// dual-pool router with multi-key rotation, failure cooldowns, background rechecks, and telemetry.
+///
+/// Differences, all deliberate:
+/// - The clock callback (`time.time`) becomes an explicit `now: f64` parameter on each operation.
+/// - `os.environ` is replaced by an explicit `[EnvEntry]` table passed to `from_env` /
+///   `default_models_from_env`. Duplicate keys use last-wins dict semantics; ASCII env names/values.
+/// - The optional `gateway.service.pool.squad` telemetry sync and module-level singleton/admin
+///   registration side effects are omitted (not part of router state).
+/// - `latency_ms` rounding uses `std.text.fmt_f64_fixed_ties_even(latency_ms, 1u64)` + `parse_f64`,
+///   matching Python 3's `round(latency_ms, 1)` (IEEE-754 ties-to-even).
+/// - Upstream quirks (UB-034..UB-037: `select_best_model` advancing `_rr_index` on non-matching
+///   models, `LATENCY_SPIKE` staying tier 0 / promoted to `ACTIVE_TOP` when healthy keys exist,
+///   `report_outcome` success not clearing `cooldown_until`, and `run_background_recheck` iterating
+///   by index while `report_outcome` re-sorts `models` in place) are preserved verbatim for parity.
+namespace dual_pool_priority_router
+
+pub const LATENCY_SPIKE_MS: f64 = 2500.0
+pub const COOLDOWN_SECONDS: f64 = 300.0
+
+pub struct EnvEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct KeySlot {
+    pub alias: str,
+    pub env_key: str,
+    pub healthy: bool,
+    pub cooldown_until: f64,
+    pub consecutive_failures: u64,
+    pub last_status: i64,
+}
+
+pub fn KeySlot.new(alias: str, env_key: str) -> KeySlot {
+    KeySlot {
+        alias: alias.clone(),
+        env_key: env_key.clone(),
+        healthy: true,
+        cooldown_until: 0.0,
+        consecutive_failures: 0,
+        last_status: 200,
+    }
+}
+
+pub struct PoolModelEntry {
+    pub model_id: str,
+    pub provider: str,
+    pub pool: str,
+    pub capabilities: Vec<str>,
+    pub active_model_name: str,
+    pub latency_ms: f64,
+    pub status: str,
+    pub reason: str,
+    pub keys: Vec<KeySlot>,
+    pub rr_index: u64,
+}
+
+pub fn PoolModelEntry.healthy_keys(m: PoolModelEntry, now: f64) -> Vec<KeySlot> {
+    let out: Vec<KeySlot> = []
+    for k in m.keys {
+        if k.healthy && k.cooldown_until <= now {
+            out.push(k.clone())
+        }
+    }
+    out
+}
+
+pub fn PoolModelEntry.next_healthy_key(mut m: PoolModelEntry, now: f64) -> Option<KeySlot> {
+    let healthy = m.healthy_keys(now)
+    if healthy.len() == 0 {
+        return .None
+    }
+    let n = healthy.len()
+    let slot = healthy[m.rr_index % n].clone()
+    m.rr_index = (m.rr_index + 1) % n
+    .Some(slot)
+}
+
+pub struct EventRecord {
+    pub ts: f64,
+    pub message: str,
+}
+
+pub struct ProbeOutcome {
+    pub ok: bool,
+    pub latency_ms: f64,
+    pub status_code: i64,
+    pub discovered_model: Option<str>,
+}
+
+pub struct SelectedModel {
+    pub model: PoolModelEntry,
+    pub slot: KeySlot,
+}
+
+pub struct PriorityRow {
+    pub rank: u64,
+    pub model_id: str,
+    pub provider: str,
+    pub pool: str,
+    pub active_model: str,
+    pub capabilities: Vec<str>,
+    pub status: str,
+    pub latency_ms: f64,
+    pub reason: str,
+}
+
+pub struct KeyPoolHealthRow {
+    pub model_id: str,
+    pub total_keys: u64,
+    pub healthy_keys: u64,
+    pub cooldown_keys: u64,
+}
+
+pub struct TelemetrySnapshot {
+    pub priority_list: Vec<PriorityRow>,
+    pub key_pool_health: Vec<KeyPoolHealthRow>,
+    pub recent_events: Vec<EventRecord>,
+}
+
+pub struct DualPoolPriorityRouter {
+    pub models: Vec<PoolModelEntry>,
+    pub events: Vec<EventRecord>,
+    pub max_events: u64,
+}
+
+priv fn has_str(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_slot_env_key(slots: [KeySlot], env_key: str) -> bool {
+    for s in slots {
+        if s.env_key == env_key {
+            return true
+        }
+    }
+    false
+}
+
+priv fn matches_prefix(env_name: str, prefixes: [str]) -> bool {
+    let eb: [u8] = env_name
+    for p in prefixes {
+        if env_name == p || (env_name.starts_with(p) && eb.len() > p.len() && eb[p.len()] == 95u8) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn env_to_map(env: [EnvEntry]) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    for e in env {
+        m.insert_str_view(e.key, e.value.clone())
+    }
+    m
+}
+
+/// Port of `DualPoolPriorityRouter._scan_keys`.
+pub fn scan_keys(prefixes: [str], env: [EnvEntry]) -> Vec<KeySlot> {
+    let m = env_to_map(env)
+    let names = m.keys()
+    let i: u64 = 1
+    while i < names.len() {
+        let j = i
+        while j > 0 && (std.text.cmp(names[j], names[j - 1]) is std.Ordering.Less) {
+            names.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+    let slots: Vec<KeySlot> = []
+    for env_name in names {
+        let val = m.lookup_str(env_name) ?? ""
+        if val.len() == 0 || val.trim().len() < 4 {
+            continue
+        }
+        if matches_prefix(env_name, prefixes) {
+            slots.push(KeySlot.new(env_name.lower(), env_name))
+        }
+    }
+    slots
+}
+
+/// Port of `DualPoolPriorityRouter._scan_web_keys`.
+pub fn scan_web_keys(bundle_names: [str], individual_names: [str], env: [EnvEntry]) -> Vec<KeySlot> {
+    let m = env_to_map(env)
+    let slots: Vec<KeySlot> = []
+    for name in bundle_names {
+        let val = m.lookup_str(name) ?? ""
+        if val.trim().len() > 0 {
+            slots.push(KeySlot.new(name.lower(), name))
+            break
+        }
+    }
+    for name in individual_names {
+        let val = m.lookup_str(name) ?? ""
+        if val.trim().len() > 0 && !has_slot_env_key(slots, name) {
+            slots.push(KeySlot.new(name.lower(), name))
+        }
+    }
+    slots
+}
+
+/// Port of `DualPoolPriorityRouter._default_models_from_env`.
+pub fn default_models_from_env(env: [EnvEntry]) -> Vec<PoolModelEntry> {
+    let out: Vec<PoolModelEntry> = []
+    out.push(PoolModelEntry {
+        model_id: "api-spark",
+        provider: "groq_cerebras",
+        pool: "supremeai-api",
+        capabilities: ["spark", "general"],
+        active_model_name: "qwen/qwen3.8-27b",
+        latency_ms: 380.0,
+        status: "STANDBY",
+        reason: "Initialized",
+        keys: scan_keys(["CEREBRAS_API_KEY", "GROQ_API_KEY"], env),
+        rr_index: 0,
+    })
+    out.push(PoolModelEntry {
+        model_id: "api-multimodal",
+        provider: "gemini",
+        pool: "supremeai-api",
+        capabilities: ["spark", "general", "design"],
+        active_model_name: "gemini-flash-lite-latest",
+        latency_ms: 950.0,
+        status: "STANDBY",
+        reason: "Initialized",
+        keys: scan_keys(["GEMINI_API_KEY", "GOOGLE_API_KEY"], env),
+        rr_index: 0,
+    })
+    out.push(PoolModelEntry {
+        model_id: "api-reasoning",
+        provider: "openrouter_kilo",
+        pool: "supremeai-api",
+        capabilities: ["reasoning", "general"],
+        active_model_name: "nvidia/nemotron-3.5-lightning:free",
+        latency_ms: 650.0,
+        status: "STANDBY",
+        reason: "Initialized",
+        keys: scan_keys(["OPENROUTER_API_KEY", "KILO_API_KEY", "KILOCODE_API_KEY"], env),
+        rr_index: 0,
+    })
+    out.push(PoolModelEntry {
+        model_id: "web-architect",
+        provider: "claude_web",
+        pool: "supremeai-web",
+        capabilities: ["reasoning", "design"],
+        active_model_name: "core-architect",
+        latency_ms: 1400.0,
+        status: "STANDBY",
+        reason: "Initialized",
+        keys: scan_web_keys(
+            ["AI_FLEET_COOKIES_GZIP_B64"],
+            ["STEALTH_WEBHOOK_URL", "BLAZE_SESSION_JWT"],
+            env,
+        ),
+        rr_index: 0,
+    })
+    out.push(PoolModelEntry {
+        model_id: "web-logic",
+        provider: "chatgpt_web",
+        pool: "supremeai-web",
+        capabilities: ["reasoning", "general"],
+        active_model_name: "core-logic",
+        latency_ms: 1200.0,
+        status: "STANDBY",
+        reason: "Initialized",
+        keys: scan_web_keys(
+            ["AI_FLEET_COOKIES_GZIP_B64"],
+            ["CHATGPT_WEB_TOKEN", "CHATGPT_SESSION_TOKEN"],
+            env,
+        ),
+        rr_index: 0,
+    })
+    out.push(PoolModelEntry {
+        model_id: "web-speed",
+        provider: "gemini_v0_web",
+        pool: "supremeai-web",
+        capabilities: ["spark", "design"],
+        active_model_name: "core-speed",
+        latency_ms: 1100.0,
+        status: "STANDBY",
+        reason: "Initialized",
+        keys: scan_web_keys(
+            ["AI_FLEET_COOKIES_GZIP_B64", "SUPREMEAI_GEMINI_COOKIES"],
+            ["GEMINI_WEB_TOKEN", "V0_TOKEN"],
+            env,
+        ),
+        rr_index: 0,
+    })
+    out
+}
+
+priv fn rank_tier(m: PoolModelEntry, now: f64) -> u64 {
+    let has_healthy = m.healthy_keys(now).len() > 0
+    let is_available = has_healthy && m.status != "RATE_LIMITED" && m.status != "OFFLINE"
+    if is_available {
+        0
+    } else if m.status == "LATENCY_SPIKE" {
+        1
+    } else {
+        2
+    }
+}
+
+priv fn rank_less(a: PoolModelEntry, b: PoolModelEntry, now: f64) -> bool {
+    let ta = rank_tier(a, now)
+    let tb = rank_tier(b, now)
+    if ta != tb {
+        return ta < tb
+    }
+    a.latency_ms < b.latency_ms
+}
+
+priv fn record_event(mut r: DualPoolPriorityRouter, now: f64, message: str) {
+    if r.max_events == 0 {
+        return
+    }
+    r.events.push(EventRecord { ts: now, message: message.clone() })
+    let j = r.events.len() - 1
+    while j > 0 {
+        r.events.swap(j, j - 1)
+        j -= 1
+    }
+    if r.events.len() > r.max_events {
+        r.events.truncate(r.max_events)
+    }
+}
+
+priv fn recompute_ranks(mut r: DualPoolPriorityRouter, now: f64) {
+    let i: u64 = 1
+    while i < r.models.len() {
+        let j = i
+        while j > 0 && rank_less(r.models[j], r.models[j - 1], now) {
+            r.models.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+    for idx in 0..r.models.len() {
+        if idx == 0 && r.models[idx].status != "RATE_LIMITED" && r.models[idx].status != "OFFLINE" {
+            r.models[idx].status = "ACTIVE_TOP"
+        } else if r.models[idx].status == "ACTIVE_TOP" {
+            r.models[idx].status = "STANDBY"
+        }
+    }
+}
+
+pub fn DualPoolPriorityRouter.new(
+    move models: Vec<PoolModelEntry>,
+    now: f64,
+    max_events: u64,
+) -> DualPoolPriorityRouter {
+    let r = DualPoolPriorityRouter { models, events: [], max_events }
+    recompute_ranks(mut r, now)
+    r
+}
+
+pub fn DualPoolPriorityRouter.from_env(
+    env: [EnvEntry],
+    now: f64,
+    max_events: u64,
+) -> DualPoolPriorityRouter {
+    let models = default_models_from_env(env)
+    DualPoolPriorityRouter.new(move models, now, max_events)
+}
+
+priv fn normalize_task(task_type: str) -> str {
+    let raw_task = task_type.lower().trim()
+    if raw_task.contains("spark") || raw_task.contains("fast") {
+        "spark"
+    } else if raw_task.contains("reason") || raw_task.contains("deep") {
+        "reasoning"
+    } else if raw_task.contains("design") || raw_task.contains("web") {
+        "design"
+    } else if raw_task.contains("general") || raw_task.contains("core") {
+        "general"
+    } else {
+        raw_task
+    }
+}
+
+/// Port of `DualPoolPriorityRouter.select_best_model`.
+pub fn DualPoolPriorityRouter.select_best_model(
+    mut r: DualPoolPriorityRouter,
+    task_type: str,
+    now: f64,
+) -> Option<SelectedModel> {
+    let task = normalize_task(task_type)
+    let fallback: Option<SelectedModel> = .None
+    for i in 0..r.models.len() {
+        if r.models[i].status == "RATE_LIMITED" || r.models[i].status == "OFFLINE" {
+            continue
+        }
+        let maybe_slot = r.models[i].next_healthy_key(now)
+        match maybe_slot {
+            .Some(slot) => {
+                if has_str(r.models[i].capabilities, task) {
+                    return .Some(SelectedModel { model: r.models[i].clone(), slot })
+                }
+                if fallback is .None && has_str(r.models[i].capabilities, "general") {
+                    fallback = .Some(SelectedModel { model: r.models[i].clone(), slot })
+                }
+            },
+            .None => {},
+        }
+    }
+    fallback
+}
+
+priv fn find_model_idx(models: [PoolModelEntry], model_id: str) -> Option<u64> {
+    for i in 0..models.len() {
+        if models[i].model_id == model_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn find_key_idx(keys: [KeySlot], key_alias: str) -> Option<u64> {
+    for i in 0..keys.len() {
+        if keys[i].alias == key_alias {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Port of `DualPoolPriorityRouter.report_outcome` (without the optional `squad` side effect).
+pub fn DualPoolPriorityRouter.report_outcome(
+    mut r: DualPoolPriorityRouter,
+    model_id: str,
+    key_alias: str,
+    success: bool,
+    latency_ms: f64,
+    status_code: i64,
+    now: f64,
+) {
+    let mi = match find_model_idx(r.models, model_id) {
+        .Some(idx) => idx,
+        .None => return,
+    }
+    let ki = find_key_idx(r.models[mi].keys, key_alias)
+    if success && status_code == 200 {
+        match ki {
+            .Some(k) => {
+                r.models[mi].keys[k].healthy = true
+                r.models[mi].keys[k].consecutive_failures = 0
+                r.models[mi].keys[k].last_status = 200
+            },
+            .None => {},
+        }
+        let lat_str = std.text.fmt_f64_fixed_ties_even(latency_ms, 1u64)
+        let rounded = std.num.parse_f64(lat_str) ?? latency_ms
+        r.models[mi].latency_ms = rounded
+        if latency_ms > LATENCY_SPIKE_MS {
+            r.models[mi].status = "LATENCY_SPIKE"
+            let reason = "Latency spike (${lat_str}ms)"
+            r.models[mi].reason = reason.clone()
+            let mid = r.models[mi].model_id.clone()
+            record_event(mut r, now, "${mid} demoted: ${reason}")
+        } else {
+            r.models[mi].status = "STANDBY"
+            r.models[mi].reason = "Healthy (${lat_str}ms)"
+        }
+    } else {
+        match ki {
+            .Some(k) => {
+                r.models[mi].keys[k].last_status = status_code
+                r.models[mi].keys[k].consecutive_failures += 1
+                if status_code == 402 || status_code == 403 || status_code == 429 {
+                    r.models[mi].keys[k].healthy = false
+                    r.models[mi].keys[k].cooldown_until = now + COOLDOWN_SECONDS
+                }
+            },
+            .None => {},
+        }
+        let mid = r.models[mi].model_id.clone()
+        if r.models[mi].healthy_keys(now).len() == 0 {
+            let total_k = r.models[mi].keys.len()
+            r.models[mi].status = "RATE_LIMITED"
+            r.models[mi].reason = "All ${total_k} keys exhausted (${status_code})"
+            record_event(mut r, now, "${mid} exhausted (${status_code}) -> promoted next healthy model")
+        } else {
+            record_event(mut r, now, "${mid} rotated key (${key_alias} hit ${status_code})")
+        }
+    }
+    recompute_ranks(mut r, now)
+}
+
+/// Port of `DualPoolPriorityRouter.run_background_recheck`.
+/// Iterates by index while `report_outcome` re-sorts `models` in place, matching CPython's list iterator (UB-037).
+pub fn DualPoolPriorityRouter.run_background_recheck(
+    mut r: DualPoolPriorityRouter,
+    now: f64,
+    probe: |PoolModelEntry, KeySlot| -> ProbeOutcome,
+) {
+    let idx: u64 = 0
+    while idx < r.models.len() {
+        for ki in 0..r.models[idx].keys.len() {
+            if !r.models[idx].keys[ki].healthy && r.models[idx].keys[ki].cooldown_until <= now {
+                r.models[idx].keys[ki].healthy = true
+                r.models[idx].keys[ki].consecutive_failures = 0
+            }
+        }
+        let maybe_slot = r.models[idx].next_healthy_key(now)
+        match maybe_slot {
+            .Some(slot) => {
+                let outcome = probe(r.models[idx], slot)
+                let mid = r.models[idx].model_id.clone()
+                if outcome.ok {
+                    match outcome.discovered_model {
+                        .Some(dm) => {
+                            if !dm.is_empty() {
+                                r.models[idx].active_model_name = dm.clone()
+                            }
+                        },
+                        .None => {},
+                    }
+                    r.report_outcome(mid, slot.alias, true, outcome.latency_ms, outcome.status_code, now)
+                } else {
+                    r.report_outcome(mid, slot.alias, false, outcome.latency_ms, outcome.status_code, now)
+                }
+            },
+            .None => {},
+        }
+        idx += 1
+    }
+    recompute_ranks(mut r, now)
+}
+
+/// Port of `DualPoolPriorityRouter.get_live_telemetry`.
+pub fn DualPoolPriorityRouter.live_telemetry(
+    r: DualPoolPriorityRouter,
+    now: f64,
+) -> TelemetrySnapshot {
+    let priority_list: Vec<PriorityRow> = []
+    let key_pool_health: Vec<KeyPoolHealthRow> = []
+    let rank: u64 = 0
+    for m in r.models {
+        rank += 1
+        let total_k = m.keys.len()
+        let healthy_k = m.healthy_keys(now).len()
+        priority_list.push(PriorityRow {
+            rank,
+            model_id: m.model_id.clone(),
+            provider: m.provider.clone(),
+            pool: m.pool.clone(),
+            active_model: m.active_model_name.clone(),
+            capabilities: m.capabilities.clone(),
+            status: m.status.clone(),
+            latency_ms: m.latency_ms,
+            reason: m.reason.clone(),
+        })
+        key_pool_health.push(KeyPoolHealthRow {
+            model_id: m.model_id.clone(),
+            total_keys: total_k,
+            healthy_keys: healthy_k,
+            cooldown_keys: total_k - healthy_k,
+        })
+    }
+    let recent_events: Vec<EventRecord> = []
+    for ev in r.events {
+        recent_events.push(ev.clone())
+    }
+    TelemetrySnapshot { priority_list, key_pool_health, recent_events }
+}

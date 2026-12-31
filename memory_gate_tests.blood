@@ -1,0 +1,103 @@
+/// Unit tests for the memory_gate port. Expected values come from the upstream Python reference.
+namespace memory_gate
+
+test "default threshold and clamping match Python max(0.0, min(1.0, float(t)))" {
+    let g_def = MemoryGate.with_default_threshold()
+    assert g_def.threshold == 0.72
+    assert MemoryGate.new(-0.5).threshold == 0.0
+    assert MemoryGate.new(1.5).threshold == 1.0
+    assert MemoryGate.new(-0.0).threshold == 0.0
+    assert MemoryGate.new(std.f64.NAN).threshold == 1.0
+    assert MemoryGate.new(std.f64.INFINITY).threshold == 1.0
+    assert MemoryGate.new(std.f64.NEG_INFINITY).threshold == 0.0
+}
+
+test "unigrams lowercases and extracts [a-z0-9_]+ tokens" {
+    let toks = unigrams("Hello_World 123! foo-bar")
+    assert toks.len() == 4
+    assert toks[0] == "hello_world"
+    assert toks[1] == "123"
+    assert toks[2] == "foo"
+    assert toks[3] == "bar"
+    assert unigrams("   !!! --- ").len() == 0
+    assert unigrams("বাংলা প্রশ্ন").len() == 0
+}
+
+test "empty entries yield zero leaks and zero leak_rate" {
+    let g = MemoryGate.with_default_threshold()
+    let empty: Vec<MemoryEntry> = []
+    let res = g.gate("deploy gateway", empty)
+    assert res.retained.len() == 0
+    assert res.rejected.len() == 0
+    assert res.leak_count == 0
+    assert res.leak_rate() == 0.0
+    assert res.threshold == 0.72
+}
+
+test "empty or non-ASCII query rejects all entries fail-closed" {
+    let g = MemoryGate.with_default_threshold()
+    let entries: Vec<MemoryEntry> = [
+        MemoryEntry { entry_id: "e1", domain: "ops", content: "deploy gateway" },
+        MemoryEntry { entry_id: "e2", domain: "bn", content: "বাংলা প্রশ্ন" },
+    ]
+    let r1 = g.gate("!!!", entries)
+    assert r1.retained.len() == 0
+    assert r1.rejected.len() == 2
+    assert r1.leak_count == 2
+    assert r1.leak_rate() == 1.0
+
+    let r2 = g.gate("বাংলা প্রশ্ন", entries)
+    assert r2.retained.len() == 0
+    assert r2.rejected.len() == 2
+    assert r2.leak_count == 2
+}
+
+test "relevant entry retained and cross-domain disjoint entry rejected" {
+    let g = MemoryGate.with_default_threshold()
+    let entries: Vec<MemoryEntry> = [
+        MemoryEntry { entry_id: "match", domain: "ops", content: "gateway circuit breaker cooldown" },
+        MemoryEntry { entry_id: "other", domain: "billing", content: "monthly invoice tax ledger" },
+    ]
+    let res = g.gate("gateway circuit breaker cooldown", entries)
+    assert res.retained.len() == 1
+    assert res.retained[0].entry_id == "match"
+    assert res.rejected.len() == 1
+    assert res.rejected[0].entry_id == "other"
+    assert res.leak_count == 1
+    assert res.leak_rate() == 0.5
+    assert !g.is_cross_domain_leak("gateway circuit breaker cooldown", entries[0])
+    assert g.is_cross_domain_leak("gateway circuit breaker cooldown", entries[1])
+}
+
+test "UB-030 parity: exact two-term match rejected at threshold 1.0 due to IEEE-754 sqrt rounding" {
+    let g = MemoryGate.new(1.0)
+    let e = MemoryEntry { entry_id: "e1", domain: "d", content: "w0 w1" }
+    let sim = pair_similarity("w0 w1", "w0 w1")
+    assert sim < 1.0
+    assert g.is_cross_domain_leak("w0 w1", e)
+}
+
+test "UB-031 parity: batch-dependent IDF flips target from rejected alone to retained in batch" {
+    let g = MemoryGate.with_default_threshold()
+    let target = MemoryEntry { entry_id: "target", domain: "d", content: "alpha beta delta" }
+    assert g.is_cross_domain_leak("alpha beta gamma", target)
+    let batch: Vec<MemoryEntry> = []
+    batch.push(target.clone())
+    for i in 0..50 {
+        batch.push(MemoryEntry { entry_id: "x${i}", domain: "other", content: "delta" })
+    }
+    let res = g.gate("alpha beta gamma", batch)
+    assert res.retained.len() == 1
+    assert res.retained[0].entry_id == "target"
+}
+
+test "UB-032 and UB-033 parity: domain ignored and threshold 0.0 retains empty content for non-empty query" {
+    let g72 = MemoryGate.with_default_threshold()
+    let finance = MemoryEntry { entry_id: "f1", domain: "finance", content: "gateway routing policy" }
+    assert !g72.is_cross_domain_leak("gateway routing policy", finance)
+
+    let g0 = MemoryGate.new(0.0)
+    let empty_doc = MemoryEntry { entry_id: "e0", domain: "d", content: "" }
+    assert !g0.is_cross_domain_leak("hello", empty_doc)
+    assert g0.is_cross_domain_leak("", empty_doc)
+}

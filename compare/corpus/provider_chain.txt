@@ -1,0 +1,606 @@
+url	
+url	/
+url	https://api.openai.com/v1
+url	https://api.openai.com/v1/
+url	https://api.openai.com/v1///
+url	https://generativelanguage.googleapis.com/v1beta/openai
+url	https://generativelanguage.googleapis.com/v1beta/openai/
+url	https://api.example.com
+url	https://api.example.com/
+url	https://api.example.com/v1/chat/completions
+url	https://api.example.com/v1/chat/completions/
+url	https://api.example.com/custom/chat/completions
+url	https://api.example.com/myv1
+url	https://api.example.com/myopenai
+url	https://api.example.com/openai/v1beta
+failover	200
+failover	201
+failover	204
+failover	301
+failover	302
+failover	400
+failover	401
+failover	402
+failover	403
+failover	404
+failover	405
+failover	408
+failover	422
+failover	429
+failover	500
+failover	501
+failover	502
+failover	503
+failover	504
+failover	520
+failover	524
+secret	
+secret	short
+secret	1234567
+secret	12345678
+secret	dummy
+secret	unset
+secret	none
+secret	null
+secret	placeholder
+secret	PLACEHOLDER
+secret	changeme
+secret	ChangeMe
+secret	undefined
+secret	xxxxxxxx
+secret	XXXXXXXX
+secret	xxxxxxxxx
+secret	x*12345678
+secret	X*abcdef12
+secret	xxx1234567
+secret	ax*1234567
+secret	gsk_valid_key_1
+secret	sk-or-v1-abcdefgh
+shared	
+shared	GROQ_API_KEY
+shared	GROQ_API_KEY_2
+shared	GROQ_API_KEY_MODEL
+shared	groq_api_key_model
+shared	GROQ_API_KEY_URL
+shared	GROQ_API_KEY_BASE_URL
+shared	GROQ_API_KEY_MONITOR
+shared	GROQ_API_KEY_DEPLOYMENT_MONITOR
+shared	MONITOR_GROQ_API_KEY
+shared	URL_GROQ_API_KEY
+retry_after
+retry_after	x-other=10
+retry_after	Retry-After=10
+retry_after	retry-after=0
+retry_after	retry-after=12.5
+retry_after	retry-after=  3.25  
+retry_after	retry-after=-1.5
+retry_after	retry-after=+2.0
+retry_after	retry-after=1e2
+retry_after	retry-after=inf
+retry_after	retry-after=-inf
+retry_after	retry-after=nan
+retry_after	retry-after=Wed, 21 Oct 2026 07:28:00 GMT
+retry_after	retry-after=
+retry_after	retry-after=   
+retry_after	retry-after=1	retry-after=9.5
+body
+body	model="gpt-4"	stream=true	unknown=42
+body	messages=null	temperature=0.5	top_p=null
+body	response_format={"type":"json_object"}	tool_choice="auto"	tools=[{"type":"function"}]	n=2	user="alice"	seed=7	frequency_penalty=0.1	presence_penalty=0.2	stop=["END"]	max_completion_tokens=256	max_tokens=128	top_p=0.9	temperature=0.7	messages=[{"role":"user","content":"hi"}]	stream=true	model="drop-me"
+body	temperature=0.1	temperature=null	max_tokens=null	max_tokens=64
+resolve	groq
+resolve	openai
+resolve	openrouter
+resolve	gemini
+resolve	mistral
+resolve	anthropic
+resolve	deepseek
+resolve	cerebras
+resolve	sambanova
+resolve	kilo
+resolve	cohere
+resolve	custom
+resolve	GROQ
+resolve	groq	SUPREMEAI_PROVIDER_BASE_GROQ=https://custom.groq/v1	SUPREMEAI_PROVIDER_KEY_GROQ=gsk_primary_11
+resolve	groq	SUPREMEAI_PROVIDER_BASE_GROQ=	SUPREMEAI_PROVIDER_KEY_GROQ=	GROQ_API_KEY=gsk_fb_1111,gsk_fb_2222
+resolve	groq	GROQ_API_KEY=   	GROQ_API_KEYS=gsk_real_key_1234
+resolve	groq	GROQ_API_KEY=,gsk_after_comma	GROQ_API_KEYS=gsk_real_key_1234
+resolve	gemini	GOOGLE_API_KEY=goog_key_1234
+resolve	gemini	JULES_API_KEY=jules_key_1234
+resolve	cohere	COHERE_API_KEY_3=coh_key_3333
+resolve	custom	SUPREMEAI_PROVIDER_BASE_CUSTOM=https://c.io	SUPREMEAI_PROVIDER_KEY_CUSTOM=cust_key_1234
+resolve	custom	SUPREMEAI_PROVIDER_BASE_CUSTOM=	SUPREMEAI_PROVIDER_KEY_CUSTOM=
+collect	groq	NONE
+collect	groq	EMPTY
+collect	groq	short
+collect	groq	gsk_direct_1234
+collect	groq	"gsk_12345678"	GROQ_API_KEY="gsk_12345678"
+collect	groq	gsk_direct_1234	SUPREMEAI_PROVIDER_KEY_GROQ=gsk_direct_1234, placeholder, gsk_pool_1111	GROQ_API_KEY=gsk_pool_1111, gsk_named_2222	GROQ_API_KEYS=gsk_named_3333,xxxxxxxx	GROQ_API_KEY_2='gsk_wild_4444,gsk_wild_5555'	GROQ_API_KEY_MONITOR=gsk_monitor_skip	GROQ_API_KEY_BASE_URL=https://skip.url	GROQ_API_KEY_MODEL=llama-skip-model	groq_key_lower='"gsk_lower_6666"'	GROQ_API_KEYX=gsk_wrong_boundary
+collect	gemini	NONE	GEMINI_API_KEY=gem_key_1111	GOOGLE_API_KEY=goog_key_2222	JULES_API_KEY=jules_key_3333	GOOGLE_API_KEY_2=goog_key_4444	JULES_API_KEY_ALT=jules_key_5555	JULES_API_KEY_MONITOR=jules_mon_skip
+exec	100	0	-	-
+exec	100	1	-	-
+exec	100	0	groq:m1,openai:m2	ok:200:12:hi
+exec	100	0	groq:m1,openai:m2	ok:302:8:redir
+exec	100	0	p1:m1,p2:m2,p3:m3,p4:m4,p5:m5	ok:404:10:nf;ok:429:20:rl;ok:401:5:unauth;err:EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE;ok:200:15:done
+exec	100	0	p1:m1,p2:m2,p3:m3	ok:500:10:e1;ok:403:11:e2;err:EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+exec	100	1	groq:m1,openai:m2	ok:400:25:pass
+cb_state	groq
+exec	100	1	groq:m1,openai:m2	ok:408:25:pass
+cb_state	groq
+exec	100	1	groq:m1,openai:m2	ok:422:25:pass
+cb_state	groq
+exec	100	1	groq:m1,openai:m2	ok:520:25:pass
+cb_state	groq
+cb_init	1	60	1
+cb_fail	100	groq
+cb_fail	100	openai
+exec	110	1	groq:m1,openai:m2	ok:500:10:e1;ok:503:12:e2
+exec	115	1	groq:m1,openai:m2	ok:200:7:recovered
+cb_state	groq
+cb_state	openai
+cb_ok	openai
+exec	120	1	groq:m1,openai:m2	ok:502:9:down
+exec	160	1	groq:m1,openai:m2	ok:200:6:healed
+cb_state	groq
+rotate	groq	llama	-
+rotate	unknown	m1	ok:200:1:hi	SUPREMEAI_PROVIDER_KEY_UNKNOWN=unk_key_123456
+rotate	groq	llama	ok:429:1:rl;ok:401:1:ua;ok:200:1:yay	GROQ_API_KEY=gsk_key_one_1,gsk_key_two_2,gsk_key_three
+rotate	groq	llama	ok:403:1:forb;ok:500:1:stop;ok:200:1:never	GROQ_API_KEY=gsk_key_one_1,gsk_key_two_2,gsk_key_three
+rotate	groq	llama	ok:429:1:rl;err:conn_reset	GROQ_API_KEY=gsk_key_one_1,gsk_key_two_2
+rotate	groq	llama	err:timeout1;err:timeout2	GROQ_API_KEY=gsk_key_one_1,gsk_key_two_2
+rotate	GEMINI	gemini-flash	err:drop;ok:200:1:ok_gem	GEMINI_API_KEY=gem_key_1111	GOOGLE_API_KEY=goog_key_2222
+cb_init	3	60	1
+exec	1015	1	deepseek:m0,gemini:m1,gemini:m2,groq:m3	ok:520:283:b520;ok:422:204:b422;ok:408:61:b408;ok:302:154:b302;ok:200:96:b200;ok:504:384:b504;ok:404:314:b404;ok:200:469:b200
+exec	1030	1	deepseek:m0,groq:m1,deepseek:m2,gemini:m3	err:boom_4;ok:503:200:b503;ok:422:404:b422;err:boom_91;err:boom_42;ok:403:211:b403;err:boom_7;ok:302:15:b302
+exec	1100	1	deepseek:m0,groq:m1,deepseek:m2,openai:m3	ok:500:398:b500;err:boom_76;err:boom_50;ok:401:242:b401;ok:520:354:b520;ok:200:313:b200;ok:429:231:b429;ok:502:167:b502
+exec	1170	0	openai:m0,openrouter:m1,gemini:m2	err:boom_80;ok:503:163:b503;ok:500:289:b500;err:boom_81;ok:520:205:b520;ok:503:203:b503
+exec	1205	1	deepseek:m0,mistral:m1,groq:m2,mistral:m3	ok:429:130:b429;ok:200:477:b200;ok:502:151:b502;ok:302:454:b302;ok:503:199:b503;err:boom_66;ok:401:265:b401;ok:422:210:b422
+exec	1206	1	openai:m0	ok:520:323:b520;ok:422:140:b422
+exec	1207	1	deepseek:m0,openai:m1	ok:502:100:b502;ok:502:207:b502;err:boom_96;ok:408:7:b408
+cb_state	gemini
+rotate	gemini	m0	ok:429:1:r429;ok:401:1:r401;ok:403:1:r403;ok:403:1:r403
+exec	1262	1	deepseek:m0,mistral:m1	ok:302:467:b302;ok:500:189:b500;ok:404:180:b404;ok:201:430:b201
+exec	1263	1	openai:m0,groq:m1	err:boom_7;ok:520:174:b520;ok:422:433:b422;err:boom_46
+cb_state	openrouter
+exec	1269	1	mistral:m0	ok:201:470:b201;ok:200:327:b200
+exec	1269	0	deepseek:m0,groq:m1	ok:200:481:b200;ok:429:336:b429;ok:401:149:b401;ok:403:303:b403
+rotate	groq	m0	err:net;ok:403:1:r403;ok:500:1:r500;ok:403:1:r403	GROQ_API_KEY=groq_key_111111,groq_key_222222
+exec	1344	1	openai:m0,groq:m1,openrouter:m2	ok:503:246:b503;ok:429:419:b429;ok:401:24:b401;err:boom_36;ok:422:347:b422;err:boom_91
+rotate	kilo	m0	ok:403:1:r403;ok:403:1:r403;ok:403:1:r403;err:net	KILO_API_KEY=kilo_key_111111,kilo_key_222222	KILO_API_KEY_MONITOR=kilo_mon_999999
+exec	1380	1	mistral:m0,deepseek:m1,mistral:m2	ok:403:498:b403;ok:404:209:b404;ok:400:113:b400;ok:422:235:b422;ok:302:421:b302;ok:520:170:b520
+cb_state	groq
+exec	1485	1	groq:m0	ok:520:49:b520;err:boom_75
+exec	1500	1	openrouter:m0,openai:m1	ok:429:314:b429;ok:502:15:b502;ok:200:21:b200;err:boom_72
+rotate	openai	m0	ok:400:1:r400;err:net;ok:429:1:r429;err:net	OPENAI_API_KEY_2='openai_key_333333'	OPENAI_API_KEY_MONITOR=openai_mon_999999
+rotate	groq	m0	ok:401:1:r401;err:net;ok:401:1:r401;err:net	GROQ_API_KEY=groq_key_111111,groq_key_222222
+cb_state	deepseek
+exec	1550	0	openai:m0,mistral:m1,groq:m2	ok:302:486:b302;err:boom_12;ok:520:455:b520;ok:200:246:b200;ok:520:434:b520;ok:404:124:b404
+exec	1555	1	gemini:m0,mistral:m1,gemini:m2,openrouter:m3	err:boom_59;err:boom_56;ok:422:191:b422;err:boom_97;err:boom_47;ok:403:87:b403;err:boom_80;ok:400:59:b400
+exec	1556	1	mistral:m0,gemini:m1,groq:m2,openai:m3	err:boom_68;ok:403:287:b403;ok:404:341:b404;ok:408:445:b408;err:boom_60;ok:403:489:b403;ok:503:134:b503;ok:520:79:b520
+exec	1556	0	deepseek:m0	ok:403:300:b403;ok:408:108:b408
+exec	1557	1	openrouter:m0,groq:m1,openai:m2,mistral:m3	ok:503:202:b503;ok:500:180:b500;ok:404:83:b404;err:boom_83;ok:302:396:b302;err:boom_62;err:boom_89;ok:302:253:b302
+exec	1592	1	deepseek:m0,openrouter:m1,mistral:m2,groq:m3	ok:403:174:b403;ok:302:389:b302;ok:400:18:b400;ok:429:90:b429;ok:500:233:b500;ok:502:143:b502;ok:520:318:b520;ok:503:230:b503
+exec	1662	1	groq:m0,groq:m1	ok:408:354:b408;ok:400:25:b400;ok:429:285:b429;ok:403:11:b403
+exec	1697	1	mistral:m0,mistral:m1,openai:m2	ok:200:339:b200;ok:400:227:b400;ok:520:162:b520;ok:520:220:b520;ok:403:183:b403;err:boom_88
+exec	1712	1	openai:m0,openai:m1,groq:m2,mistral:m3	err:boom_67;ok:504:387:b504;err:boom_56;ok:201:284:b201;ok:401:310:b401;err:boom_61;ok:504:289:b504;err:boom_30
+rotate	openai	m0	ok:403:1:r403;err:net;ok:401:1:r401;ok:403:1:r403	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'	OPENAI_API_KEY_MONITOR=openai_mon_999999
+exec	1797	1	deepseek:m0,openai:m1,groq:m2,groq:m3	err:boom_37;ok:429:56:b429;ok:403:148:b403;ok:500:143:b500;ok:504:172:b504;ok:408:235:b408;ok:408:431:b408;ok:503:218:b503
+exec	1798	0	openai:m0,gemini:m1,openai:m2	ok:502:278:b502;err:boom_12;err:boom_30;ok:504:438:b504;err:boom_98;ok:404:317:b404
+cb_state	gemini
+exec	1833	1	groq:m0,openrouter:m1,openrouter:m2,gemini:m3	err:boom_65;err:boom_36;ok:429:410:b429;ok:200:267:b200;ok:403:321:b403;ok:400:379:b400;ok:422:469:b422;err:boom_83
+exec	1838	1	gemini:m0	err:boom_86;ok:504:292:b504
+exec	1839	1	deepseek:m0	ok:422:62:b422;ok:200:379:b200
+rotate	gemini	m0	ok:200:1:r200;err:net;err:net;ok:400:1:r400	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222	GEMINI_API_KEY_2='gemini_key_333333'
+exec	1844	1	deepseek:m0,deepseek:m1	ok:422:377:b422;ok:504:60:b504;ok:201:235:b201;ok:403:340:b403
+exec	1849	1	gemini:m0,groq:m1,gemini:m2,openai:m3	err:boom_6;ok:422:40:b422;err:boom_85;ok:201:101:b201;ok:404:113:b404;ok:201:213:b201;ok:520:245:b520;err:boom_96
+cb_state	mistral
+cb_state	groq
+exec	1894	1	openrouter:m0,mistral:m1,openrouter:m2	err:boom_65;ok:500:478:b500;ok:503:265:b503;err:boom_60;ok:400:179:b400;ok:400:426:b400
+exec	1929	0	openai:m0	err:boom_9;ok:403:431:b403
+exec	1934	1	openrouter:m0,openai:m1,gemini:m2,mistral:m3	ok:404:30:b404;ok:400:122:b400;ok:502:276:b502;ok:401:405:b401;ok:401:57:b401;err:boom_99;ok:403:432:b403;ok:504:296:b504
+cb_state	deepseek
+exec	2005	1	groq:m0,openrouter:m1,mistral:m2,openrouter:m3	ok:502:307:b502;ok:403:173:b403;err:boom_81;ok:502:142:b502;ok:504:327:b504;ok:404:159:b404;ok:422:269:b422;err:boom_59
+exec	2010	1	mistral:m0	ok:502:444:b502;ok:429:408:b429
+cb_state	mistral
+exec	2020	1	mistral:m0	ok:500:78:b500;ok:502:381:b502
+exec	2021	1	gemini:m0,openrouter:m1,deepseek:m2	ok:401:339:b401;err:boom_81;ok:502:224:b502;ok:408:279:b408;ok:200:473:b200;err:boom_30
+cb_state	gemini
+exec	2126	1	openai:m0,groq:m1	ok:429:327:b429;ok:408:323:b408;err:boom_43;ok:404:452:b404
+cb_state	deepseek
+exec	2131	1	openai:m0,openrouter:m1	ok:401:197:b401;ok:400:306:b400;err:boom_49;ok:404:492:b404
+exec	2201	1	openai:m0	ok:504:27:b504;ok:403:175:b403
+exec	2206	1	gemini:m0,openrouter:m1,groq:m2,deepseek:m3	err:boom_52;ok:422:488:b422;ok:400:465:b400;ok:401:124:b401;ok:200:265:b200;ok:401:492:b401;ok:503:97:b503;ok:408:370:b408
+exec	2276	1	openai:m0,deepseek:m1	ok:400:278:b400;ok:403:141:b403;ok:503:320:b503;ok:200:324:b200
+exec	2291	0	groq:m0,mistral:m1	ok:502:455:b502;ok:401:263:b401;ok:504:445:b504;ok:502:352:b502
+exec	2326	0	groq:m0,deepseek:m1,mistral:m2,deepseek:m3	err:boom_64;ok:400:259:b400;ok:520:155:b520;ok:400:338:b400;ok:429:115:b429;ok:401:27:b401;err:boom_56;ok:200:38:b200
+exec	2361	0	openrouter:m0,openai:m1,deepseek:m2	ok:503:319:b503;ok:403:291:b403;ok:400:188:b400;ok:500:59:b500;ok:200:332:b200;ok:502:186:b502
+exec	2366	1	openrouter:m0,gemini:m1,openai:m2,deepseek:m3	ok:401:477:b401;ok:408:144:b408;ok:429:288:b429;ok:429:7:b429;ok:201:261:b201;ok:401:455:b401;err:boom_96;ok:403:335:b403
+exec	2371	1	mistral:m0,groq:m1	err:boom_87;ok:302:121:b302;err:boom_27;ok:500:411:b500
+exec	2386	1	deepseek:m0,mistral:m1,openrouter:m2	ok:503:319:b503;err:boom_49;ok:429:396:b429;ok:503:436:b503;ok:403:214:b403;ok:404:371:b404
+exec	2456	1	mistral:m0,openrouter:m1	ok:200:398:b200;ok:422:325:b422;ok:408:289:b408;ok:401:390:b401
+cb_state	gemini
+exec	2456	1	gemini:m0,openai:m1,groq:m2	ok:520:84:b520;err:boom_73;ok:504:159:b504;err:boom_82;ok:429:147:b429;ok:520:133:b520
+exec	2526	1	openrouter:m0,groq:m1,deepseek:m2,mistral:m3	ok:201:247:b201;ok:403:217:b403;ok:404:435:b404;ok:502:252:b502;ok:200:303:b200;ok:400:223:b400;ok:400:286:b400;ok:201:173:b201
+exec	2541	0	deepseek:m0,deepseek:m1,openai:m2,gemini:m3	ok:520:230:b520;ok:302:151:b302;err:boom_86;err:boom_91;err:boom_91;ok:200:200:b200;ok:520:163:b520;err:boom_18
+cb_state	openai
+exec	2542	1	groq:m0,gemini:m1,deepseek:m2,openai:m3	ok:429:139:b429;err:boom_96;ok:200:57:b200;ok:201:260:b201;ok:502:261:b502;ok:200:26:b200;err:boom_7;ok:400:324:b400
+exec	2577	1	gemini:m0	ok:404:8:b404;ok:403:99:b403
+exec	2612	1	groq:m0,mistral:m1	err:boom_85;err:boom_96;ok:502:364:b502;ok:302:252:b302
+exec	2627	1	deepseek:m0,deepseek:m1,mistral:m2	ok:408:370:b408;err:boom_46;ok:401:254:b401;err:boom_46;err:boom_29;ok:520:109:b520
+exec	2627	1	mistral:m0,mistral:m1,mistral:m2,mistral:m3	ok:200:295:b200;ok:401:119:b401;ok:201:364:b201;err:boom_71;ok:504:500:b504;ok:302:483:b302;ok:400:244:b400;ok:503:120:b503
+exec	2697	1	openrouter:m0,openrouter:m1	ok:200:97:b200;ok:503:128:b503;ok:408:497:b408;ok:503:139:b503
+exec	2712	0	groq:m0	ok:400:128:b400;ok:302:478:b302
+exec	2727	0	groq:m0,gemini:m1,openai:m2	err:boom_10;ok:200:2:b200;ok:500:473:b500;ok:200:325:b200;ok:403:196:b403;ok:504:83:b504
+exec	2732	1	groq:m0,gemini:m1,openai:m2,groq:m3	ok:302:129:b302;err:boom_60;ok:201:105:b201;ok:404:384:b404;ok:503:404:b503;ok:429:396:b429;err:boom_59;ok:200:308:b200
+exec	2802	1	gemini:m0	err:boom_6;err:boom_73
+exec	2802	1	gemini:m0	ok:200:388:b200;ok:408:419:b408
+exec	2807	1	deepseek:m0,openai:m1,openrouter:m2,openai:m3	err:boom_9;err:boom_43;ok:302:408:b302;ok:401:71:b401;err:boom_80;err:boom_35;ok:404:470:b404;ok:408:247:b408
+exec	2822	0	gemini:m0,mistral:m1,groq:m2	ok:502:229:b502;ok:200:7:b200;ok:403:306:b403;ok:504:202:b504;ok:403:105:b403;err:boom_17
+exec	2837	1	openrouter:m0	ok:408:172:b408;ok:520:166:b520
+exec	2852	1	openai:m0,openrouter:m1,mistral:m2	ok:404:462:b404;ok:500:314:b500;ok:401:168:b401;ok:201:206:b201;ok:401:260:b401;ok:422:460:b422
+cb_state	mistral
+cb_state	groq
+cb_init	1	30	1
+rotate	openai	m0	err:net;ok:401:1:r401;ok:403:1:r403;ok:400:1:r400	OPENAI_API_KEY=openai_key_111111,openai_key_222222
+rotate	cohere	m0	ok:400:1:r400;ok:500:1:r500;err:net;ok:500:1:r500	COHERE_API_KEY=cohere_key_111111,cohere_key_222222
+rotate	cohere	m0	ok:401:1:r401;ok:429:1:r429;err:net;ok:200:1:r200	COHERE_API_KEY_MONITOR=cohere_mon_999999
+exec	2175	1	groq:m0,openai:m1,openai:m2,openai:m3	err:boom_21;ok:404:16:b404;ok:422:13:b422;ok:401:63:b401;ok:408:124:b408;ok:404:226:b404;ok:404:461:b404;err:boom_93
+exec	2245	1	openrouter:m0	ok:504:239:b504;err:boom_98
+exec	2260	1	openrouter:m0	ok:429:136:b429;ok:502:242:b502
+cb_state	gemini
+rotate	cohere	m0	ok:401:1:r401;err:net;ok:500:1:r500;ok:500:1:r500	COHERE_API_KEY_2='cohere_key_333333'	COHERE_API_KEY_MONITOR=cohere_mon_999999
+cb_state	gemini
+exec	2331	1	openrouter:m0,mistral:m1,openrouter:m2	err:boom_37;ok:200:419:b200;ok:400:408:b400;err:boom_6;ok:429:39:b429;ok:200:91:b200
+exec	2331	1	deepseek:m0,deepseek:m1,deepseek:m2	ok:520:471:b520;err:boom_9;ok:400:282:b400;err:boom_37;ok:422:267:b422;ok:302:244:b302
+exec	2401	1	gemini:m0,mistral:m1,openrouter:m2	ok:400:172:b400;ok:422:294:b422;ok:302:213:b302;ok:401:130:b401;ok:201:268:b201;ok:404:188:b404
+exec	2471	0	deepseek:m0,mistral:m1	ok:400:227:b400;ok:200:478:b200;ok:404:260:b404;ok:200:347:b200
+exec	2471	1	openai:m0	err:boom_81;ok:400:203:b400
+cb_state	mistral
+exec	2511	1	openai:m0,openrouter:m1,groq:m2,openrouter:m3	ok:400:333:b400;err:boom_58;err:boom_61;ok:200:94:b200;ok:302:239:b302;ok:503:20:b503;ok:200:86:b200;ok:429:467:b429
+exec	2526	1	deepseek:m0	ok:503:191:b503;ok:408:212:b408
+exec	2526	1	openrouter:m0	err:boom_30;ok:400:64:b400
+exec	2526	1	openrouter:m0,groq:m1,openrouter:m2	err:boom_51;err:boom_26;ok:201:24:b201;ok:503:259:b503;ok:201:215:b201;ok:200:303:b200
+exec	2527	1	openai:m0	ok:520:50:b520;ok:502:293:b502
+exec	2542	1	groq:m0	ok:302:80:b302;ok:502:498:b502
+exec	2612	1	deepseek:m0,gemini:m1,groq:m2	ok:201:20:b201;ok:504:332:b504;ok:504:394:b504;ok:408:184:b408;ok:520:432:b520;ok:200:287:b200
+exec	2612	1	openai:m0,openrouter:m1	ok:422:264:b422;ok:200:3:b200;ok:429:241:b429;ok:503:127:b503
+rotate	kilo	m0	ok:400:1:r400;ok:403:1:r403;ok:200:1:r200;ok:403:1:r403	KILO_API_KEY=kilo_key_111111,kilo_key_222222
+exec	2652	1	groq:m0	err:boom_72;ok:401:17:b401
+exec	2652	1	openrouter:m0	ok:502:170:b502;ok:200:318:b200
+exec	2652	1	groq:m0,openai:m1,openai:m2,mistral:m3	err:boom_79;ok:200:278:b200;ok:200:387:b200;ok:302:227:b302;ok:200:403:b200;ok:201:417:b201;ok:404:332:b404;ok:403:410:b403
+exec	2667	0	mistral:m0,groq:m1,groq:m2,deepseek:m3	ok:302:366:b302;ok:429:401:b429;err:boom_27;ok:408:347:b408;ok:200:133:b200;ok:404:293:b404;ok:422:227:b422;ok:200:167:b200
+rotate	gemini	m0	ok:200:1:r200;ok:200:1:r200;ok:429:1:r429;ok:401:1:r401	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222	GEMINI_API_KEY_MONITOR=gemini_mon_999999
+exec	2742	0	mistral:m0,groq:m1	ok:503:60:b503;ok:401:315:b401;ok:520:52:b520;ok:502:211:b502
+exec	2812	1	deepseek:m0,openrouter:m1	ok:302:475:b302;err:boom_39;ok:302:60:b302;ok:404:486:b404
+exec	2817	1	openai:m0,mistral:m1,openai:m2,openrouter:m3	ok:201:300:b201;ok:408:440:b408;err:boom_55;ok:403:331:b403;ok:520:67:b520;ok:401:471:b401;ok:400:238:b400;err:boom_23
+exec	2852	0	groq:m0,mistral:m1,groq:m2	ok:400:157:b400;ok:503:44:b503;ok:502:470:b502;err:boom_67;ok:503:126:b503;ok:201:253:b201
+cb_state	mistral
+exec	2902	1	groq:m0,groq:m1	ok:404:400:b404;ok:403:251:b403;ok:408:469:b408;ok:403:383:b403
+exec	2937	1	mistral:m0,openai:m1,mistral:m2,deepseek:m3	ok:302:412:b302;err:boom_18;err:boom_80;ok:429:304:b429;ok:401:388:b401;ok:201:239:b201;ok:422:308:b422;ok:302:62:b302
+exec	2972	1	mistral:m0,groq:m1,deepseek:m2,deepseek:m3	ok:401:369:b401;ok:429:129:b429;ok:520:474:b520;ok:400:445:b400;ok:502:404:b502;err:boom_57;ok:400:326:b400;ok:422:102:b422
+exec	3042	0	openrouter:m0,groq:m1	ok:200:325:b200;ok:400:106:b400;err:boom_15;ok:200:63:b200
+exec	3043	1	mistral:m0,mistral:m1	err:boom_87;ok:201:453:b201;err:boom_15;ok:404:240:b404
+exec	3048	1	openrouter:m0,gemini:m1,groq:m2	ok:200:333:b200;err:boom_16;err:boom_85;ok:404:433:b404;ok:422:126:b422;ok:302:367:b302
+exec	3053	0	deepseek:m0,groq:m1	ok:500:263:b500;err:boom_42;ok:422:187:b422;err:boom_99
+cb_state	groq
+exec	3058	0	openai:m0,openrouter:m1,groq:m2	ok:502:355:b502;ok:502:420:b502;ok:403:239:b403;ok:201:199:b201;ok:201:212:b201;ok:200:343:b200
+exec	3063	1	openrouter:m0,openrouter:m1,openrouter:m2	err:boom_58;ok:302:250:b302;err:boom_9;ok:200:350:b200;ok:400:110:b400;err:boom_92
+rotate	openai	m0	ok:401:1:r401;ok:200:1:r200;ok:400:1:r400;ok:429:1:r429	OPENAI_API_KEY=openai_key_111111,openai_key_222222
+exec	3099	1	openrouter:m0,groq:m1,gemini:m2	ok:500:80:b500;ok:200:251:b200;err:boom_7;ok:201:288:b201;err:boom_70;ok:500:89:b500
+cb_state	openai
+exec	3170	0	deepseek:m0	ok:401:403:b401;ok:400:246:b400
+exec	3171	1	openai:m0,gemini:m1,openai:m2,openrouter:m3	ok:403:272:b403;ok:302:119:b302;ok:429:328:b429;ok:200:493:b200;err:boom_57;ok:429:57:b429;ok:200:311:b200;err:boom_65
+exec	3171	1	gemini:m0	ok:404:190:b404;ok:504:317:b504
+exec	3186	1	groq:m0,gemini:m1,openai:m2	ok:502:387:b502;ok:520:366:b520;ok:302:455:b302;ok:422:188:b422;ok:302:357:b302;ok:400:271:b400
+rotate	kilo	m0	err:net;ok:429:1:r429;err:net;err:net
+exec	3216	1	gemini:m0,openrouter:m1	ok:400:410:b400;ok:403:94:b403;ok:200:54:b200;ok:400:106:b400
+exec	3221	1	openai:m0,groq:m1	err:boom_93;ok:504:454:b504;ok:500:427:b500;ok:502:331:b502
+exec	3236	1	gemini:m0,deepseek:m1,openrouter:m2,openrouter:m3	ok:502:387:b502;ok:400:442:b400;ok:500:202:b500;ok:422:422:b422;ok:520:438:b520;ok:503:272:b503;err:boom_93;ok:503:175:b503
+exec	3241	1	openai:m0	ok:401:442:b401;ok:403:486:b403
+exec	3256	1	deepseek:m0,deepseek:m1	err:boom_16;ok:201:294:b201;ok:403:454:b403;err:boom_10
+exec	3291	0	openai:m0,groq:m1	err:boom_53;ok:302:380:b302;ok:403:499:b403;err:boom_34
+exec	3291	1	openrouter:m0,openai:m1,deepseek:m2,deepseek:m3	ok:500:106:b500;ok:403:486:b403;err:boom_78;ok:504:139:b504;err:boom_65;err:boom_44;ok:503:380:b503;ok:201:232:b201
+exec	3296	1	openrouter:m0,groq:m1,groq:m2	ok:408:80:b408;ok:502:7:b502;ok:403:351:b403;ok:422:400:b422;ok:408:28:b408;err:boom_53
+exec	3296	1	gemini:m0,gemini:m1	err:boom_2;ok:422:231:b422;ok:503:288:b503;ok:408:15:b408
+exec	3366	1	openrouter:m0,mistral:m1,openai:m2,mistral:m3	ok:500:266:b500;ok:201:397:b201;ok:504:132:b504;ok:502:6:b502;ok:201:449:b201;ok:401:267:b401;ok:404:199:b404;ok:302:456:b302
+exec	3371	1	deepseek:m0,groq:m1	ok:200:398:b200;ok:504:338:b504;ok:504:62:b504;err:boom_32
+rotate	kilo	m0	ok:200:1:r200;ok:401:1:r401;err:net;ok:403:1:r403	KILO_API_KEY_MONITOR=kilo_mon_999999
+rotate	kilo	m0	err:net;ok:400:1:r400;ok:429:1:r429;err:net	KILO_API_KEY=kilo_key_111111,kilo_key_222222	KILO_API_KEY_MONITOR=kilo_mon_999999
+exec	3476	0	openai:m0,mistral:m1	ok:400:477:b400;ok:401:128:b401;ok:500:292:b500;ok:504:373:b504
+exec	3546	0	gemini:m0,gemini:m1	ok:504:75:b504;ok:200:231:b200;err:boom_20;ok:401:409:b401
+exec	3616	1	openrouter:m0,deepseek:m1,openrouter:m2	err:boom_40;ok:422:232:b422;ok:302:285:b302;ok:200:397:b200;ok:201:443:b201;ok:200:15:b200
+exec	3631	0	groq:m0,openrouter:m1,mistral:m2,groq:m3	ok:429:213:b429;err:boom_85;ok:520:266:b520;ok:504:446:b504;ok:200:62:b200;ok:502:135:b502;ok:201:283:b201;ok:503:297:b503
+exec	3701	0	gemini:m0	ok:500:289:b500;ok:404:378:b404
+exec	3701	1	openai:m0,openai:m1,openai:m2	err:boom_61;err:boom_89;ok:520:314:b520;ok:429:357:b429;ok:200:58:b200;ok:500:287:b500
+exec	3706	1	gemini:m0,groq:m1,mistral:m2,gemini:m3	ok:500:170:b500;err:boom_89;err:boom_77;ok:302:466:b302;err:boom_79;ok:400:237:b400;ok:200:433:b200;err:boom_83
+exec	3721	1	openai:m0,openrouter:m1,openrouter:m2	err:boom_12;ok:520:212:b520;ok:503:281:b503;err:boom_91;err:boom_42;ok:400:270:b400
+exec	3721	1	groq:m0,mistral:m1,groq:m2,deepseek:m3	ok:422:36:b422;err:boom_95;ok:302:307:b302;ok:500:251:b500;err:boom_91;ok:504:134:b504;ok:400:201:b400;ok:200:279:b200
+exec	3722	1	mistral:m0	err:boom_94;ok:429:419:b429
+rotate	groq	m0	ok:429:1:r429;ok:500:1:r500;ok:200:1:r200;ok:400:1:r400	GROQ_API_KEY=groq_key_111111,groq_key_222222	GROQ_API_KEY_2='groq_key_333333'	GROQ_API_KEY_MONITOR=groq_mon_999999
+exec	3757	1	gemini:m0,openai:m1,openai:m2	ok:504:284:b504;ok:422:403:b422;ok:302:306:b302;ok:502:410:b502;err:boom_28;ok:401:77:b401
+cb_state	mistral
+exec	3787	1	mistral:m0,groq:m1	err:boom_41;err:boom_72;ok:200:58:b200;ok:500:37:b500
+exec	3792	1	openrouter:m0,gemini:m1,openai:m2,deepseek:m3	err:boom_76;ok:400:202:b400;ok:503:86:b503;ok:200:4:b200;ok:201:300:b201;err:boom_36;ok:504:255:b504;ok:400:105:b400
+exec	3827	0	groq:m0,deepseek:m1	err:boom_44;ok:403:293:b403;err:boom_80;err:boom_90
+exec	3828	1	gemini:m0,mistral:m1,openrouter:m2,gemini:m3	ok:400:282:b400;ok:429:203:b429;ok:201:321:b201;err:boom_39;ok:422:238:b422;ok:401:480:b401;ok:403:169:b403;err:boom_96
+exec	3898	0	mistral:m0,deepseek:m1	ok:200:130:b200;ok:200:295:b200;ok:520:71:b520;ok:500:56:b500
+exec	3899	0	groq:m0,groq:m1,openrouter:m2	ok:422:182:b422;ok:408:100:b408;err:boom_54;ok:422:258:b422;ok:400:248:b400;ok:503:155:b503
+cb_state	openrouter
+exec	3949	1	groq:m0	ok:429:416:b429;err:boom_90
+exec	3949	0	gemini:m0,openrouter:m1,openrouter:m2,deepseek:m3	ok:503:39:b503;err:boom_25;ok:422:68:b422;ok:502:326:b502;ok:201:95:b201;ok:200:304:b200;err:boom_79;ok:504:269:b504
+exec	4019	1	groq:m0,deepseek:m1	ok:200:44:b200;ok:403:113:b403;ok:504:219:b504;err:boom_50
+rotate	groq	m0	err:net;ok:429:1:r429;ok:400:1:r400;ok:500:1:r500
+cb_state	deepseek
+cb_init	3	30	1
+exec	3000	1	deepseek:m0,openrouter:m1,groq:m2	ok:401:203:b401;ok:200:127:b200;ok:520:176:b520;ok:408:300:b408;ok:503:270:b503;ok:200:178:b200
+exec	3015	1	openrouter:m0,gemini:m1,openai:m2,openrouter:m3	err:boom_75;ok:302:467:b302;err:boom_34;ok:500:223:b500;ok:201:456:b201;ok:500:260:b500;ok:200:88:b200;ok:401:60:b401
+cb_state	openrouter
+exec	3090	0	openai:m0,openrouter:m1,mistral:m2	ok:429:106:b429;ok:422:405:b422;err:boom_16;ok:422:275:b422;ok:400:378:b400;err:boom_55
+exec	3095	0	gemini:m0	ok:500:400:b500;ok:500:62:b500
+exec	3110	0	gemini:m0,groq:m1,deepseek:m2,deepseek:m3	ok:403:156:b403;err:boom_92;ok:201:298:b201;ok:200:142:b200;ok:403:30:b403;ok:502:242:b502;ok:200:129:b200;err:boom_29
+exec	3180	1	mistral:m0	err:boom_61;ok:200:40:b200
+exec	3250	0	mistral:m0,gemini:m1	ok:500:365:b500;ok:500:304:b500;ok:400:234:b400;ok:200:372:b200
+exec	3285	1	mistral:m0	ok:429:329:b429;err:boom_79
+cb_state	mistral
+rotate	kilo	m0	ok:429:1:r429;ok:400:1:r400;err:net;err:net	KILO_API_KEY=kilo_key_111111,kilo_key_222222
+exec	3321	1	openai:m0,mistral:m1,openai:m2,openrouter:m3	ok:200:180:b200;ok:429:500:b429;ok:500:346:b500;ok:429:373:b429;ok:408:449:b408;ok:503:252:b503;ok:429:102:b429;ok:500:176:b500
+exec	3336	1	deepseek:m0,groq:m1,gemini:m2	err:boom_24;ok:200:395:b200;ok:500:495:b500;ok:502:431:b502;ok:503:107:b503;ok:201:427:b201
+exec	3406	1	openai:m0,mistral:m1,mistral:m2,openrouter:m3	ok:404:293:b404;ok:520:37:b520;err:boom_82;ok:401:498:b401;err:boom_83;ok:422:476:b422;ok:400:278:b400;ok:520:88:b520
+exec	3476	1	groq:m0	err:boom_52;err:boom_43
+rotate	gemini	m0	ok:403:1:r403;ok:429:1:r429;ok:403:1:r403;err:net	GEMINI_API_KEY_2='gemini_key_333333'	GEMINI_API_KEY_MONITOR=gemini_mon_999999
+exec	3482	1	openai:m0,openai:m1,mistral:m2	ok:200:149:b200;ok:500:250:b500;ok:200:126:b200;ok:403:234:b403;ok:502:388:b502;ok:502:310:b502
+exec	3482	0	openrouter:m0,mistral:m1,groq:m2,openai:m3	ok:400:90:b400;err:boom_15;err:boom_49;err:boom_67;ok:401:227:b401;ok:520:437:b520;ok:200:171:b200;err:boom_20
+exec	3482	1	gemini:m0,mistral:m1	ok:520:261:b520;err:boom_28;err:boom_69;ok:422:307:b422
+rotate	openai	m0	ok:500:1:r500;err:net;ok:429:1:r429;ok:403:1:r403	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'	OPENAI_API_KEY_MONITOR=openai_mon_999999
+cb_state	groq
+exec	3498	0	deepseek:m0,mistral:m1,openrouter:m2	ok:200:51:b200;ok:408:326:b408;ok:503:151:b503;ok:201:2:b201;ok:302:63:b302;ok:422:225:b422
+exec	3503	1	openrouter:m0,mistral:m1,groq:m2,openai:m3	ok:400:495:b400;ok:404:67:b404;ok:429:392:b429;ok:404:283:b404;err:boom_58;ok:503:211:b503;err:boom_76;ok:200:46:b200
+exec	3503	1	mistral:m0,openai:m1,deepseek:m2,mistral:m3	ok:502:219:b502;ok:302:359:b302;ok:200:326:b200;ok:302:63:b302;err:boom_67;ok:200:457:b200;ok:503:325:b503;ok:503:42:b503
+exec	3503	1	openai:m0,deepseek:m1,groq:m2,openrouter:m3	ok:404:164:b404;err:boom_21;ok:404:258:b404;ok:422:113:b422;err:boom_84;ok:302:181:b302;err:boom_61;err:boom_39
+exec	3503	1	gemini:m0,openai:m1,openrouter:m2	ok:504:116:b504;err:boom_87;ok:422:2:b422;ok:503:279:b503;err:boom_6;ok:200:145:b200
+rotate	gemini	m0	ok:500:1:r500;ok:200:1:r200;ok:200:1:r200;ok:200:1:r200	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222	GEMINI_API_KEY_MONITOR=gemini_mon_999999
+exec	3519	1	openai:m0	ok:502:42:b502;ok:422:264:b422
+cb_state	groq
+exec	3520	1	openai:m0	ok:520:26:b520;ok:500:346:b500
+rotate	cohere	m0	err:net;ok:403:1:r403;ok:400:1:r400;err:net	COHERE_API_KEY_2='cohere_key_333333'
+exec	3560	1	openai:m0,deepseek:m1,deepseek:m2	ok:422:304:b422;err:boom_35;ok:401:178:b401;err:boom_10;ok:503:324:b503;ok:403:144:b403
+cb_state	openrouter
+rotate	groq	m0	ok:500:1:r500;ok:429:1:r429;err:net;ok:401:1:r401	GROQ_API_KEY=groq_key_111111,groq_key_222222	GROQ_API_KEY_2='groq_key_333333'
+exec	3600	1	deepseek:m0	ok:429:232:b429;ok:200:217:b200
+exec	3670	1	gemini:m0,openrouter:m1	ok:502:357:b502;err:boom_39;ok:403:318:b403;err:boom_41
+exec	3705	1	openrouter:m0,openrouter:m1,groq:m2,openrouter:m3	ok:201:288:b201;ok:401:84:b401;ok:429:165:b429;ok:520:221:b520;err:boom_1;ok:404:353:b404;ok:401:167:b401;ok:520:210:b520
+exec	3775	1	gemini:m0,deepseek:m1,groq:m2,deepseek:m3	ok:404:475:b404;ok:200:368:b200;ok:520:384:b520;err:boom_92;ok:403:294:b403;ok:500:237:b500;ok:408:81:b408;ok:422:14:b422
+exec	3776	1	deepseek:m0,mistral:m1,groq:m2	ok:520:227:b520;ok:200:51:b200;ok:200:15:b200;ok:500:432:b500;err:boom_84;ok:504:8:b504
+cb_state	openrouter
+exec	3851	1	deepseek:m0,deepseek:m1,openai:m2	ok:401:390:b401;ok:500:438:b500;ok:502:381:b502;err:boom_94;ok:503:213:b503;err:boom_85
+exec	3851	1	deepseek:m0,deepseek:m1	ok:503:103:b503;ok:403:376:b403;err:boom_76;err:boom_18
+exec	3921	1	groq:m0,deepseek:m1	err:boom_58;ok:401:121:b401;err:boom_50;err:boom_34
+exec	3991	1	gemini:m0,openrouter:m1	err:boom_37;err:boom_72;ok:422:77:b422;ok:500:74:b500
+cb_state	gemini
+rotate	kilo	m0	ok:401:1:r401;ok:403:1:r403;ok:200:1:r200;ok:401:1:r401
+cb_state	openrouter
+exec	4141	1	gemini:m0,groq:m1	err:boom_90;err:boom_32;ok:200:5:b200;ok:408:321:b408
+exec	4146	1	openrouter:m0	ok:200:324:b200;ok:502:366:b502
+exec	4216	1	openrouter:m0,openai:m1,openrouter:m2,gemini:m3	ok:503:254:b503;ok:200:429:b200;ok:502:189:b502;err:boom_63;ok:500:480:b500;ok:520:309:b520;ok:503:374:b503;ok:503:500:b503
+exec	4221	1	mistral:m0	err:boom_50;ok:302:233:b302
+rotate	cohere	m0	ok:429:1:r429;ok:429:1:r429;ok:200:1:r200;ok:403:1:r403	COHERE_API_KEY=cohere_key_111111,cohere_key_222222
+exec	4226	1	openai:m0	ok:404:232:b404;ok:520:323:b520
+exec	4241	1	gemini:m0	ok:403:437:b403;ok:422:329:b422
+exec	4256	1	openrouter:m0,gemini:m1	err:boom_91;ok:302:68:b302;err:boom_85;ok:429:438:b429
+exec	4256	1	openai:m0,gemini:m1	ok:429:376:b429;ok:302:60:b302;ok:429:203:b429;err:boom_71
+exec	4326	1	deepseek:m0,groq:m1,gemini:m2,deepseek:m3	ok:429:233:b429;err:boom_49;ok:404:106:b404;ok:502:438:b502;ok:500:411:b500;ok:200:498:b200;err:boom_51;ok:201:411:b201
+exec	4396	1	mistral:m0,openai:m1	err:boom_68;ok:503:30:b503;ok:400:61:b400;ok:503:287:b503
+exec	4397	1	groq:m0	ok:201:164:b201;ok:403:180:b403
+exec	4412	1	deepseek:m0,openai:m1,openrouter:m2,openai:m3	err:boom_97;ok:400:194:b400;ok:504:263:b504;ok:422:10:b422;ok:302:59:b302;ok:422:479:b422;ok:302:130:b302;err:boom_73
+exec	4447	1	gemini:m0	err:boom_24;err:boom_83
+exec	4447	1	openrouter:m0	ok:400:266:b400;ok:404:232:b404
+cb_state	deepseek
+rotate	cohere	m0	ok:500:1:r500;ok:400:1:r400;ok:429:1:r429;ok:200:1:r200	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_2='cohere_key_333333'
+exec	4588	1	mistral:m0,groq:m1,openai:m2	ok:429:142:b429;ok:404:421:b404;err:boom_5;ok:201:102:b201;ok:200:275:b200;ok:404:92:b404
+exec	4593	1	groq:m0,mistral:m1	ok:200:408:b200;ok:503:324:b503;err:boom_61;ok:400:68:b400
+exec	4598	1	mistral:m0,groq:m1	ok:408:439:b408;ok:403:221:b403;err:boom_40;ok:520:32:b520
+exec	4668	1	openai:m0	ok:200:267:b200;ok:500:135:b500
+exec	4673	1	groq:m0,gemini:m1,groq:m2	ok:520:401:b520;ok:408:382:b408;ok:302:4:b302;ok:408:243:b408;ok:520:430:b520;ok:422:446:b422
+exec	4678	1	mistral:m0	ok:520:72:b520;ok:201:266:b201
+rotate	gemini	m0	ok:500:1:r500;ok:200:1:r200;err:net;err:net
+rotate	kilo	m0	err:net;err:net;ok:403:1:r403;ok:429:1:r429
+exec	4818	1	deepseek:m0,openai:m1,gemini:m2	ok:400:255:b400;ok:500:243:b500;ok:404:331:b404;ok:404:163:b404;ok:200:256:b200;ok:302:253:b302
+rotate	gemini	m0	ok:429:1:r429;err:net;err:net;err:net	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222
+exec	4823	0	mistral:m0,groq:m1,gemini:m2	ok:504:29:b504;ok:302:498:b302;ok:200:48:b200;ok:408:493:b408;ok:429:371:b429;ok:403:209:b403
+cb_state	gemini
+exec	4858	1	gemini:m0,deepseek:m1,gemini:m2	ok:502:304:b502;ok:503:266:b503;ok:403:383:b403;err:boom_12;ok:403:425:b403;ok:422:362:b422
+exec	4858	1	mistral:m0,gemini:m1,openai:m2	err:boom_64;ok:504:34:b504;ok:200:466:b200;err:boom_23;err:boom_75;ok:201:396:b201
+exec	4928	1	openrouter:m0,groq:m1,gemini:m2,openai:m3	err:boom_81;ok:429:253:b429;ok:404:335:b404;ok:429:178:b429;err:boom_99;ok:503:60:b503;ok:200:158:b200;ok:400:403:b400
+exec	4929	1	deepseek:m0,mistral:m1	err:boom_91;ok:200:266:b200;ok:422:475:b422;err:boom_6
+cb_state	mistral
+cb_state	openai
+exec	5001	1	openai:m0,mistral:m1	ok:404:308:b404;ok:429:52:b429;ok:403:220:b403;ok:504:46:b504
+cb_state	deepseek
+exec	5021	1	groq:m0,openai:m1,gemini:m2	ok:403:440:b403;ok:429:234:b429;ok:429:230:b429;err:boom_13;ok:401:402:b401;err:boom_27
+exec	5091	1	openai:m0,mistral:m1,openai:m2	ok:502:195:b502;ok:404:137:b404;ok:201:468:b201;ok:302:221:b302;ok:502:330:b502;ok:403:435:b403
+exec	5096	1	groq:m0,mistral:m1	err:boom_36;err:boom_47;ok:200:464:b200;ok:408:144:b408
+rotate	openai	m0	err:net;ok:400:1:r400;ok:429:1:r429;ok:500:1:r500	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'
+cb_state	groq
+rotate	openai	m0	err:net;ok:200:1:r200;ok:200:1:r200;err:net	OPENAI_API_KEY_MONITOR=openai_mon_999999
+cb_init	2	10	1
+cb_state	openrouter
+exec	4070	1	openai:m0,groq:m1	ok:200:203:b200;ok:422:387:b422;err:boom_32;err:boom_77
+rotate	groq	m0	ok:400:1:r400;err:net;ok:429:1:r429;ok:500:1:r500	GROQ_API_KEY=groq_key_111111,groq_key_222222
+exec	4106	1	gemini:m0,mistral:m1	ok:401:318:b401;ok:201:167:b201;ok:201:316:b201;err:boom_59
+exec	4141	0	gemini:m0	err:boom_82;ok:503:149:b503
+rotate	gemini	m0	ok:500:1:r500;ok:500:1:r500;ok:403:1:r403;ok:429:1:r429	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222	GEMINI_API_KEY_2='gemini_key_333333'
+cb_state	mistral
+exec	4158	1	mistral:m0	ok:500:210:b500;ok:302:339:b302
+cb_state	openrouter
+exec	4160	1	mistral:m0,openai:m1,deepseek:m2,gemini:m3	ok:503:314:b503;ok:520:39:b520;ok:404:91:b404;ok:302:331:b302;ok:201:279:b201;ok:404:324:b404;ok:400:394:b400;err:boom_1
+exec	4230	1	mistral:m0	ok:503:422:b503;ok:520:417:b520
+exec	4245	1	gemini:m0,gemini:m1,openai:m2	ok:500:20:b500;ok:400:43:b400;ok:500:74:b500;ok:200:424:b200;err:boom_31;ok:403:124:b403
+exec	4260	1	mistral:m0,mistral:m1,openrouter:m2,gemini:m3	ok:400:157:b400;ok:302:413:b302;ok:200:167:b200;ok:520:161:b520;ok:201:89:b201;ok:201:358:b201;ok:504:107:b504;ok:429:143:b429
+rotate	gemini	m0	ok:429:1:r429;ok:400:1:r400;err:net;ok:429:1:r429	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222
+cb_state	groq
+rotate	cohere	m0	err:net;ok:429:1:r429;ok:500:1:r500;ok:500:1:r500	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_MONITOR=cohere_mon_999999
+exec	4301	1	openrouter:m0,openrouter:m1,gemini:m2	ok:400:327:b400;err:boom_77;ok:404:219:b404;ok:503:142:b503;ok:403:127:b403;ok:401:189:b401
+exec	4301	1	groq:m0,deepseek:m1,mistral:m2,gemini:m3	ok:200:154:b200;ok:200:332:b200;ok:404:175:b404;ok:429:128:b429;err:boom_78;ok:404:177:b404;err:boom_82;err:boom_52
+exec	4316	1	deepseek:m0,deepseek:m1,openrouter:m2	ok:200:197:b200;ok:408:406:b408;ok:401:229:b401;ok:429:144:b429;ok:200:462:b200;ok:502:335:b502
+exec	4331	1	gemini:m0,mistral:m1	err:boom_71;ok:401:150:b401;ok:200:307:b200;ok:429:409:b429
+exec	4332	1	openrouter:m0	ok:201:470:b201;ok:404:297:b404
+exec	4347	1	openrouter:m0,gemini:m1	err:boom_96;ok:404:266:b404;ok:200:186:b200;ok:408:71:b408
+exec	4382	1	openai:m0,openai:m1	ok:200:188:b200;ok:201:245:b201;ok:503:127:b503;ok:408:457:b408
+rotate	cohere	m0	ok:500:1:r500;ok:200:1:r200;err:net;ok:403:1:r403	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_2='cohere_key_333333'
+exec	4452	1	mistral:m0	ok:500:93:b500;err:boom_96
+exec	4452	1	groq:m0	err:boom_45;ok:400:343:b400
+rotate	openai	m0	ok:400:1:r400;ok:429:1:r429;ok:500:1:r500;err:net	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'
+exec	4592	1	deepseek:m0,openai:m1,mistral:m2	ok:400:187:b400;ok:302:261:b302;ok:422:363:b422;ok:500:38:b500;ok:503:59:b503;ok:403:376:b403
+cb_state	mistral
+rotate	cohere	m0	ok:400:1:r400;ok:400:1:r400;ok:200:1:r200;err:net	COHERE_API_KEY_2='cohere_key_333333'
+cb_state	openrouter
+exec	4698	1	openai:m0	err:boom_67;ok:429:362:b429
+rotate	openai	m0	ok:500:1:r500;err:net;ok:200:1:r200;ok:400:1:r400	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'
+exec	4734	1	gemini:m0,openrouter:m1	ok:504:459:b504;ok:201:427:b201;err:boom_33;ok:404:409:b404
+exec	4749	1	openai:m0,openrouter:m1	ok:504:177:b504;ok:302:143:b302;ok:502:230:b502;ok:504:207:b504
+exec	4749	1	deepseek:m0,openrouter:m1,openai:m2	ok:404:5:b404;ok:201:276:b201;ok:400:40:b400;err:boom_68;err:boom_71;ok:404:262:b404
+exec	4749	1	deepseek:m0,openai:m1,mistral:m2,openrouter:m3	ok:200:288:b200;ok:408:425:b408;ok:404:296:b404;ok:408:483:b408;ok:201:22:b201;ok:200:66:b200;ok:401:434:b401;err:boom_7
+exec	4819	1	deepseek:m0,deepseek:m1	err:boom_70;ok:403:404:b403;ok:520:102:b520;ok:502:309:b502
+exec	4824	1	openrouter:m0,gemini:m1,mistral:m2	ok:520:133:b520;ok:500:146:b500;ok:404:316:b404;ok:401:400:b401;err:boom_14;err:boom_27
+rotate	kilo	m0	ok:429:1:r429;ok:500:1:r500;ok:500:1:r500;err:net	KILO_API_KEY=kilo_key_111111,kilo_key_222222	KILO_API_KEY_2='kilo_key_333333'
+exec	4839	1	gemini:m0,mistral:m1,deepseek:m2,mistral:m3	ok:504:109:b504;ok:401:387:b401;err:boom_79;ok:200:75:b200;err:boom_18;ok:403:159:b403;err:boom_91;ok:400:233:b400
+exec	4839	0	deepseek:m0,mistral:m1,openrouter:m2	ok:408:192:b408;ok:429:260:b429;ok:429:403:b429;err:boom_89;ok:302:117:b302;ok:401:163:b401
+cb_state	gemini
+exec	4845	1	openrouter:m0,openai:m1,openai:m2,mistral:m3	ok:503:396:b503;err:boom_31;err:boom_41;ok:200:407:b200;ok:400:105:b400;ok:200:500:b200;ok:200:215:b200;ok:408:375:b408
+exec	4845	1	openrouter:m0	err:boom_8;ok:502:95:b502
+exec	4860	1	mistral:m0,openrouter:m1,openrouter:m2	ok:502:100:b502;ok:201:335:b201;ok:302:421:b302;ok:520:277:b520;err:boom_58;ok:403:398:b403
+rotate	groq	m0	ok:500:1:r500;err:net;err:net;ok:400:1:r400	GROQ_API_KEY=groq_key_111111,groq_key_222222
+rotate	cohere	m0	err:net;ok:401:1:r401;ok:400:1:r400;err:net	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_2='cohere_key_333333'
+rotate	openai	m0	ok:401:1:r401;ok:400:1:r400;err:net;ok:403:1:r403	OPENAI_API_KEY=openai_key_111111,openai_key_222222
+exec	4877	1	openrouter:m0,mistral:m1	err:boom_91;ok:400:226:b400;ok:401:169:b401;ok:400:5:b400
+cb_state	openai
+exec	4982	1	gemini:m0,groq:m1,openrouter:m2,gemini:m3	ok:503:19:b503;err:boom_54;ok:422:256:b422;err:boom_45;err:boom_26;ok:403:403:b403;ok:401:263:b401;ok:200:171:b200
+cb_state	deepseek
+rotate	openai	m0	ok:400:1:r400;ok:200:1:r200;ok:429:1:r429;ok:429:1:r429	OPENAI_API_KEY_MONITOR=openai_mon_999999
+exec	5102	1	deepseek:m0,openrouter:m1	err:boom_83;err:boom_34;err:boom_2;ok:429:362:b429
+exec	5103	1	openai:m0,openai:m1	err:boom_16;err:boom_58;err:boom_80;ok:200:111:b200
+exec	5103	1	mistral:m0,groq:m1,openai:m2,openrouter:m3	ok:408:93:b408;ok:404:283:b404;err:boom_33;err:boom_81;ok:500:108:b500;ok:422:368:b422;ok:422:464:b422;ok:422:177:b422
+exec	5138	1	deepseek:m0,openai:m1	ok:200:48:b200;ok:500:89:b500;ok:201:297:b201;ok:504:365:b504
+cb_state	openai
+exec	5213	1	mistral:m0	err:boom_42;ok:504:363:b504
+exec	5283	1	groq:m0,openai:m1,groq:m2,openai:m3	ok:200:469:b200;ok:404:387:b404;ok:403:182:b403;err:boom_99;err:boom_81;ok:504:289:b504;err:boom_54;ok:502:5:b502
+exec	5283	1	openrouter:m0	err:boom_92;ok:200:489:b200
+exec	5284	0	openrouter:m0,gemini:m1,openai:m2	ok:500:391:b500;ok:520:197:b520;ok:520:445:b520;ok:422:41:b422;err:boom_15;ok:401:224:b401
+rotate	groq	m0	err:net;ok:400:1:r400;ok:429:1:r429;err:net	GROQ_API_KEY=groq_key_111111,groq_key_222222	GROQ_API_KEY_MONITOR=groq_mon_999999
+exec	5320	0	groq:m0,groq:m1	err:boom_80;err:boom_10;ok:408:179:b408;ok:201:117:b201
+exec	5390	1	gemini:m0	ok:504:129:b504;ok:302:177:b302
+exec	5391	1	groq:m0,openrouter:m1,groq:m2,deepseek:m3	ok:200:283:b200;err:boom_86;ok:201:168:b201;ok:404:372:b404;err:boom_7;err:boom_44;ok:503:120:b503;ok:404:425:b404
+cb_state	groq
+exec	5476	0	groq:m0,openrouter:m1,groq:m2	ok:422:414:b422;ok:200:307:b200;ok:403:130:b403;ok:200:471:b200;err:boom_97;ok:502:46:b502
+rotate	gemini	m0	ok:403:1:r403;ok:500:1:r500;ok:400:1:r400;err:net	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222
+cb_state	gemini
+exec	5517	1	deepseek:m0,mistral:m1,mistral:m2,openai:m3	ok:404:2:b404;ok:520:150:b520;ok:400:70:b400;err:boom_87;ok:400:69:b400;ok:429:112:b429;ok:403:376:b403;ok:504:98:b504
+exec	5532	1	groq:m0	ok:403:50:b403;ok:401:201:b401
+cb_state	openrouter
+rotate	cohere	m0	ok:401:1:r401;err:net;ok:401:1:r401;ok:200:1:r200	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_MONITOR=cohere_mon_999999
+cb_state	mistral
+exec	5618	1	openai:m0,gemini:m1,gemini:m2,mistral:m3	ok:400:248:b400;err:boom_15;ok:502:497:b502;err:boom_49;ok:429:212:b429;err:boom_56;ok:201:129:b201;ok:400:439:b400
+exec	5619	1	gemini:m0,openrouter:m1,openai:m2,openai:m3	ok:503:191:b503;ok:401:399:b401;ok:500:423:b500;ok:504:367:b504;ok:404:90:b404;ok:500:162:b500;ok:422:153:b422;ok:401:401:b401
+exec	5654	1	mistral:m0,deepseek:m1,deepseek:m2	ok:200:334:b200;ok:408:38:b408;err:boom_40;ok:403:92:b403;ok:520:350:b520;ok:500:101:b500
+exec	5654	1	openrouter:m0,gemini:m1,openai:m2	ok:302:68:b302;err:boom_32;ok:404:195:b404;ok:401:3:b401;ok:520:469:b520;ok:201:381:b201
+exec	5669	1	openrouter:m0,gemini:m1,mistral:m2,openrouter:m3	err:boom_68;err:boom_20;ok:500:465:b500;ok:302:423:b302;ok:503:192:b503;ok:403:361:b403;ok:302:420:b302;err:boom_71
+exec	5684	0	deepseek:m0	err:boom_22;ok:422:5:b422
+exec	5685	1	mistral:m0,deepseek:m1	ok:403:136:b403;ok:503:402:b503;err:boom_12;ok:404:187:b404
+exec	5700	1	deepseek:m0,openrouter:m1,openrouter:m2,deepseek:m3	ok:200:214:b200;ok:403:367:b403;ok:422:265:b422;ok:200:94:b200;ok:404:349:b404;ok:302:425:b302;ok:429:370:b429;ok:504:71:b504
+exec	5735	1	mistral:m0,groq:m1,mistral:m2,mistral:m3	err:boom_98;ok:503:454:b503;err:boom_44;err:boom_72;ok:401:55:b401;ok:403:300:b403;ok:400:352:b400;err:boom_23
+exec	5740	1	groq:m0	ok:422:243:b422;ok:201:453:b201
+rotate	gemini	m0	ok:401:1:r401;err:net;err:net;ok:400:1:r400	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222
+exec	5756	1	mistral:m0,groq:m1	err:boom_15;ok:302:265:b302;ok:404:238:b404;ok:400:375:b400
+exec	5756	1	gemini:m0,mistral:m1,openrouter:m2	ok:200:271:b200;err:boom_62;ok:408:127:b408;ok:400:360:b400;ok:404:3:b404;ok:429:243:b429
+exec	5826	1	openai:m0,gemini:m1,openrouter:m2,gemini:m3	ok:422:208:b422;ok:200:345:b200;ok:408:27:b408;ok:503:38:b503;ok:500:245:b500;ok:520:477:b520;ok:404:154:b404;ok:422:336:b422
+cb_init	3	60	1
+exec	5015	1	openai:m0,gemini:m1	ok:500:386:b500;ok:520:31:b520;ok:302:313:b302;ok:504:358:b504
+rotate	cohere	m0	ok:403:1:r403;ok:401:1:r401;ok:429:1:r429;ok:200:1:r200	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_2='cohere_key_333333'	COHERE_API_KEY_MONITOR=cohere_mon_999999
+exec	5030	0	openai:m0,groq:m1	ok:422:270:b422;ok:429:164:b429;ok:520:367:b520;ok:504:427:b504
+rotate	kilo	m0	ok:400:1:r400;ok:403:1:r403;ok:403:1:r403;ok:403:1:r403	KILO_API_KEY=kilo_key_111111,kilo_key_222222
+exec	5035	1	mistral:m0	ok:404:279:b404;ok:404:147:b404
+exec	5070	1	deepseek:m0,groq:m1,gemini:m2	ok:408:314:b408;ok:408:435:b408;ok:401:52:b401;err:boom_22;ok:200:30:b200;err:boom_4
+exec	5071	0	openai:m0,deepseek:m1	ok:429:206:b429;ok:502:193:b502;ok:503:317:b503;ok:408:323:b408
+cb_state	groq
+exec	5146	1	openai:m0	err:boom_40;ok:520:391:b520
+exec	5147	1	groq:m0,openrouter:m1,gemini:m2	ok:503:86:b503;ok:500:465:b500;ok:302:254:b302;ok:422:303:b422;ok:401:99:b401;ok:400:196:b400
+exec	5162	1	groq:m0,openrouter:m1,openai:m2,mistral:m3	ok:502:405:b502;ok:503:191:b503;err:boom_1;ok:429:339:b429;ok:500:156:b500;ok:401:166:b401;ok:302:178:b302;err:boom_12
+exec	5167	1	openai:m0,groq:m1	err:boom_1;err:boom_82;ok:504:118:b504;ok:401:249:b401
+exec	5202	1	mistral:m0,openrouter:m1,mistral:m2,openai:m3	ok:520:285:b520;err:boom_13;ok:429:246:b429;ok:520:313:b520;ok:400:188:b400;ok:201:443:b201;err:boom_69;ok:429:374:b429
+rotate	openai	m0	ok:200:1:r200;ok:429:1:r429;ok:429:1:r429;ok:400:1:r400	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'	OPENAI_API_KEY_MONITOR=openai_mon_999999
+exec	5272	1	openai:m0	ok:502:481:b502;ok:404:478:b404
+exec	5307	1	mistral:m0	ok:200:38:b200;ok:503:175:b503
+rotate	gemini	m0	err:net;ok:200:1:r200;err:net;ok:500:1:r500	GEMINI_API_KEY=gemini_key_111111,gemini_key_222222	GEMINI_API_KEY_2='gemini_key_333333'
+exec	5309	1	groq:m0,openai:m1	err:boom_51;err:boom_13;ok:401:378:b401;ok:500:137:b500
+exec	5309	1	deepseek:m0,gemini:m1,groq:m2	ok:200:5:b200;err:boom_44;ok:503:321:b503;err:boom_68;ok:502:187:b502;ok:408:72:b408
+exec	5344	1	mistral:m0,openrouter:m1	ok:503:345:b503;ok:503:199:b503;ok:404:19:b404;ok:502:79:b502
+exec	5349	0	groq:m0,groq:m1,groq:m2,openai:m3	err:boom_28;err:boom_84;ok:408:54:b408;err:boom_58;ok:401:387:b401;ok:502:123:b502;ok:502:223:b502;ok:401:35:b401
+exec	5364	1	deepseek:m0	ok:408:186:b408;err:boom_67
+exec	5434	0	deepseek:m0,openai:m1	ok:500:261:b500;ok:400:138:b400;ok:401:481:b401;err:boom_41
+exec	5469	1	groq:m0,openai:m1,mistral:m2,deepseek:m3	ok:503:417:b503;ok:200:498:b200;ok:408:432:b408;err:boom_17;err:boom_19;ok:503:310:b503;ok:401:181:b401;ok:429:479:b429
+exec	5470	1	openrouter:m0,openai:m1	ok:403:174:b403;err:boom_41;ok:422:257:b422;ok:200:98:b200
+exec	5475	1	mistral:m0,openai:m1,mistral:m2	ok:408:436:b408;ok:504:163:b504;ok:429:57:b429;err:boom_39;ok:200:17:b200;ok:403:358:b403
+cb_state	gemini
+rotate	kilo	m0	ok:500:1:r500;ok:400:1:r400;ok:500:1:r500;ok:200:1:r200	KILO_API_KEY_MONITOR=kilo_mon_999999
+exec	5496	1	mistral:m0,groq:m1,openrouter:m2	ok:422:416:b422;ok:201:426:b201;ok:403:50:b403;err:boom_77;ok:502:194:b502;ok:403:17:b403
+exec	5511	0	deepseek:m0,openrouter:m1,openai:m2	ok:302:20:b302;ok:404:183:b404;ok:520:254:b520;err:boom_9;ok:502:100:b502;err:boom_76
+exec	5581	1	mistral:m0,gemini:m1,gemini:m2	err:boom_83;ok:502:425:b502;ok:302:168:b302;ok:200:93:b200;ok:422:425:b422;ok:408:473:b408
+exec	5596	0	mistral:m0,openai:m1,gemini:m2	ok:400:166:b400;ok:422:362:b422;ok:200:481:b200;ok:401:252:b401;ok:401:338:b401;err:boom_87
+exec	5597	1	mistral:m0	err:boom_23;ok:520:10:b520
+exec	5598	1	openai:m0,openrouter:m1,openrouter:m2,groq:m3	err:boom_95;err:boom_90;ok:504:382:b504;ok:520:24:b520;ok:504:438:b504;ok:408:385:b408;ok:502:64:b502;ok:504:250:b504
+exec	5668	1	openai:m0	ok:401:56:b401;ok:408:359:b408
+cb_state	mistral
+cb_state	groq
+rotate	openai	m0	ok:401:1:r401;ok:401:1:r401;ok:400:1:r400;err:net	OPENAI_API_KEY=openai_key_111111,openai_key_222222	OPENAI_API_KEY_2='openai_key_333333'
+exec	5709	1	openrouter:m0,openai:m1,openrouter:m2	ok:403:152:b403;err:boom_9;ok:201:201:b201;err:boom_66;ok:504:11:b504;ok:408:91:b408
+cb_state	openrouter
+rotate	cohere	m0	err:net;ok:429:1:r429;ok:429:1:r429;ok:429:1:r429	COHERE_API_KEY=cohere_key_111111,cohere_key_222222	COHERE_API_KEY_2='cohere_key_333333'
+exec	5849	1	gemini:m0,mistral:m1	ok:503:500:b503;err:boom_94;ok:503:261:b503;ok:404:104:b404
+exec	5854	1	openrouter:m0,openrouter:m1,mistral:m2	ok:408:323:b408;ok:200:195:b200;ok:401:421:b401;ok:500:9:b500;err:boom_56;ok:404:247:b404
+exec	5869	1	groq:m0,gemini:m1,groq:m2,openrouter:m3	ok:200:217:b200;err:boom_52;ok:408:157:b408;ok:408:116:b408;ok:422:192:b422;ok:302:114:b302;ok:504:236:b504;ok:302:480:b302
+exec	5904	1	openrouter:m0,openrouter:m1,groq:m2	err:boom_85;ok:520:362:b520;ok:201:335:b201;ok:400:11:b400;ok:503:233:b503;ok:429:76:b429
+exec	5904	1	openrouter:m0,gemini:m1,openai:m2	ok:201:295:b201;ok:403:81:b403;ok:503:199:b503;ok:404:394:b404;err:boom_59;ok:400:139:b400
+rotate	groq	m0	ok:401:1:r401;ok:401:1:r401;ok:200:1:r200;ok:500:1:r500	GROQ_API_KEY=groq_key_111111,groq_key_222222
+exec	5920	1	mistral:m0	ok:200:18:b200;ok:503:128:b503
+exec	5921	0	deepseek:m0,mistral:m1	ok:302:407:b302;ok:403:327:b403;ok:403:159:b403;err:boom_70
+exec	5926	1	groq:m0,openrouter:m1	ok:429:497:b429;ok:408:420:b408;ok:201:359:b201;ok:520:144:b520
+exec	5926	1	openai:m0	ok:400:70:b400;err:boom_90
+exec	5941	0	openai:m0,deepseek:m1	ok:404:486:b404;ok:201:323:b201;err:boom_80;ok:500:72:b500
+exec	5941	1	mistral:m0,gemini:m1,mistral:m2,mistral:m3	ok:504:53:b504;ok:504:222:b504;ok:200:311:b200;err:boom_66;ok:200:42:b200;err:boom_91;ok:401:68:b401;err:boom_55
+exec	5946	0	groq:m0,deepseek:m1	err:boom_94;err:boom_38;ok:404:73:b404;ok:520:370:b520
+exec	5947	1	openrouter:m0,openai:m1	ok:504:463:b504;ok:302:373:b302;err:boom_49;ok:404:56:b404
+exec	5982	1	deepseek:m0	ok:500:447:b500;err:boom_70
+exec	5987	1	groq:m0	ok:503:242:b503;ok:404:378:b404
+rotate	openai	m0	ok:400:1:r400;err:net;ok:403:1:r403;ok:429:1:r429	OPENAI_API_KEY=openai_key_111111,openai_key_222222
+exec	6002	0	openai:m0,openai:m1,deepseek:m2,openrouter:m3	ok:429:165:b429;err:boom_65;ok:403:427:b403;err:boom_45;ok:408:19:b408;ok:504:201:b504;ok:502:462:b502;ok:502:55:b502
+exec	6037	1	deepseek:m0,deepseek:m1,openrouter:m2,openai:m3	ok:200:425:b200;err:boom_81;ok:200:188:b200;ok:200:246:b200;ok:503:421:b503;err:boom_45;ok:200:475:b200;ok:201:238:b201
+exec	6107	1	mistral:m0,openrouter:m1,groq:m2	ok:502:85:b502;ok:422:245:b422;ok:401:273:b401;ok:502:179:b502;err:boom_30;ok:422:308:b422
+exec	6112	1	deepseek:m0	err:boom_71;ok:404:253:b404
+cb_state	groq
+exec	6197	1	mistral:m0,mistral:m1	ok:302:70:b302;ok:404:466:b404;ok:422:109:b422;ok:401:357:b401
+cb_state	openai
+exec	6237	1	gemini:m0	ok:429:97:b429;ok:401:204:b401
+exec	6237	1	deepseek:m0,mistral:m1,mistral:m2	ok:400:24:b400;ok:503:47:b503;ok:400:37:b400;ok:302:221:b302;ok:503:298:b503;err:boom_97
+cb_state	groq
+exec	6308	1	groq:m0	ok:403:470:b403;ok:401:470:b401
+exec	6308	0	openai:m0,mistral:m1,deepseek:m2,deepseek:m3	ok:200:247:b200;ok:422:138:b422;ok:422:231:b422;ok:503:350:b503;ok:403:248:b403;err:boom_53;ok:401:295:b401;err:boom_19
+exec	6378	1	openrouter:m0,gemini:m1,openai:m2,mistral:m3	ok:401:205:b401;ok:408:444:b408;err:boom_76;ok:400:201:b400;ok:408:335:b408;ok:404:92:b404;ok:429:135:b429;ok:404:95:b404
+exec	6413	0	deepseek:m0,gemini:m1,openai:m2	ok:400:222:b400;err:boom_44;ok:504:138:b504;ok:200:214:b200;ok:422:463:b422;ok:520:296:b520
+exec	6483	1	groq:m0,gemini:m1,gemini:m2,mistral:m3	ok:400:399:b400;ok:503:254:b503;ok:401:372:b401;ok:404:79:b404;ok:200:309:b200;err:boom_48;ok:200:429:b200;ok:403:321:b403
+exec	6483	1	groq:m0,openrouter:m1,openai:m2,mistral:m3	ok:400:380:b400;ok:302:450:b302;ok:500:236:b500;ok:503:280:b503;ok:429:162:b429;ok:302:426:b302;err:boom_11;ok:500:395:b500
+exec	6498	1	groq:m0,deepseek:m1,openai:m2	err:boom_53;err:boom_37;ok:422:154:b422;err:boom_8;ok:408:293:b408;err:boom_22
+cb_state	openai
+exec	6538	1	openai:m0	ok:503:98:b503;ok:401:421:b401
+exec	6553	1	openrouter:m0,gemini:m1,openai:m2	ok:504:281:b504;ok:401:27:b401;ok:302:283:b302;err:boom_8;ok:408:486:b408;ok:422:490:b422
+exec	6568	1	mistral:m0	ok:504:400:b504;ok:520:68:b520
+exec	6583	1	groq:m0	ok:403:236:b403;ok:503:52:b503
+exec	6583	1	groq:m0,gemini:m1,openai:m2	ok:502:434:b502;ok:422:183:b422;ok:403:120:b403;ok:201:347:b201;ok:404:284:b404;ok:503:125:b503
+exec	6598	1	mistral:m0,groq:m1,deepseek:m2,openai:m3	err:boom_25;ok:502:172:b502;ok:200:72:b200;err:boom_36;ok:401:14:b401;ok:201:99:b201;ok:503:284:b503;ok:408:478:b408
+exec	6603	1	deepseek:m0,gemini:m1,groq:m2	ok:200:227:b200;ok:408:409:b408;err:boom_38;ok:429:365:b429;ok:400:456:b400;ok:403:397:b403
+exec	6618	1	deepseek:m0	err:boom_19;ok:401:384:b401
+cb_state	groq
+rotate	cohere	m0	ok:403:1:r403;err:net;err:net;ok:400:1:r400	COHERE_API_KEY_2='cohere_key_333333'
+exec	6704	1	deepseek:m0,groq:m1,gemini:m2,mistral:m3	ok:201:249:b201;ok:401:76:b401;ok:429:474:b429;ok:201:206:b201;ok:504:198:b504;ok:400:418:b400;ok:302:269:b302;ok:400:20:b400
+rotate	openai	m0	ok:401:1:r401;ok:403:1:r403;ok:500:1:r500;ok:500:1:r500
+exec	6789	1	openai:m0,openai:m1	ok:520:345:b520;err:boom_58;ok:401:463:b401;err:boom_74
+exec	6789	1	deepseek:m0,deepseek:m1,mistral:m2	ok:422:248:b422;ok:502:381:b502;ok:429:366:b429;err:boom_62;ok:200:351:b200;ok:400:276:b400

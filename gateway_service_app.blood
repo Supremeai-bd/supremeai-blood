@@ -1,0 +1,1400 @@
+/// Pure route-decision, status-publication, CORS-guard, release-identity,
+/// fleet-health-aggregation, capability-alias, and credential-verification port of
+/// `apps/gateway/service/app.py` and its directly composed pure helper modules:
+/// - `apps/gateway/service/status_publication.py`
+/// - `apps/gateway/service/release_info.py`
+/// - `apps/gateway/service/cors_guard.py`
+/// - `apps/gateway/service/auth_verification.py`
+///
+/// Leaves FastAPI/ASGI transport, sockets, clocks, Infisical/Supabase/Upstash I/O,
+/// background asyncio loops, and HMAC keygen outside.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-067: `_default_cors` includes both `_registry_origin("frontend")` and literal
+///   `"https://studio.supremeai.lat"`, leaving duplicates when `CORS_ORIGINS` is empty
+///   while deduplicating only when `CORS_ORIGINS` is set; `STUDIO_FRONTEND_URL` is
+///   appended after the production/staging localhost filter.
+/// - UB-068: `health_aggregation` hardcodes `"unhealthy": 0` and `"unknown": 0` in
+///   `summary` and folds all non-healthy nodes into `"degraded": total - healthy`,
+///   even when individual node checks have status `"unhealthy"` or `"unknown"`.
+/// - UB-069: `_require_operator_key` uses non-constant-time set membership and
+///   freezes `OPERATOR_KEYS`/`SUPERADMIN_KEY` at import time; `/metrics` uses `!=`.
+/// - UB-070: `execute_capability_alias` accepts non-string / `null` `capability`
+///   values when the key is present; `generate_ui_component` stringifies non-string
+///   truthy `prompt` values and treats falsy `prompt` (`""`/`0`/`false`) as missing;
+///   `internal_status` & `get_public_config` hardcode `"2.0.0"` vs `VERSION` SSOT.
+/// - UB-071: `GatewayStrictCorsMiddleware` checks substring `"origin"` in `Vary`,
+///   so unrelated headers like `Vary: X-Origin-Id` suppress adding `Origin`.
+namespace gateway_service_app
+
+pub struct HeaderPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct EnvPair {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct ServiceCorsConfig {
+    pub allowed_origins: Vec<str>,
+    pub allow_origin_regex: Option<str>,
+}
+
+pub enum DnsProbeOutcome {
+    Unconfigured,
+    Resolved { addr_count: u64 },
+    Timeout,
+    GaiError { exc_type: str },
+    OtherError { exc_type: str },
+}
+
+pub enum OperatorLeakResult {
+    Ok,
+    Leaked { fields: Vec<str> },
+}
+
+pub struct PublicRootPayload {
+    pub status: str,
+    pub service_name: str,
+    pub version: str,
+    pub chat_ready: bool,
+}
+
+pub struct ReadinessDecision {
+    pub http_status: i64,
+    pub status: str,
+    pub chat_ready: bool,
+    pub timestamp: str,
+    pub reason: Option<str>,
+}
+
+pub struct ReleasePayload {
+    pub service: str,
+    pub environment: str,
+    pub commit: str,
+    pub build_id: str,
+    pub started_at: str,
+    pub uptime_seconds: f64,
+}
+
+pub enum GuestTrialDecision {
+    Disabled { status: i64, detail: str },
+    RateLimited { status: i64, detail: str, retry_after_header: str },
+    Issue { ttl_seconds: i64, cookie_secure: bool },
+}
+
+@derive(Copy, Eq)
+pub struct AgentToolsState {
+    pub flag: bool,
+    pub enabled_for_chat: bool,
+}
+
+pub struct NodeHealthCheck {
+    pub id: str,
+    pub name: str,
+    pub status: str,
+    pub message: str,
+    pub response_time_ms: i64,
+}
+
+pub struct FleetHealthSummary {
+    pub status: str,
+    pub total_response_time_ms: i64,
+    pub total_checks: u64,
+    pub healthy: u64,
+    pub degraded: u64,
+    pub unhealthy: u64,
+    pub unknown: u64,
+}
+
+pub enum CapabilityAliasDecision {
+    HttpError { status: i64, detail: str },
+    CoreResult {
+        execution_id: str,
+        status: str,
+        capability: Option<str>,
+        response: str,
+        verified: bool,
+        mode: str,
+        method: str,
+    },
+    Passthrough {
+        execution_id: str,
+        status: str,
+        capability: Option<str>,
+        prompt: str,
+        conversation_id: Option<str>,
+        response: str,
+        verified: bool,
+        mode: str,
+        method: str,
+    },
+}
+
+pub enum UiGenerateDecision {
+    HttpError { status: i64, detail: str },
+    Ok { model: str, prompt: str },
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+priv fn non_empty_str_opt(s: str) -> Option<str> {
+    if s.is_empty() {
+        Option.None
+    } else {
+        Option.Some(s.clone())
+    }
+}
+
+priv fn non_empty_or(s: str, fallback: str) -> str {
+    if s.is_empty() {
+        fallback.clone()
+    } else {
+        s.clone()
+    }
+}
+
+priv fn resolve_opt_or_env(opt: Option<str>, env: [EnvPair], keys: [str], fallback: str) -> str {
+    match opt {
+        .Some(s) => if !s.is_empty() { return s.clone() },
+        .None => {},
+    }
+    let ev = first_non_empty_env(env, keys)
+    non_empty_or(ev, fallback)
+}
+
+priv fn clone_opt_str(opt: Option<str>) -> Option<str> {
+    match opt {
+        .Some(s) => Option.Some(s.clone()),
+        .None => Option.None,
+    }
+}
+
+priv fn has_str(xs: [str], needle: str) -> bool {
+    for x in xs {
+        if x == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn sort_strs(mut xs: Vec<str>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j: u64 = i
+        while j > 0 && (std.text.cmp(xs[j], xs[j - 1]) is std.Ordering.Less) {
+            xs.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let hi = sb.len()
+    while hi > 0 && sb[hi - 1] == 47u8 {
+        hi = hi - 1
+    }
+    if hi == sb.len() {
+        s.clone()
+    } else if hi <= sb.len() {
+        std.text.from_utf8_lossy(sb[0..hi])
+    } else {
+        s.clone()
+    }
+}
+
+priv fn parse_py_int(raw: str) -> Option<i64> {
+    let trimmed = std.text.trim(raw)
+    if trimmed.is_empty() {
+        return Option.None
+    }
+    let sb: [u8] = trimmed
+    if sb.len() == 0 {
+        return Option.None
+    }
+    let start: u64 = 0
+    if sb[0] == 43u8 {
+        start = 1
+    }
+    if start >= sb.len() {
+        return Option.None
+    }
+    let clean = if start == 1 {
+        std.text.from_utf8_lossy(sb[1..sb.len()])
+    } else {
+        std.text.trim(raw)
+    }
+    try {
+        Option.Some(std.num.parse_i64(clean)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow {} => Option.None,
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try {
+                std.num.parse_f64(value.text)?
+            } catch {
+                std.Malformed { .. } => 0.0,
+            }
+            f != 0.0
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_json(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn lookup_env(env: [EnvPair], key: str) -> str {
+    let i = env.len()
+    while i > 0 {
+        i = i - 1
+        if env[i].key == key {
+            return std.text.trim(env[i].value)
+        }
+    }
+    ""
+}
+
+priv fn first_non_empty_env(env: [EnvPair], keys: [str]) -> str {
+    for k in keys {
+        let v = lookup_env(env, k)
+        if !v.is_empty() {
+            return v
+        }
+    }
+    ""
+}
+
+priv fn round_half_even_3(x: f64) -> f64 {
+    let clamped = if x < 0.0 { 0.0 } else { x }
+    let scaled = clamped * 1000.0
+    let lo_i = scaled.to_i64()
+    let lo_f = lo_i.to_f64()
+    let diff = scaled - lo_f
+    let rounded_i = if diff > 0.5 {
+        lo_i + 1
+    } else if diff < 0.5 {
+        lo_i
+    } else if (lo_i % 2) != 0 {
+        lo_i + 1
+    } else {
+        lo_i
+    }
+    rounded_i.to_f64() / 1000.0
+}
+
+priv fn is_hex_lower(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+priv fn is_hex_any(b: u8) -> bool {
+    is_hex_lower(b) || (b >= 65u8 && b <= 70u8)
+}
+
+priv fn is_uuid_36(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 36 {
+        return false
+    }
+    let i: u64 = 0
+    while i < sb.len() {
+        let b = sb[i]
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if b != 45u8 {
+                return false
+            }
+        } else if !is_hex_any(b) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// 1. CORS policy & GatewayStrictCorsMiddleware header guard
+// ---------------------------------------------------------------------------
+
+pub fn parse_cors_origins(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let trimmed = std.text.trim(raw)
+    if trimmed.is_empty() {
+        return out
+    }
+    if trimmed.starts_with("[") {
+        let parsed: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(trimmed)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        match move parsed {
+            .Some(v) => match v {
+                .List { items } => {
+                    let i: u64 = 0
+                    while i < items.len() {
+                        let it = items.get(i).clone()
+                        match it {
+                            .Str { value } => {
+                                let t = std.text.trim(value)
+                                if !t.is_empty() {
+                                    out.push(std.text.trim(value))
+                                }
+                            },
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                        }
+                        i = i + 1
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        return out
+    }
+    for part in trimmed.split(",") {
+        let t = std.text.trim(part)
+        if !t.is_empty() {
+            out.push(std.text.trim(part))
+        }
+    }
+    out
+}
+
+pub fn build_service_cors_config(
+    registry_frontend_origin: str,
+    runtime_env: str,
+    studio_preview_url: str,
+    cors_origins_env: str,
+    cors_origin_regex_env: Option<str>,
+) -> ServiceCorsConfig {
+    let base: Vec<str> = []
+    if !registry_frontend_origin.is_empty() {
+        base.push(registry_frontend_origin.clone())
+    }
+    // UB-067: literal "https://studio.supremeai.lat" stays in _default_cors even
+    // when registry_frontend_origin already supplied it.
+    base.push("https://supremeai-studio.paykaribazaronline.workers.dev")
+    base.push("https://supremeai.live")
+    base.push("https://studio.supremeai.lat")
+    base.push("http://localhost:3000")
+    base.push("http://localhost:5173")
+    base.push("http://127.0.0.1:3000")
+    base.push("http://127.0.0.1:5173")
+
+    let env_norm = std.text.lower(std.text.trim(runtime_env))
+    let defaults: Vec<str> = []
+    if env_norm == "production" || env_norm == "staging" {
+        for origin in base {
+            if !origin.contains("localhost") && !origin.contains("127.0.0.1") {
+                defaults.push(origin.clone())
+            }
+        }
+    } else {
+        for origin in base {
+            defaults.push(origin.clone())
+        }
+    }
+
+    // UB-067: STUDIO_FRONTEND_URL is appended after the prod/staging localhost filter.
+    let preview = std.text.trim(studio_preview_url)
+    if !preview.is_empty() && !has_str(defaults, preview) {
+        defaults.push(std.text.trim(studio_preview_url))
+    }
+
+    let allowed: Vec<str> = []
+    if !std.text.trim(cors_origins_env).is_empty() {
+        let extra = parse_cors_origins(cors_origins_env)
+        for o in extra {
+            if !has_str(allowed, o) {
+                allowed.push(o.clone())
+            }
+        }
+        for o in defaults {
+            if !has_str(allowed, o) {
+                allowed.push(o.clone())
+            }
+        }
+    } else {
+        for o in defaults {
+            allowed.push(o.clone())
+        }
+    }
+
+    let is_dev_env = env_norm == "local"
+        || env_norm == "development"
+        || env_norm == "dev"
+        || env_norm == "test"
+        || env_norm == "testing"
+    let rx_raw = match cors_origin_regex_env {
+        .Some(v) => std.text.trim(v),
+        .None => if is_dev_env {
+            "^https?://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?$"
+        } else {
+            ""
+        },
+    }
+    let rx_opt = non_empty_str_opt(rx_raw)
+    ServiceCorsConfig {
+        allowed_origins: move allowed,
+        allow_origin_regex: move rx_opt,
+    }
+}
+
+pub fn guard_cors_response_headers(
+    has_origin: bool,
+    headers: [HeaderPair],
+) -> Vec<HeaderPair> {
+    let acao_count: u64 = 0
+    let all_explicit = true
+    for h in headers {
+        if std.text.lower(h.name) == "access-control-allow-origin" {
+            acao_count = acao_count + 1
+            let tv = std.text.trim(h.value)
+            if tv.is_empty() || tv == "*" {
+                all_explicit = false
+            }
+        }
+    }
+    let explicit_origin_matched = acao_count > 0 && all_explicit
+    if explicit_origin_matched {
+        let keep: Vec<HeaderPair> = []
+        for h in headers {
+            keep.push(HeaderPair { name: h.name.clone(), value: h.value.clone() })
+        }
+        return keep
+    }
+
+    let out: Vec<HeaderPair> = []
+    let has_vary_origin = false
+    let first_vary_idx: Option<u64> = Option.None
+    for h in headers {
+        let kl = std.text.lower(h.name)
+        if kl == "access-control-allow-credentials" {
+            continue
+        }
+        if kl == "vary" {
+            if first_vary_idx is .None {
+                first_vary_idx = Option.Some(out.len())
+            }
+            // UB-071: substring check `"origin" in v.lower()` matches e.g. `X-Origin-Id`.
+            if std.text.lower(h.value).contains("origin") {
+                has_vary_origin = true
+            }
+        }
+        out.push(HeaderPair { name: h.name.clone(), value: h.value.clone() })
+    }
+
+    if has_origin && !has_vary_origin {
+        match first_vary_idx {
+            .None => out.push(HeaderPair { name: "vary", value: "Origin" }),
+            .Some(idx) => {
+                let rebuilt: Vec<HeaderPair> = []
+                let i: u64 = 0
+                while i < out.len() {
+                    let prev_k = out[i].name.clone()
+                    if i == idx {
+                        let prev_v = out[i].value.clone()
+                        rebuilt.push(HeaderPair { name: move prev_k, value: "${prev_v}, Origin" })
+                    } else {
+                        let prev_v = out[i].value.clone()
+                        rebuilt.push(HeaderPair { name: move prev_k, value: move prev_v })
+                    }
+                    i = i + 1
+                }
+                return rebuilt
+            },
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// 2. /metrics token gate & CWE-209 _contract_detail
+// ---------------------------------------------------------------------------
+
+pub fn check_metrics_access(expected_token: str, supplied_token: Option<str>) -> bool {
+    let exp = std.text.trim(expected_token)
+    if exp.is_empty() {
+        return true
+    }
+    let sup = match supplied_token {
+        .Some(s) => std.text.trim(s),
+        .None => "",
+    }
+    sup == exp
+}
+
+pub fn contract_detail(exc_text: str, allowed: [str], fallback: str) -> str {
+    for item in allowed {
+        if item == exc_text {
+            return item.clone()
+        }
+    }
+    fallback.clone()
+}
+
+// ---------------------------------------------------------------------------
+// 3. Stealth host masking & DNS snapshot detail formatting
+// ---------------------------------------------------------------------------
+
+pub fn mask_short_host(host: str) -> str {
+    if !host.contains(".") {
+        return host.clone()
+    }
+    let parts = host.split(".")
+    if parts.len() < 2 {
+        return host.clone()
+    }
+    let head4 = user_memory_engine.slice_chars(host, 4)
+    let tail_a = parts[parts.len() - 2].clone()
+    let tail_b = parts[parts.len() - 1].clone()
+    "${head4}\u{2026}${tail_a}.${tail_b}"
+}
+
+pub fn stealth_dns_detail(outcome: DnsProbeOutcome, host: str) -> str {
+    match outcome {
+        .Unconfigured => "STEALTH_WEBHOOK_URL not configured",
+        .Resolved { addr_count } => {
+            let short = mask_short_host(host)
+            "resolved ${addr_count} addr(s) for ${short}"
+        },
+        .Timeout => "DNS lookup timed out (possible resolver outage)",
+        .GaiError { exc_type } => {
+            let short = mask_short_host(host)
+            "host ${short} does not resolve (${exc_type}) \u{2014} fix Infisical STEALTH_WEBHOOK_URL"
+        },
+        .OtherError { exc_type } => "DNS probe error: ${exc_type}",
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Status publication guard, public root & /readyz capability decision
+// ---------------------------------------------------------------------------
+
+priv fn is_operator_only_field(k: str) -> bool {
+    k == "total_keys"
+        || k == "total_healthy_keys"
+        || k == "stealth_priority1_configured"
+        || k == "stealth_dns"
+        || k == "web_sessions_active"
+        || k == "web_session_status"
+        || k == "webhook_scout"
+        || k == "telegram_webhook_configured"
+        || k == "active_providers"
+        || k == "web_transport"
+}
+
+pub fn assert_no_operator_fields(keys: [str]) -> OperatorLeakResult {
+    let leaked: Vec<str> = []
+    for k in keys {
+        if is_operator_only_field(k) && !has_str(leaked, k) {
+            leaked.push(k.clone())
+        }
+    }
+    if leaked.len() == 0 {
+        OperatorLeakResult.Ok
+    } else {
+        sort_strs(mut leaked)
+        OperatorLeakResult.Leaked { fields: move leaked }
+    }
+}
+
+pub fn build_public_root(chat_ready: bool, version_opt: Option<str>) -> PublicRootPayload {
+    let version = match version_opt {
+        .Some(v) => if !v.is_empty() { v.clone() } else { "2.5.19" },
+        .None => "2.5.19",
+    }
+    PublicRootPayload {
+        status: "healthy",
+        service_name: "supremeai-api",
+        version: move version,
+        chat_ready: chat_ready,
+    }
+}
+
+pub fn decide_readiness(
+    upstash_ok: Option<bool>,
+    has_squad_candidates: bool,
+    stealth_configured: bool,
+    stealth_dns_ok: Option<bool>,
+    timestamp: str,
+) -> ReadinessDecision {
+    let upstash_down = match upstash_ok {
+        .Some(v) => !v,
+        .None => false,
+    }
+    if upstash_down {
+        return ReadinessDecision {
+            http_status: 503,
+            status: "degraded",
+            chat_ready: false,
+            timestamp: timestamp.clone(),
+            reason: Option.Some("configured cache dependency unavailable"),
+        }
+    }
+    if has_squad_candidates {
+        return ReadinessDecision {
+            http_status: 200,
+            status: "ready",
+            chat_ready: true,
+            timestamp: timestamp.clone(),
+            reason: Option.None,
+        }
+    }
+    if stealth_configured {
+        let dns_down = match stealth_dns_ok {
+            .Some(v) => !v,
+            .None => false,
+        }
+        if !dns_down {
+            return ReadinessDecision {
+                http_status: 200,
+                status: "ready",
+                chat_ready: true,
+                timestamp: timestamp.clone(),
+                reason: Option.None,
+            }
+        }
+        return ReadinessDecision {
+            http_status: 503,
+            status: "degraded",
+            chat_ready: false,
+            timestamp: timestamp.clone(),
+            reason: Option.Some("chat reply path host does not resolve \u{2014} operator detail behind the key-gated /internal/status"),
+        }
+    }
+    ReadinessDecision {
+        http_status: 503,
+        status: "degraded",
+        chat_ready: false,
+        timestamp: timestamp.clone(),
+        reason: Option.Some("chat reply path not configured or no approved route available"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 5. /release deployment identity (release_info.py mirror)
+// ---------------------------------------------------------------------------
+
+pub fn build_release_payload(
+    env: [EnvPair],
+    started_at: str,
+    service_opt: Option<str>,
+    env_opt: Option<str>,
+    uptime_raw_s: f64,
+) -> ReleasePayload {
+    let commit_keys: Vec<str> = [
+        "RENDER_GIT_COMMIT",
+        "GIT_COMMIT",
+        "GITHUB_SHA",
+        "COMMIT_SHA",
+        "SUPREME_COMMIT_SHA",
+        "APP_COMMIT",
+    ]
+    let commit = ""
+    for ck in commit_keys {
+        let v = lookup_env(env, ck)
+        if !v.is_empty() && std.text.lower(v) != "unknown" {
+            commit = lookup_env(env, ck)
+            break
+        }
+    }
+
+    let service_keys: Vec<str> = ["RENDER_SERVICE_NAME", "SUPREMEAI_SERVICE_NAME", "SERVICE_NAME"]
+    let service = resolve_opt_or_env(service_opt, env, service_keys, "supremeai-api")
+
+    let env_keys: Vec<str> = ["RENDER_ENV", "ENV", "SUPREMEAI_ENV"]
+    let environment = resolve_opt_or_env(env_opt, env, env_keys, "production")
+
+    let build_keys: Vec<str> = ["RENDER_DEPLOY_ID", "RENDER_INSTANCE_ID", "BUILD_ID"]
+    let build_id = first_non_empty_env(env, build_keys)
+
+    ReleasePayload {
+        service: move service,
+        environment: move environment,
+        commit: move commit,
+        build_id: move build_id,
+        started_at: started_at.clone(),
+        uptime_seconds: round_half_even_3(uptime_raw_s),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Guest trial token policy, _env_admin_emails, _agent_tools_* flags
+// ---------------------------------------------------------------------------
+
+pub fn decide_guest_trial_policy(
+    enabled_env: str,
+    ttl_env: str,
+    rate_allowed: bool,
+    retry_after_s: f64,
+    env_name: str,
+) -> GuestTrialDecision {
+    let en = std.text.lower(std.text.trim(enabled_env))
+    if en == "0" || en == "false" || en == "no" {
+        return GuestTrialDecision.Disabled {
+            status: 404,
+            detail: "Guest trial is disabled",
+        }
+    }
+    if !rate_allowed {
+        let ra = retry_after_s.to_i64()
+        let hdr = ra + 1
+        return GuestTrialDecision.RateLimited {
+            status: 429,
+            detail: "Guest trial rate limit exceeded. Retry after ${ra}s.",
+            retry_after_header: "${hdr}",
+        }
+    }
+    let ttl: i64 = match parse_py_int(ttl_env) {
+        .Some(v) => if v < 60 { 60 } else if v > 86400 { 86400 } else { v },
+        .None => 3600,
+    }
+    let secure = std.text.lower(std.text.trim(env_name)) == "production"
+    GuestTrialDecision.Issue {
+        ttl_seconds: ttl,
+        cookie_secure: secure,
+    }
+}
+
+pub fn env_admin_emails(
+    admin_login_email: str,
+    admin_emails: str,
+    admin_email: str,
+) -> Vec<str> {
+    let out: Vec<str> = []
+    let sources: Vec<str> = [
+        admin_login_email.clone(),
+        admin_emails.clone(),
+        admin_email.clone(),
+    ]
+    for src in sources {
+        for part in src.split(",") {
+            let clean = std.text.lower(std.text.trim(part))
+            if !clean.is_empty() && !has_str(out, clean) {
+                out.push(std.text.lower(std.text.trim(part)))
+            }
+        }
+    }
+    sort_strs(mut out)
+    out
+}
+
+pub fn agent_tools_flags(flag_env: str, core_api_url_env: str) -> AgentToolsState {
+    let flag = std.text.lower(std.text.trim(flag_env)) == "true"
+    let has_core = !std.text.trim(core_api_url_env).is_empty()
+    AgentToolsState {
+        flag: flag,
+        enabled_for_chat: flag && has_core,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 7. 5-Node Render Fleet Health Aggregation
+// ---------------------------------------------------------------------------
+
+pub fn health_candidate_urls(raw_url: str) -> Vec<str> {
+    let clean = rstrip_slashes(std.text.trim(raw_url))
+    let out: Vec<str> = []
+    if clean.ends_with("/health")
+        || clean.ends_with("/healthz")
+        || clean.ends_with("/live")
+        || clean.ends_with("/ready")
+        || clean.ends_with("/health/live")
+    {
+        out.push(rstrip_slashes(std.text.trim(raw_url)))
+        return out
+    }
+    out.push("${clean}/health")
+    out.push("${clean}")
+    out.push("${clean}/health/live")
+    out.push("${clean}/healthz")
+    out
+}
+
+pub fn classify_health_node(
+    id: str,
+    name: str,
+    url: str,
+    status_code: Option<i64>,
+    last_err: Option<str>,
+    latency_ms: i64,
+) -> NodeHealthCheck {
+    if std.text.trim(url).is_empty() {
+        let up = std.text.upper(id)
+        return NodeHealthCheck {
+            id: id.clone(),
+            name: name.clone(),
+            status: "unknown",
+            message: "${name} probe not configured (set RENDER_${up}_URL)",
+            response_time_ms: 0,
+        }
+    }
+    let lat = if latency_ms < 1 { 1 } else { latency_ms }
+    match status_code {
+        .Some(sc) => if sc == 200 {
+            NodeHealthCheck {
+                id: id.clone(),
+                name: name.clone(),
+                status: "healthy",
+                message: "${name} online (${lat}ms)",
+                response_time_ms: lat,
+            }
+        } else if sc >= 500 && sc < 600 {
+            NodeHealthCheck {
+                id: id.clone(),
+                name: name.clone(),
+                status: "degraded",
+                message: "${name} waking up / cold start",
+                response_time_ms: lat,
+            }
+        } else {
+            NodeHealthCheck {
+                id: id.clone(),
+                name: name.clone(),
+                status: "unhealthy",
+                message: "${name} returned HTTP ${sc}",
+                response_time_ms: lat,
+            }
+        },
+        .None => {
+            let err_s = match last_err {
+                .Some(e) => e.clone(),
+                .None => "None",
+            }
+            NodeHealthCheck {
+                id: id.clone(),
+                name: name.clone(),
+                status: "degraded",
+                message: "${name} sleeping / timeout (${err_s})",
+                response_time_ms: lat,
+            }
+        },
+    }
+}
+
+pub fn aggregate_fleet_health(nodes: [NodeHealthCheck]) -> FleetHealthSummary {
+    let total_lat: i64 = 0
+    let healthy: u64 = 0
+    for n in nodes {
+        total_lat = total_lat + n.response_time_ms
+        if n.status == "healthy" {
+            healthy = healthy + 1
+        }
+    }
+    let total = nodes.len()
+    // UB-068: upstream hardcodes unhealthy=0 and unknown=0, folding all non-healthy into degraded.
+    FleetHealthSummary {
+        status: if healthy >= 3 { "healthy" } else { "degraded" },
+        total_response_time_ms: total_lat,
+        total_checks: total,
+        healthy: healthy,
+        degraded: total - healthy,
+        unhealthy: 0,
+        unknown: 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Capability alias & V0 UI synthesis payload decisions
+// ---------------------------------------------------------------------------
+
+priv fn first_truthy_field(primary: std.json.Value, secondary: std.json.Value, key: str) -> Option<str> {
+    match obj_get(primary, key) {
+        .Some(v) => if is_py_truthy(v) {
+            return Option.Some(py_str_json(v))
+        },
+        .None => {},
+    }
+    match obj_get(secondary, key) {
+        .Some(v) => if is_py_truthy(v) {
+            return Option.Some(py_str_json(v))
+        },
+        .None => {},
+    }
+    Option.None
+}
+
+pub fn decide_capability_alias(
+    raw_body: str,
+    core_relay_enabled: bool,
+    core_status: Option<i64>,
+    core_body_json: Option<str>,
+    chat_reply: Option<str>,
+    exec_id: str,
+) -> CapabilityAliasDecision {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    // app.py:1482-1485: invalid JSON falls back to `{}` (represented as Null so
+    // obj_get returns None for every key); valid non-object JSON raises 400!
+    let body: std.json.Value = match move parsed {
+        .Some(v) => match move v {
+            .Object { keys, values } => std.json.Value.Object { keys: move keys, values: move values },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+                return CapabilityAliasDecision.HttpError {
+                    status: 400,
+                    detail: "Invalid request body",
+                }
+            },
+        },
+        .None => std.json.Value.Null,
+    }
+
+    // UB-070: `body.get("capability", "conversation.orchestrate")` returns `None` when key is null.
+    let capability: Option<str> = match obj_get(body, "capability") {
+        .Some(cv) => match cv {
+            .Null => Option.None,
+            .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.Some(py_str_json(cv)),
+        },
+        .None => Option.Some("conversation.orchestrate"),
+    }
+    let cap_display = match capability {
+        .Some(c) => c.clone(),
+        .None => "None",
+    }
+    let payload_opt = obj_get(body, "payload")
+    let payload: std.json.Value = match move payload_opt {
+        .Some(pv) => match move pv {
+            .Object { keys, values } => std.json.Value.Object { keys: move keys, values: move values },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => std.json.Value.Null,
+        },
+        .None => std.json.Value.Null,
+    }
+    let prompt_f = first_truthy_field(payload, body, "prompt")
+    let prompt: str = match move prompt_f {
+        .Some(p) => move p,
+        .None => "",
+    }
+    let conv_id = first_truthy_field(payload, body, "conversation_id")
+
+    if core_relay_enabled {
+        match core_status {
+            .Some(st) => {
+                if st == 401 || st == 403 || st == 404 {
+                    return CapabilityAliasDecision.HttpError {
+                        status: st,
+                        detail: "core rejected capability",
+                    }
+                }
+                if st >= 200 && st < 300 {
+                    let core_obj: Option<std.json.Value> = match core_body_json {
+                        .Some(raw_c) => try {
+                            Option.Some(std.json.Value.parse(raw_c)?)
+                        } catch {
+                            std.json.Bad { .. } => Option.None,
+                        },
+                        .None => Option.None,
+                    }
+                    match move core_obj {
+                        .Some(co) => if co.is_object() {
+                            let res_exec = match obj_get(co, "execution_id") {
+                                .Some(v) => if is_py_truthy(v) { py_str_json(v) } else { exec_id.clone() },
+                                .None => exec_id.clone(),
+                            }
+                            let res_status = match obj_get(co, "status") {
+                                .Some(v) => if is_py_truthy(v) { py_str_json(v) } else { "completed" },
+                                .None => "completed",
+                            }
+                            let res_cap: Option<str> = match obj_get(co, "capability") {
+                                .Some(v) => if is_py_truthy(v) { Option.Some(py_str_json(v)) } else { clone_opt_str(capability) },
+                                .None => clone_opt_str(capability),
+                            }
+                            let res_text = match obj_get(co, "data") {
+                                .Some(dv) => if dv.is_object() {
+                                    match obj_get(dv, "response") {
+                                        .Some(rv) => py_str_json(rv),
+                                        .None => "",
+                                    }
+                                } else {
+                                    ""
+                                },
+                                .None => "",
+                            }
+                            let res_verified = match obj_get(co, "verification") {
+                                .Some(vv) => if vv.is_object() {
+                                    match obj_get(vv, "verified") {
+                                        .Some(bv) => is_py_truthy(bv),
+                                        .None => false,
+                                    }
+                                } else {
+                                    false
+                                },
+                                .None => false,
+                            }
+                            return CapabilityAliasDecision.CoreResult {
+                                execution_id: move res_exec,
+                                status: move res_status,
+                                capability: move res_cap,
+                                response: move res_text,
+                                verified: res_verified,
+                                mode: "core_capability_orchestrator",
+                                method: "core_capability_orchestrator",
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
+
+    let resp_text = if !prompt.is_empty() {
+        match chat_reply {
+            .Some(rep) => rep.clone(),
+            .None => "Capability ${cap_display} executed.",
+        }
+    } else {
+        "Capability ${cap_display} executed."
+    }
+    let final_resp = non_empty_or(resp_text, "Capability ${cap_display} acknowledged.")
+    CapabilityAliasDecision.Passthrough {
+        execution_id: exec_id.clone(),
+        status: "completed",
+        capability: move capability,
+        prompt: move prompt,
+        conversation_id: move conv_id,
+        response: move final_resp,
+        verified: false,
+        mode: "chat_passthrough",
+        method: "gateway_capability_passthrough",
+    }
+}
+
+pub fn extract_ui_generate_prompt(raw_body: str, v0_model_env: Option<str>) -> UiGenerateDecision {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let body: std.json.Value = match move parsed {
+        .Some(v) => move v,
+        .None => return UiGenerateDecision.HttpError {
+            status: 400,
+            detail: "Invalid JSON payload",
+        },
+    }
+    if !body.is_object() {
+        return UiGenerateDecision.HttpError {
+            status: 400,
+            detail: "Invalid request body",
+        }
+    }
+    // UB-070: falsy prompt ("", 0, false, null) falls back to messages[-1]["content"];
+    // truthy non-string prompt is stringified via str(prompt).
+    let prompt_opt: Option<str> = match obj_get(body, "prompt") {
+        .Some(pv) => if is_py_truthy(pv) { Option.Some(py_str_json(pv)) } else { Option.None },
+        .None => Option.None,
+    }
+    let prompt = match move prompt_opt {
+        .Some(p) => move p,
+        .None => match obj_get(body, "messages") {
+            .Some(mv) => match mv {
+                .List { items } => if items.len() > 0 {
+                    let last = items.get(items.len() - 1).clone()
+                    if last.is_object() {
+                        match obj_get(last, "content") {
+                            .Some(cv) => if is_py_truthy(cv) { py_str_json(cv) } else { "" },
+                            .None => "",
+                        }
+                    } else {
+                        ""
+                    }
+                } else {
+                    ""
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "",
+            },
+            .None => "",
+        },
+    }
+    let model = match v0_model_env {
+        .Some(m) => m.clone(),
+        .None => "v0-1.0-md",
+    }
+    UiGenerateDecision.Ok {
+        model: move model,
+        prompt: move prompt,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 9. Client / Guest / Operator Auth Decisions (auth_verification.py)
+// ---------------------------------------------------------------------------
+
+pub fn extract_client_ip(
+    cf_connecting_ip: Option<str>,
+    xff_header: Option<str>,
+    peer_host: Option<str>,
+) -> str {
+    match cf_connecting_ip {
+        .Some(cf) => {
+            let t = std.text.trim(cf)
+            if !t.is_empty() {
+                return t
+            }
+        },
+        .None => {},
+    }
+    match xff_header {
+        .Some(xff) => {
+            if !xff.is_empty() {
+                let last_non_empty = ""
+                for p in xff.split(",") {
+                    let t = std.text.trim(p)
+                    if !t.is_empty() {
+                        last_non_empty = std.text.trim(p)
+                    }
+                }
+                if !last_non_empty.is_empty() {
+                    return last_non_empty
+                }
+            }
+        },
+        .None => {},
+    }
+    match peer_host {
+        .Some(h) => h.clone(),
+        .None => "unknown",
+    }
+}
+
+pub fn extract_token(
+    x_supremeai_key: Option<str>,
+    auth_header: Option<str>,
+) -> Option<str> {
+    match x_supremeai_key {
+        .Some(k) => if !k.is_empty() {
+            return Option.Some(k.clone())
+        },
+        .None => {},
+    }
+    match auth_header {
+        .Some(ah) => {
+            let low = std.text.lower(ah)
+            if low.starts_with("bearer ") {
+                let ab: [u8] = ah
+                if ab.len() >= 7 {
+                    return Option.Some(std.text.trim(std.text.from_utf8_lossy(ab[7..ab.len()])))
+                }
+            }
+            Option.None
+        },
+        .None => Option.None,
+    }
+}
+
+pub fn required_api_key_scope(method: str, path: str) -> Option<str> {
+    let p = non_empty_or(rstrip_slashes(path), "/")
+    let m = std.text.upper(method)
+    if m == "POST" {
+        if p == "/v1/chat/completions"
+            || p == "/api/v1/chat/completions"
+            || p == "/chat/completions"
+            || p == "/api/chat/completions"
+            || p == "/v1/embeddings"
+            || p == "/api/v1/embeddings"
+            || p == "/v1/moderations"
+            || p == "/api/v1/moderations"
+            || p == "/v1/images/generations"
+            || p == "/api/v1/images/generations"
+        {
+            return Option.Some("chat:write")
+        }
+        if p.starts_with("/v1/agent/")
+            || p.starts_with("/api/v1/agent/")
+            || p.starts_with("/v1/agents/")
+            || p.starts_with("/api/v1/agents/")
+        {
+            return Option.Some("agents:invoke")
+        }
+    }
+    if m == "GET" {
+        if p == "/v1/models" || p == "/api/v1/models" {
+            return Option.Some("models:read")
+        }
+        if p == "/api/user/knowledge"
+            || p.starts_with("/api/user/knowledge/")
+            || p == "/api/v1/knowledge"
+            || p.starts_with("/api/v1/knowledge/")
+            || p == "/v1/knowledge"
+            || p.starts_with("/v1/knowledge/")
+        {
+            return Option.Some("knowledge:read")
+        }
+    }
+    Option.None
+}
+
+pub fn session_subject_for_client(client_name: str) -> Option<str> {
+    if client_name == "studio-admin"
+        || client_name == "admin"
+        || client_name == "usr-admin-primary"
+    {
+        return Option.Some("usr-admin-primary")
+    }
+    if !client_name.starts_with("usr-") {
+        return Option.None
+    }
+    let cb: [u8] = client_name
+    if cb.len() < 4 {
+        return Option.None
+    }
+    let sub = std.text.from_utf8_lossy(cb[4..cb.len()])
+    // Pattern 1: usr-[a-f0-9]{12} (length 16)
+    let sb: [u8] = sub
+    if sb.len() == 16 && sub.starts_with("usr-") {
+        let ok = true
+        let i: u64 = 4
+        while i < sb.len() {
+            if !is_hex_lower(sb[i]) {
+                ok = false
+                break
+            }
+            i = i + 1
+        }
+        if ok {
+            return Option.Some(std.text.from_utf8_lossy(cb[4..cb.len()]))
+        }
+    }
+    // Pattern 2: 36-char UUID (lowercased)
+    if is_uuid_36(sub) {
+        return Option.Some(std.text.lower(sub))
+    }
+    Option.None
+}
+
+pub fn is_guest_cost_guard_signal(
+    x_guest_mode: Option<str>,
+    origin: Option<str>,
+    referer: Option<str>,
+    token: Option<str>,
+    studio_hosts: [str],
+    has_verified_guest_claims: bool,
+) -> bool {
+    let gm = match x_guest_mode {
+        .Some(v) => std.text.lower(v) == "true",
+        .None => false,
+    }
+    if gm {
+        return true
+    }
+    let org = match origin {
+        .Some(v) => std.text.lower(v),
+        .None => "",
+    }
+    let ref_s = match referer {
+        .Some(v) => std.text.lower(v),
+        .None => "",
+    }
+    for host in studio_hosts {
+        if !host.is_empty() && (org.contains(host) || ref_s.contains(host)) {
+            return true
+        }
+    }
+    match token {
+        .Some(t) => if t == "guest" || t == "demo" || t == "public-guest" {
+            return true
+        },
+        .None => {},
+    }
+    has_verified_guest_claims
+}
+
+pub fn verify_client_auth_static(
+    token_opt: Option<str>,
+    verified_guest: bool,
+    api_key_env: str,
+    api_keys_csv_env: str,
+    superadmin_key_env: str,
+    environment_env: str,
+) -> bool {
+    if verified_guest {
+        return true
+    }
+    let tok = match token_opt {
+        .Some(t) => t.clone(),
+        .None => "",
+    }
+    let superadmin = std.text.trim(superadmin_key_env)
+    if tok.is_empty() {
+        let has_master = !api_key_env.is_empty()
+        let has_sa = !superadmin.is_empty()
+        let not_dev = environment_env != "development"
+        return !(has_master || has_sa || not_dev)
+    }
+    let valid_keys: Vec<str> = []
+    let master = std.text.trim(api_key_env)
+    if !master.is_empty() {
+        valid_keys.push(std.text.trim(api_key_env))
+    }
+    let pool = std.text.trim(api_keys_csv_env)
+    if !pool.is_empty() {
+        for part in pool.split(",") {
+            let clean = std.text.trim(part)
+            if !clean.is_empty() {
+                valid_keys.push(std.text.trim(part))
+            }
+        }
+    }
+    if !superadmin.is_empty() {
+        valid_keys.push(std.text.trim(superadmin_key_env))
+    }
+    if valid_keys.len() == 0 {
+        return environment_env == "development"
+    }
+    has_str(valid_keys, tok)
+}
+
+pub fn require_operator_key(token_opt: Option<str>, operator_keys: [str]) -> bool {
+    if operator_keys.len() == 0 {
+        return false
+    }
+    match token_opt {
+        .Some(t) => !t.is_empty() && has_str(operator_keys, t),
+        .None => false,
+    }
+}

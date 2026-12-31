@@ -1,0 +1,170 @@
+/// Parity harness for `user_memory_engine.blood` against `apps/gateway/service/user_memory_engine.py`.
+///
+/// Script lines (TAB-separated; UTF-8 JSON strings):
+/// - `safe\t<text_json>`
+/// - `clean\t<raw_json>`
+/// - `slug\t<note_json>`
+/// - `uuid\t<raw_json>`
+/// - `fallback_id\t<uid_json>\t<mkey_json>`
+/// - `extract\t<messages_json>`
+/// - `cloud_parse\t<uid_json>\t<now>\t<rows_json>`
+/// - `briefing\t<query_json>\t<limit>\t<rows_json>`
+namespace user_memory_engine_harness
+
+priv fn parse_json_str(s: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(s)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => match v {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+}
+
+priv fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    try {
+        std.num.parse_i64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+        std.Overflow {} => fallback,
+    }
+}
+
+priv fn parse_f64_or(s: str, fallback: f64) -> f64 {
+    try {
+        std.num.parse_f64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+    }
+}
+
+priv fn fmt_f64(v: f64, places: u64) -> str {
+    if v.is_nan() {
+        "nan"
+    } else if v.is_infinite() {
+        if v > 0.0 { "inf" } else { "-inf" }
+    } else {
+        let clean = if v == 0.0 { 0.0 } else { v }
+        std.text.fmt_f64_fixed_ties_even(clean, places)
+    }
+}
+
+priv fn jstr(s: str) -> str {
+    std.json.Value.Str { value: s.clone() }.encode()
+}
+
+priv fn join_or_dash(xs: [str], sep: str) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(sep)
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+pub fn run(input: str) -> str fails { regex.Refused } {
+    let eng = user_memory_engine.UserMemoryEngine.new()?
+    let out = ""
+    for line in input.split("\n") {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let f = line.split("\t")
+        let op = f[0]
+        if op == "safe" {
+            let t = parse_json_str(f[1])
+            let b = if eng.is_safe_memory_text(t) { "1" } else { "0" }
+            out.push("${b}\n")
+        } else if op == "clean" {
+            let raw = parse_json_str(f[1])
+            let c = jstr(user_memory_engine.clean_value(raw))
+            out.push("${c}\n")
+        } else if op == "slug" {
+            let note = parse_json_str(f[1])
+            let sk = user_memory_engine.slug_key_for_note(note)
+            out.push("${sk}\n")
+        } else if op == "uuid" {
+            let raw = parse_json_str(f[1])
+            match user_memory_engine.as_valid_uuid(raw) {
+                .Some(u) => out.push("${u}\n"),
+                .None => out.push("-\n"),
+            }
+        } else if op == "fallback_id" {
+            let uid = parse_json_str(f[1])
+            let mkey = parse_json_str(f[2])
+            let fid = user_memory_engine.durable_fallback_id(uid, mkey)
+            out.push("${fid}\n")
+        } else if op == "extract" {
+            let ops = eng.extract_from_json(f[1])
+            let parts: Vec<str> = []
+            for item in ops {
+                let cf = fmt_f64(item.confidence, 2u64)
+                let vj = jstr(item.value)
+                let qj = jstr(item.source_quote)
+                parts.push("${item.op}|${item.key}|${item.kind}|${cf}|${vj}|${qj}")
+            }
+            let joined = join_or_dash(parts, ";")
+            out.push("${joined}\n")
+        } else if op == "cloud_parse" {
+            let uid = parse_json_str(f[1])
+            let now = parse_f64_or(f[2], 0.0)
+            let items = user_memory_engine.parse_cloud_user_memories_response(uid, f[3], now)
+            let parts: Vec<str> = []
+            for it in items {
+                let cf = fmt_f64(it.confidence, 2u64)
+                let uat = fmt_f64(it.updated_at, 2u64)
+                let vj = jstr(it.memory_value)
+                let scid = match it.source_conv_id {
+                    .Some(s) => s.clone(),
+                    .None => "-",
+                }
+                parts.push("${it.id}|${it.memory_key}|${vj}|${cf}|${scid}|${uat}")
+            }
+            let joined = join_or_dash(parts, ";")
+            out.push("${joined}\n")
+        } else if op == "briefing" {
+            let q = parse_json_str(f[1])
+            let lim = parse_i64_or(f[2], 4)
+            let lines = eng.rank_collective_ai_briefing(q, f[3], lim)
+            let parts: Vec<str> = []
+            for l in lines {
+                parts.push(jstr(l))
+            }
+            let joined = join_or_dash(parts, ";")
+            out.push("${joined}\n")
+        } else {
+            out.push("unknown ${op}\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

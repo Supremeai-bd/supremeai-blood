@@ -1,0 +1,1189 @@
+/// Port of `apps/gateway/config.py` (supremeai @ 9d5065c): fail-closed gateway routing policy
+/// validator, closed 12-provider enum, credentials-aware chain filtering, `ApiKeyRecord` parsing
+/// with `key_type` catalog narrowing (`config/api_key_types.json`), and `GatewayConfig.chain_for`.
+///
+/// Differences, all deliberate:
+/// - No `os.environ` or filesystem reads (`load_config`, `utc_ts` stay outside): callers pass
+///   an explicit `[EnvEntry]` list and parsed `std.json.Value` (or JSON text via `parse_routing_policy_json`).
+/// - The SSOT `config/api_key_types.json` catalog (9d5065c) is embedded via `default_key_type_catalog()`,
+///   and `parse_routing_policy_with_catalog` also accepts a custom `[KeyTypeEntry]` list for testing.
+/// - Upstream quirks (UB-046..UB-049: unvalidated `owner` type/empty string, falsy `env` falling back
+///   to owner-derived env name, empty-string secret accepted for `api_keys`, per-key `window_seconds`
+///   upper bound 100000 vs global 86400, and partial per-key `rate_limit` dropping `key_type`'s default
+///   `window_seconds`) are preserved verbatim for parity. Non-string list elements inside `scopes`
+///   return `ConfigResult.Err` rather than raising Python's unhandled `TypeError` (UB-048).
+namespace gateway_config
+
+pub const CONFIG_SCHEMA_VERSION: str = "gateway-routing/1"
+
+pub struct Endpoint {
+    pub provider: str,
+    pub model: str,
+}
+
+pub struct EnvEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct KeyTypeEntry {
+    pub name: str,
+    pub scopes: Vec<str>,
+    pub max_requests: Option<i64>,
+    pub window_seconds: Option<i64>,
+}
+
+pub struct ApiKeyRecord {
+    pub key_id: str,
+    pub owner: str,
+    pub scopes: Vec<str>,
+    pub env: Option<str>,
+    pub max_requests: Option<i64>,
+    pub window_seconds: Option<i64>,
+    pub key_type: Option<str>,
+}
+
+pub struct NamedChain {
+    pub name: str,
+    pub endpoints: Vec<Endpoint>,
+}
+
+pub struct GatewayConfig {
+    pub chains: Vec<NamedChain>,
+    pub default_chain: str,
+    pub rate_limit_window_s: i64,
+    pub rate_limit_max_requests: i64,
+    pub api_keys: Vec<ApiKeyRecord>,
+    pub skipped_endpoints: Vec<Endpoint>,
+    pub uncredentialed_chains: Vec<str>,
+}
+
+pub enum ConfigResult {
+    Ok { config: GatewayConfig },
+    Err { message: str },
+}
+
+pub enum ChainResult {
+    Ok { endpoints: Vec<Endpoint> },
+    Err { message: str },
+}
+
+priv struct ObjEntry {
+    key: str,
+    val: std.json.Value,
+}
+
+priv fn is_allowed_provider(p: str) -> bool {
+    p == "openai"
+        || p == "anthropic"
+        || p == "gemini"
+        || p == "groq"
+        || p == "openrouter"
+        || p == "mistral"
+        || p == "deepseek"
+        || p == "cerebras"
+        || p == "sambanova"
+        || p == "kilo"
+        || p == "cohere"
+        || p == "web"
+}
+
+priv fn allowed_providers_repr() -> str {
+    "['anthropic', 'cerebras', 'cohere', 'deepseek', 'gemini', 'groq', 'kilo', 'mistral', 'openai', 'openrouter', 'sambanova', 'web']"
+}
+
+priv fn is_allowed_scope(s: str) -> bool {
+    s == "chat" || s == "models"
+}
+
+/// Embedded SSOT from `apps/gateway/config/api_key_types.json` (@ 9d5065c).
+pub fn default_key_type_catalog() -> Vec<KeyTypeEntry> {
+    let out: Vec<KeyTypeEntry> = []
+    let s1: Vec<str> = ["chat", "models"]
+    out.push(KeyTypeEntry { name: "unified", scopes: move s1, max_requests: .Some(60), window_seconds: .Some(60) })
+    let s2: Vec<str> = ["chat", "models"]
+    out.push(KeyTypeEntry { name: "vision", scopes: move s2, max_requests: .Some(30), window_seconds: .Some(60) })
+    let s3: Vec<str> = ["chat", "models"]
+    out.push(KeyTypeEntry { name: "task-coding", scopes: move s3, max_requests: .Some(40), window_seconds: .Some(60) })
+    let s4: Vec<str> = ["chat", "models"]
+    out.push(KeyTypeEntry { name: "task-chat", scopes: move s4, max_requests: .Some(120), window_seconds: .Some(60) })
+    let s5: Vec<str> = ["chat", "models"]
+    out.push(KeyTypeEntry { name: "task-audit-lowtoken", scopes: move s5, max_requests: .Some(20), window_seconds: .Some(60) })
+    let s6: Vec<str> = ["chat", "models"]
+    out.push(KeyTypeEntry { name: "train", scopes: move s6, max_requests: .Some(30), window_seconds: .Some(3600) })
+    out
+}
+
+priv fn find_key_type(catalog: [KeyTypeEntry], name: str) -> Option<u64> {
+    for i in 0..catalog.len() {
+        if catalog[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn obj_entries(v: std.json.Value) -> Vec<ObjEntry> {
+    let out: Vec<ObjEntry> = []
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0..n {
+                let k: str = keys.get(i)
+                let val = values.get(i).clone()
+                let found: Option<u64> = .None
+                for j in 0..out.len() {
+                    if out[j].key == k {
+                        found = .Some(j)
+                        break
+                    }
+                }
+                match found {
+                    .Some(idx) => {
+                        out[idx].val = move val
+                    },
+                    .None => {
+                        out.push(ObjEntry { key: k.clone(), val: move val })
+                    },
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i -= 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn obj_has(v: std.json.Value, key: str) -> bool {
+    obj_get(v, key) is .Some(_)
+}
+
+priv fn obj_get_or_null(v: std.json.Value, key: str) -> std.json.Value {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(val) => move val,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn scalar_len(s: str) -> u64 {
+    let sb: [u8] = s
+    let count: u64 = 0
+    for i in 0..sb.len() {
+        let b = sb[i]
+        if b < 128u8 || b >= 192u8 {
+            count += 1
+        }
+    }
+    count
+}
+
+priv fn take_scalars(s: str, max_chars: u64) -> str {
+    let sb: [u8] = s
+    let count: u64 = 0
+    let byte_end: u64 = sb.len()
+    for i in 0..sb.len() {
+        let b = sb[i]
+        if b < 128u8 || b >= 192u8 {
+            if count == max_chars {
+                byte_end = i
+                break
+            }
+            count += 1
+        }
+    }
+    std.text.from_utf8_lossy(sb[0..byte_end])
+}
+
+priv fn is_ascii_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 || b == 11u8 || b == 12u8
+}
+
+priv fn strip_ws(s: str) -> str {
+    let sb: [u8] = s
+    let lo: u64 = 0
+    let hi: u64 = sb.len()
+    while lo < hi && is_ascii_ws(sb[lo]) {
+        lo += 1
+    }
+    while hi > lo && is_ascii_ws(sb[hi - 1]) {
+        hi -= 1
+    }
+    std.text.from_utf8_lossy(sb[lo..hi])
+}
+
+priv fn strip_quotes(s: str) -> str {
+    let sb: [u8] = s
+    let lo: u64 = 0
+    let hi: u64 = sb.len()
+    while lo < hi && (sb[lo] == 34u8 || sb[lo] == 39u8) {
+        lo += 1
+    }
+    while hi > lo && (sb[hi - 1] == 34u8 || sb[hi - 1] == 39u8) {
+        hi -= 1
+    }
+    std.text.from_utf8_lossy(sb[lo..hi])
+}
+
+/// Port of `service.adaptive_routing.split_key_members`.
+pub fn split_key_members(raw: str) -> Vec<str> {
+    let trimmed = strip_quotes(strip_ws(raw))
+    let out: Vec<str> = []
+    for part in trimmed.split(",") {
+        out.push(strip_ws(strip_quotes(strip_ws(part))))
+    }
+    out
+}
+
+priv fn any_valid_key(raw: str) -> bool {
+    for part in split_key_members(raw) {
+        if provider_chain.is_valid_secret(part) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn provider_key_envs(provider: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if provider == "groq" {
+        out.push("GROQ_API_KEY")
+        out.push("GROQ_API_KEYS")
+    } else if provider == "openai" {
+        out.push("OPENAI_API_KEY")
+    } else if provider == "openrouter" {
+        out.push("OPENROUTER_API_KEY")
+        out.push("OPENROUTER_API_KEYS")
+    } else if provider == "gemini" {
+        out.push("GEMINI_API_KEY")
+        out.push("GOOGLE_API_KEY")
+        out.push("JULES_API_KEY")
+    } else if provider == "mistral" {
+        out.push("MISTRAL_API_KEY")
+    } else if provider == "anthropic" {
+        out.push("ANTHROPIC_API_KEY")
+    } else if provider == "deepseek" {
+        out.push("DEEPSEEK_API_KEY")
+    } else if provider == "cerebras" {
+        out.push("CEREBRAS_API_KEY")
+    } else if provider == "sambanova" {
+        out.push("SAMBANOVA_API_KEY")
+    } else if provider == "kilo" {
+        out.push("KILO_API_KEY")
+        out.push("KILO_API_KEYS")
+    } else if provider == "cohere" {
+        out.push("COHERE_API_KEY")
+        out.push("COHERE_API_KEY_2")
+        out.push("COHERE_API_KEY_3")
+        out.push("COHERE_API_KEYS")
+    }
+    out
+}
+
+priv fn env_to_map(env: [EnvEntry]) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    for e in env {
+        m.insert_str_view(e.key, e.value.clone())
+    }
+    m
+}
+
+priv fn env_get_str(m: Map<str, str>, key: str) -> str {
+    match m.lookup_str(key) {
+        .Some(v) => v.clone(),
+        .None => "",
+    }
+}
+
+priv fn matches_prefix_ci(env_name: str, prefix: str) -> bool {
+    let eu = env_name.upper()
+    let pu = prefix.upper()
+    eu == pu || eu.starts_with("${pu}_")
+}
+
+/// Port of `provider_has_credentials(provider, env)`.
+pub fn provider_has_credentials(provider: str, env: [EnvEntry]) -> bool {
+    if provider == "web" {
+        return true
+    }
+    let env_map = env_to_map(env)
+    let upper = provider.upper()
+    if any_valid_key(env_get_str(env_map, "SUPREMEAI_PROVIDER_KEY_${upper}")) {
+        return true
+    }
+    for env_name in provider_key_envs(provider) {
+        if any_valid_key(env_get_str(env_map, env_name)) {
+            return true
+        }
+    }
+    let prefixes: Vec<str> = ["${upper}_API_KEY", "${upper}_KEY"]
+    if provider == "gemini" {
+        prefixes.push("GOOGLE_API_KEY")
+        prefixes.push("JULES_API_KEY")
+    }
+    let keys = env_map.keys()
+    for env_name in keys {
+        if !provider_chain.is_shared_pool_key_env(env_name) {
+            continue
+        }
+        let matched = false
+        for p in prefixes {
+            if matches_prefix_ci(env_name, p) {
+                matched = true
+                break
+            }
+        }
+        if matched && any_valid_key(env_get_str(env_map, env_name)) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn py_str(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Str { value } => value.clone(),
+        .Number { value } => value.text.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn py_repr_str(s: str) -> str {
+    let has_sq = s.contains("'")
+    let has_dq = s.contains("\"")
+    let quote: u8 = if has_sq && !has_dq { 34u8 } else { 39u8 }
+    let out = if quote == 34u8 { "\"" } else { "'" }
+    let sb: [u8] = s
+    let run_start: u64 = 0
+    for i in 0..sb.len() {
+        let b = sb[i]
+        let is_esc = b == 92u8 || b == quote || b == 10u8 || b == 13u8 || b == 9u8
+        if is_esc {
+            if i > run_start {
+                out.push(std.text.from_utf8_lossy(sb[run_start..i]))
+            }
+            if b == 92u8 {
+                out.push("\\\\")
+            } else if b == quote {
+                out.push(if quote == 34u8 { "\\\"" } else { "\\'" })
+            } else if b == 10u8 {
+                out.push("\\n")
+            } else if b == 13u8 {
+                out.push("\\r")
+            } else {
+                out.push("\\t")
+            }
+            run_start = i + 1
+        }
+    }
+    if sb.len() > run_start {
+        out.push(std.text.from_utf8_lossy(sb[run_start..sb.len()]))
+    }
+    out.push(if quote == 34u8 { "\"" } else { "'" })
+    out
+}
+
+priv fn py_repr(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Str { value } => py_repr_str(value),
+        .Number { value } => value.text.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn py_repr_opt(opt: Option<std.json.Value>) -> str {
+    match opt {
+        .None => "None",
+        .Some(v) => py_repr(v),
+    }
+}
+
+priv fn py_list_repr(items: [str]) -> str {
+    let out = "["
+    let first = true
+    for s in items {
+        if !first {
+            out.push(", ")
+        }
+        first = false
+        out.push(py_repr_str(s))
+    }
+    out.push("]")
+    out
+}
+
+priv fn py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Str { value } => !value.is_empty(),
+        .Number { value } => {
+            let parsed: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            match parsed {
+                .Some(n) => n != 0.0,
+                .None => false,
+            }
+        },
+        .List { items } => items.len() > 0,
+        .Object { keys, values } => keys.len() > 0 && values.len() > 0,
+    }
+}
+
+/// Parses a JSON integer strictly in `(0, max_val]`, rejecting floats (`60.0`, `1e2`), bools, and <=0.
+priv fn parse_pos_json_int(v: std.json.Value, max_val: i64) -> Option<i64> {
+    match v {
+        .Number { value } => {
+            let sb: [u8] = value.text
+            if sb.len() == 0 {
+                return .None
+            }
+            let acc: i64 = 0
+            for i in 0..sb.len() {
+                let b = sb[i]
+                if b < 48u8 || b > 57u8 {
+                    return .None
+                }
+                acc = acc * 10 + (b - 48u8).to_i64()
+                if acc > max_val {
+                    return .None
+                }
+            }
+            if acc > 0 && acc <= max_val {
+                .Some(acc)
+            } else {
+                .None
+            }
+        },
+        .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => .None,
+    }
+}
+
+priv fn has_forbidden_model_ws(s: str) -> bool {
+    let sb: [u8] = s
+    for i in 0..sb.len() {
+        let b = sb[i]
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_valid_api_key_env_name(s: str) -> bool {
+    let prefix = "SUPREMEAI_API_KEY_"
+    if !s.starts_with(prefix) {
+        return false
+    }
+    let sb: [u8] = s
+    if sb.len() <= 18 {
+        return false
+    }
+    for i in 18..sb.len() {
+        let b = sb[i]
+        let ok = (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+priv fn replace_hyphen_underscore(s: str) -> str {
+    let sb: [u8] = s
+    let out = ""
+    let run_start: u64 = 0
+    for i in 0..sb.len() {
+        if sb[i] == 45u8 {
+            if i > run_start {
+                out.push(std.text.from_utf8_lossy(sb[run_start..i]))
+            }
+            out.push("_")
+            run_start = i + 1
+        }
+    }
+    if sb.len() > run_start {
+        out.push(std.text.from_utf8_lossy(sb[run_start..sb.len()]))
+    }
+    out
+}
+
+priv fn sort_strs(mut xs: Vec<str>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j = i
+        while j > 0 && (std.text.cmp(xs[j], xs[j - 1]) is std.Ordering.Less) {
+            xs.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+}
+
+priv fn sorted_unique_strs(xs: [str]) -> Vec<str> {
+    let tmp: Vec<str> = []
+    for x in xs {
+        let dup = false
+        for y in tmp {
+            if y == x {
+                dup = true
+                break
+            }
+        }
+        if !dup {
+            tmp.push(x.clone())
+        }
+    }
+    sort_strs(mut tmp)
+    tmp
+}
+
+priv fn str_in_slice(xs: [str], needle: str) -> bool {
+    for x in xs {
+        if x == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv enum EndpointRes {
+    Ok { ep: Endpoint },
+    Err { msg: str },
+}
+
+priv fn parse_endpoint(raw: std.json.Value, where_s: str) -> EndpointRes {
+    if !raw.is_object() {
+        return EndpointRes.Err { msg: "${where_s}: endpoint must be an object" }
+    }
+    let entries = obj_entries(raw)
+    if entries.len() != 2 || !obj_has(raw, "provider") || !obj_has(raw, "model") {
+        return EndpointRes.Err { msg: "${where_s}: endpoint must have exactly provider+model" }
+    }
+    let prov_val = obj_get_or_null(raw, "provider")
+    let model_val = obj_get_or_null(raw, "model")
+    let prov_str = match prov_val {
+        .Str { value } => {
+            if is_allowed_provider(value) {
+                value.clone()
+            } else {
+                let enum_s = allowed_providers_repr()
+                return EndpointRes.Err { msg: "${where_s}: provider '${value}' not in closed enum ${enum_s}" }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+            let ps = py_str(prov_val)
+            let enum_s = allowed_providers_repr()
+            return EndpointRes.Err { msg: "${where_s}: provider '${ps}' not in closed enum ${enum_s}" }
+        },
+    }
+    let model_str = match model_val {
+        .Str { value } => {
+            let sl = scalar_len(value)
+            if sl > 0 && sl <= 128 && !has_forbidden_model_ws(value) {
+                value.clone()
+            } else {
+                return EndpointRes.Err { msg: "${where_s}: invalid model name" }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+            return EndpointRes.Err { msg: "${where_s}: invalid model name" }
+        },
+    }
+    EndpointRes.Ok { ep: Endpoint { provider: move prov_str, model: move model_str } }
+}
+
+priv enum ChainsRes {
+    Ok { chains: Vec<NamedChain> },
+    Err { msg: str },
+}
+
+priv fn parse_chains(raw: std.json.Value) -> ChainsRes {
+    let chains_opt = obj_get(raw, "chains")
+    let chains_raw = match move chains_opt {
+        .Some(v) => move v,
+        .None => return ChainsRes.Err { msg: "chains: non-empty object required" },
+    }
+    if !chains_raw.is_object() {
+        return ChainsRes.Err { msg: "chains: non-empty object required" }
+    }
+    let entries = obj_entries(chains_raw)
+    if entries.len() == 0 {
+        return ChainsRes.Err { msg: "chains: non-empty object required" }
+    }
+    let chains: Vec<NamedChain> = []
+    for entry in entries {
+        let nl = scalar_len(entry.key)
+        if nl == 0 || nl > 64 {
+            let nr = py_repr_str(entry.key)
+            return ChainsRes.Err { msg: "chains: invalid chain name ${nr}" }
+        }
+        let endpoints: Vec<Endpoint> = []
+        match entry.val {
+            .List { items } => {
+                if items.len() == 0 {
+                    return ChainsRes.Err { msg: "chains.${entry.key}: non-empty ordered list required" }
+                }
+                for i in 0..items.len() {
+                    let elem = items.get(i).clone()
+                    let er = parse_endpoint(elem, "chains.${entry.key}[${i}]")
+                    match move er {
+                        .Ok { ep } => endpoints.push(move ep),
+                        .Err { msg } => return ChainsRes.Err { msg: move msg },
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+                return ChainsRes.Err { msg: "chains.${entry.key}: non-empty ordered list required" }
+            },
+        }
+        chains.push(NamedChain { name: entry.key.clone(), endpoints: move endpoints })
+    }
+    ChainsRes.Ok { chains: move chains }
+}
+
+priv enum GlobalRlRes {
+    Ok { window_s: i64, max_req: i64 },
+    Err { msg: str },
+}
+
+priv fn parse_global_rate_limit(raw: std.json.Value) -> GlobalRlRes {
+    let rl_opt = obj_get(raw, "rate_limit")
+    let rl = match move rl_opt {
+        .Some(v) => move v,
+        .None => return GlobalRlRes.Ok { window_s: 60, max_req: 30 },
+    }
+    if !rl.is_object() {
+        return GlobalRlRes.Err { msg: "rate_limit must be an object" }
+    }
+    let win_val = obj_get_or_null(rl, "window_seconds")
+    let win = match parse_pos_json_int(win_val, 86400) {
+        .Some(n) => n,
+        .None => return GlobalRlRes.Err { msg: "rate_limit.window_seconds must be an integer in (0, 86400]" },
+    }
+    let max_val = obj_get_or_null(rl, "max_requests")
+    let max_req = match parse_pos_json_int(max_val, 100000) {
+        .Some(n) => n,
+        .None => return GlobalRlRes.Err { msg: "rate_limit.max_requests must be an integer in (0, 100000]" },
+    }
+    GlobalRlRes.Ok { window_s: win, max_req }
+}
+
+priv enum ApiKeysRes {
+    Ok { keys: Vec<ApiKeyRecord> },
+    Err { msg: str },
+}
+
+priv fn is_allowed_api_key_meta_field(k: str) -> bool {
+    k == "owner" || k == "scopes" || k == "env" || k == "rate_limit" || k == "key_type"
+}
+
+priv fn parse_api_keys(
+    api_keys_raw: std.json.Value,
+    env: [EnvEntry],
+    catalog: [KeyTypeEntry],
+) -> ApiKeysRes {
+    let env_map = env_to_map(env)
+    let seen_env: Map<str, str> = Map.new()
+    let records: Vec<ApiKeyRecord> = []
+    let entries = obj_entries(api_keys_raw)
+
+    for entry in entries {
+        let key_id = entry.key.clone()
+        if !key_id.starts_with("supremeai-key-") || scalar_len(key_id) < 20 {
+            return ApiKeysRes.Err {
+                msg: "api_keys: key ids must look like supremeai-key-<id> (>=20 chars)",
+            }
+        }
+        let kp = take_scalars(key_id, 14)
+        let meta = entry.val.clone()
+        if !meta.is_object() {
+            return ApiKeysRes.Err {
+                msg: "api_keys entry ${kp}\u{2026}: allowed fields are owner, scopes, and optional env / rate_limit / key_type",
+            }
+        }
+        let meta_entries = obj_entries(meta)
+        let has_owner = false
+        let has_scopes = false
+        let fields_ok = true
+        for me in meta_entries {
+            if me.key == "owner" {
+                has_owner = true
+            } else if me.key == "scopes" {
+                has_scopes = true
+            }
+            if !is_allowed_api_key_meta_field(me.key) {
+                fields_ok = false
+            }
+        }
+        if !has_owner || !has_scopes || !fields_ok {
+            return ApiKeysRes.Err {
+                msg: "api_keys entry ${kp}\u{2026}: allowed fields are owner, scopes, and optional env / rate_limit / key_type",
+            }
+        }
+
+        // Validate scopes (non-empty list, subset of {"chat", "models"}).
+        let scopes_val = obj_get_or_null(meta, "scopes")
+        let raw_scopes: Vec<str> = []
+        let scopes_ok = match scopes_val {
+            .List { items } => {
+                if items.len() == 0 {
+                    false
+                } else {
+                    let all_ok = true
+                    for i in 0..items.len() {
+                        match items.get(i) {
+                            .Str { value } => {
+                                if is_allowed_scope(value) {
+                                    raw_scopes.push(value.clone())
+                                } else {
+                                    all_ok = false
+                                }
+                            },
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                                all_ok = false
+                            },
+                        }
+                    }
+                    all_ok
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        }
+        if !scopes_ok {
+            return ApiKeysRes.Err {
+                msg: "api_keys entry ${kp}\u{2026}: scopes must be a non-empty subset of ['chat', 'models']",
+            }
+        }
+
+        // Optional per-key rate_limit.
+        let rl_opt = obj_get(meta, "rate_limit")
+        let has_rl = match rl_opt {
+            .Some(v) => !v.is_null(),
+            .None => false,
+        }
+        let key_max: Option<i64> = .None
+        let key_window: Option<i64> = .None
+        if has_rl {
+            let rl_meta = match move rl_opt {
+                .Some(v) => move v,
+                .None => std.json.Value.Null,
+            }
+            if !rl_meta.is_object() {
+                return ApiKeysRes.Err {
+                    msg: "api_keys entry ${kp}\u{2026}: rate_limit takes max_requests and/or window_seconds",
+                }
+            }
+            let rl_entries = obj_entries(rl_meta)
+            let rl_keys_ok = rl_entries.len() > 0
+            for re in rl_entries {
+                if re.key != "max_requests" && re.key != "window_seconds" {
+                    rl_keys_ok = false
+                }
+            }
+            if !rl_keys_ok {
+                return ApiKeysRes.Err {
+                    msg: "api_keys entry ${kp}\u{2026}: rate_limit takes max_requests and/or window_seconds",
+                }
+            }
+            let rl_fields: Vec<str> = ["max_requests", "window_seconds"]
+            for field_name in rl_fields {
+                let fv_opt = obj_get(rl_meta, field_name)
+                let is_null_or_missing = match fv_opt {
+                    .Some(v) => v.is_null(),
+                    .None => true,
+                }
+                if is_null_or_missing {
+                    continue
+                }
+                let fv = match move fv_opt {
+                    .Some(v) => move v,
+                    .None => std.json.Value.Null,
+                }
+                let parsed = match parse_pos_json_int(fv, 100000) {
+                    .Some(n) => n,
+                    .None => return ApiKeysRes.Err {
+                        msg: "api_keys entry ${kp}\u{2026}: rate_limit.${field_name} must be an integer in (0, 100000]",
+                    },
+                }
+                if field_name == "max_requests" {
+                    key_max = .Some(parsed)
+                } else {
+                    key_window = .Some(parsed)
+                }
+            }
+        }
+
+        // Optional key_type narrowing (#2596 E2).
+        let kt_opt = obj_get(meta, "key_type")
+        let has_kt = match kt_opt {
+            .Some(v) => !v.is_null(),
+            .None => false,
+        }
+        let key_type_out: Option<str> = .None
+        if has_kt {
+            let kt_val = match move kt_opt {
+                .Some(v) => move v,
+                .None => std.json.Value.Null,
+            }
+            let kt_str = match kt_val {
+                .Str { value } => {
+                    let trimmed = strip_ws(value)
+                    if trimmed.is_empty() || trimmed != value {
+                        return ApiKeysRes.Err {
+                            msg: "api_keys entry ${kp}\u{2026}: key_type must be a non-empty catalog name",
+                        }
+                    }
+                    value.clone()
+                },
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                    return ApiKeysRes.Err {
+                        msg: "api_keys entry ${kp}\u{2026}: key_type must be a non-empty catalog name",
+                    }
+                },
+            }
+            let cat_idx = match find_key_type(catalog, kt_str) {
+                .Some(idx) => idx,
+                .None => {
+                    let ktr = py_repr_str(kt_str)
+                    return ApiKeysRes.Err {
+                        msg: "api_keys entry ${kp}\u{2026}: unknown key_type ${ktr} (catalog: apps/gateway/config/api_key_types.json)",
+                    }
+                },
+            }
+            let type_scopes = sorted_unique_strs(catalog[cat_idx].scopes)
+            let narrows_ok = true
+            for sc in raw_scopes {
+                if !str_in_slice(type_scopes, sc) {
+                    narrows_ok = false
+                    break
+                }
+            }
+            if !narrows_ok {
+                let sorted_raw: Vec<str> = []
+                for sc in raw_scopes {
+                    sorted_raw.push(sc.clone())
+                }
+                sort_strs(mut sorted_raw)
+                let raw_s = py_list_repr(sorted_raw)
+                let type_s = py_list_repr(type_scopes)
+                return ApiKeysRes.Err {
+                    msg: "api_keys entry ${kp}\u{2026}: scopes ${raw_s} leave the ${kt_str} type's scopes ${type_s} \u{2014} a key type may only narrow",
+                }
+            }
+            let has_type_rl = (catalog[cat_idx].max_requests is .Some(_)) || (catalog[cat_idx].window_seconds is .Some(_))
+            if !has_rl && has_type_rl {
+                key_max = catalog[cat_idx].max_requests
+                key_window = catalog[cat_idx].window_seconds
+            }
+            key_type_out = .Some(move kt_str)
+        }
+
+        // Secret env variable derivation (UB-046/UB-047 preserved verbatim).
+        let owner_val = obj_get_or_null(meta, "owner")
+        let owner_str = py_str(owner_val)
+        let env_field_opt = obj_get(meta, "env")
+        let env_field_truthy = match env_field_opt {
+            .Some(v) => py_truthy(v),
+            .None => false,
+        }
+        let env_name = if env_field_truthy {
+            let ev = match move env_field_opt {
+                .Some(v) => move v,
+                .None => std.json.Value.Null,
+            }
+            match ev {
+                .Str { value } => value.clone(),
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                    return ApiKeysRes.Err {
+                        msg: "api_keys entry ${kp}\u{2026}: env must look like SUPREMEAI_API_KEY_<NAME>",
+                    }
+                },
+            }
+        } else {
+            let suffix = replace_hyphen_underscore(owner_str.upper())
+            "SUPREMEAI_API_KEY_${suffix}"
+        }
+        if !is_valid_api_key_env_name(env_name) {
+            return ApiKeysRes.Err {
+                msg: "api_keys entry ${kp}\u{2026}: env must look like SUPREMEAI_API_KEY_<NAME>",
+            }
+        }
+        match seen_env.lookup_str(env_name) {
+            .Some(prev_id) => {
+                let prev_kp = take_scalars(prev_id, 14)
+                return ApiKeysRes.Err {
+                    msg: "api_keys: ${env_name} is claimed by two entries (${prev_kp}\u{2026} and ${kp}\u{2026}) \u{2014} give each key its own `env`, otherwise the second one silently never loads",
+                }
+            },
+            .None => {},
+        }
+        seen_env.insert_str_view(env_name, key_id.clone())
+
+        // UB-048 parity: `env.get(env_name) is None` skips; empty string "" is accepted.
+        match env_map.lookup_str(env_name) {
+            .None => continue,
+            .Some(_) => {},
+        }
+        let unique_scopes = sorted_unique_strs(raw_scopes)
+        records.push(ApiKeyRecord {
+            key_id: move key_id,
+            owner: move owner_str,
+            scopes: move unique_scopes,
+            env: .Some(move env_name),
+            max_requests: key_max,
+            window_seconds: key_window,
+            key_type: move key_type_out,
+        })
+    }
+
+    ApiKeysRes.Ok { keys: move records }
+}
+
+priv fn has_endpoint(xs: [Endpoint], ep: Endpoint) -> bool {
+    for x in xs {
+        if x.provider == ep.provider && x.model == ep.model {
+            return true
+        }
+    }
+    false
+}
+
+priv fn find_chain_idx(chains: [NamedChain], name: str) -> Option<u64> {
+    for i in 0..chains.len() {
+        if chains[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn bare_model_name(model: str) -> str {
+    let sb: [u8] = model
+    for i in 0..sb.len() {
+        if sb[i] == 47u8 {
+            return std.text.from_utf8_lossy(sb[(i + 1)..sb.len()])
+        }
+    }
+    model.clone()
+}
+
+/// Port of `GatewayConfig.chain_for(model)`.
+pub fn GatewayConfig.chain_for(cfg: GatewayConfig, model: str) -> ChainResult {
+    let target_name: Option<str> = if model == "auto" {
+        .Some(cfg.default_chain.clone())
+    } else if find_chain_idx(cfg.chains, model) is .Some(_) {
+        .Some(model.clone())
+    } else {
+        for ch in cfg.chains {
+            for idx in 0..ch.endpoints.len() {
+                let ep_model = ch.endpoints[idx].model.clone()
+                let ep_bare = bare_model_name(ep_model)
+                if ep_model == model || ep_bare == model {
+                    let reordered: Vec<Endpoint> = []
+                    reordered.push(ch.endpoints[idx].clone())
+                    for j in 0..ch.endpoints.len() {
+                        if j != idx {
+                            reordered.push(ch.endpoints[j].clone())
+                        }
+                    }
+                    return ChainResult.Ok { endpoints: move reordered }
+                }
+            }
+        }
+        .None
+    }
+    match move target_name {
+        .Some(name) => match find_chain_idx(cfg.chains, name) {
+            .Some(ci) => {
+                let out: Vec<Endpoint> = []
+                for ep in cfg.chains[ci].endpoints {
+                    out.push(ep.clone())
+                }
+                ChainResult.Ok { endpoints: move out }
+            },
+            .None => ChainResult.Err { message: "no routing chain configured for model '${model}'" },
+        },
+        .None => ChainResult.Err { message: "no routing chain configured for model '${model}'" },
+    }
+}
+
+/// Port of `parse_routing_policy(raw, env=...)` with an explicit key-type catalog.
+pub fn parse_routing_policy_with_catalog(
+    raw: std.json.Value,
+    env: [EnvEntry],
+    catalog: [KeyTypeEntry],
+) -> ConfigResult {
+    if !raw.is_object() {
+        return ConfigResult.Err { message: "routing policy must be a JSON object" }
+    }
+    let sv_opt = obj_get(raw, "schema_version")
+    let sv_ok = match sv_opt {
+        .Some(v) => match v {
+            .Str { value } => value == CONFIG_SCHEMA_VERSION,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !sv_ok {
+        let svr = py_repr_opt(sv_opt)
+        return ConfigResult.Err {
+            message: "schema_version must be exactly '${CONFIG_SCHEMA_VERSION}' (got ${svr})",
+        }
+    }
+
+    let chains_res = parse_chains(raw)
+    let chains = match move chains_res {
+        .Ok { chains } => move chains,
+        .Err { msg } => return ConfigResult.Err { message: move msg },
+    }
+
+    let dc_opt = obj_get(raw, "default_chain")
+    let default_chain = match move dc_opt {
+        .Some(v) => match v {
+            .Str { value } => {
+                if find_chain_idx(chains, value) is .Some(_) {
+                    value.clone()
+                } else {
+                    return ConfigResult.Err {
+                        message: "default_chain '${value}' has no configured chain",
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                let dcs = py_str(v)
+                return ConfigResult.Err {
+                    message: "default_chain '${dcs}' has no configured chain",
+                }
+            },
+        },
+        .None => {
+            if find_chain_idx(chains, "auto") is .Some(_) {
+                "auto"
+            } else {
+                return ConfigResult.Err {
+                    message: "default_chain 'auto' has no configured chain",
+                }
+            }
+        },
+    }
+
+    let rl_res = parse_global_rate_limit(raw)
+    let window_s: i64 = 60
+    let max_req: i64 = 30
+    match move rl_res {
+        .Ok { window_s: w, max_req: m } => {
+            window_s = w
+            max_req = m
+        },
+        .Err { msg } => return ConfigResult.Err { message: move msg },
+    }
+
+    let ak_opt = obj_get(raw, "api_keys")
+    let api_keys: Vec<ApiKeyRecord> = match move ak_opt {
+        .Some(v) => {
+            if !v.is_object() {
+                return ConfigResult.Err { message: "api_keys must be an object" }
+            }
+            let akr = parse_api_keys(v, env, catalog)
+            match move akr {
+                .Ok { keys } => move keys,
+                .Err { msg } => return ConfigResult.Err { message: move msg },
+            }
+        },
+        .None => {
+            let empty_keys: Vec<ApiKeyRecord> = []
+            move empty_keys
+        },
+    }
+
+    // Credentials-aware chain filtering (boot-time).
+    let filtered_chains: Vec<NamedChain> = []
+    let skipped_endpoints: Vec<Endpoint> = []
+    let uncredentialed_chains: Vec<str> = []
+    for ch in chains {
+        let cred_provs: Vec<str> = []
+        for ep in ch.endpoints {
+            if !str_in_slice(cred_provs, ep.provider) && provider_has_credentials(ep.provider, env) {
+                cred_provs.push(ep.provider.clone())
+            }
+        }
+        if cred_provs.len() > 0 {
+            let kept: Vec<Endpoint> = []
+            for ep in ch.endpoints {
+                if str_in_slice(cred_provs, ep.provider) {
+                    kept.push(ep.clone())
+                } else if !has_endpoint(skipped_endpoints, ep) {
+                    skipped_endpoints.push(ep.clone())
+                }
+            }
+            filtered_chains.push(NamedChain { name: ch.name.clone(), endpoints: move kept })
+        } else {
+            let intact: Vec<Endpoint> = []
+            for ep in ch.endpoints {
+                intact.push(ep.clone())
+            }
+            filtered_chains.push(NamedChain { name: ch.name.clone(), endpoints: move intact })
+            uncredentialed_chains.push(ch.name.clone())
+        }
+    }
+
+    ConfigResult.Ok {
+        config: GatewayConfig {
+            chains: move filtered_chains,
+            default_chain: move default_chain,
+            rate_limit_window_s: window_s,
+            rate_limit_max_requests: max_req,
+            api_keys: move api_keys,
+            skipped_endpoints: move skipped_endpoints,
+            uncredentialed_chains: move uncredentialed_chains,
+        },
+    }
+}
+
+/// Port of `parse_routing_policy(raw, env=...)` using the embedded `api_key_types.json` catalog.
+pub fn parse_routing_policy(raw: std.json.Value, env: [EnvEntry]) -> ConfigResult {
+    let catalog = default_key_type_catalog()
+    parse_routing_policy_with_catalog(raw, env, catalog)
+}
+
+/// Convenience wrapper parsing JSON text directly.
+pub fn parse_routing_policy_json(text: str, env: [EnvEntry]) -> ConfigResult {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(text)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => parse_routing_policy(v, env),
+        .None => ConfigResult.Err { message: "routing policy is not valid JSON" },
+    }
+}
+
+/// Port of `canonical_fixture()` as compact JSON text.
+pub fn canonical_fixture_json() -> str {
+    "{\"schema_version\":\"gateway-routing/1\",\"chains\":{\"auto\":[{\"provider\":\"groq\",\"model\":\"llama-3.1-8b-instant\"},{\"provider\":\"openai\",\"model\":\"gpt-4o-mini\"},{\"provider\":\"anthropic\",\"model\":\"claude-sonnet-4-5\"}]},\"default_chain\":\"auto\",\"rate_limit\":{\"window_seconds\":60,\"max_requests\":4},\"api_keys\":{\"supremeai-key-test-0000000001\":{\"owner\":\"pytest\",\"scopes\":[\"chat\",\"models\"]},\"supremeai-key-test-0000000002\":{\"owner\":\"readonly\",\"scopes\":[\"models\"]}}}"
+}

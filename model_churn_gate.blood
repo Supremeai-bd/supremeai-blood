@@ -1,0 +1,843 @@
+/// Port of `apps/gateway/model_churn_gate.py` (supremeai @ 9d5065c): fail-closed token-churn
+/// and diff-churn regression gate for model bumps, registry slot diffing, candidate artifact
+/// loading, and check / diff-check orchestration.
+///
+/// Differences, all deliberate:
+/// - Filesystem and `git show` I/O (`load_ledger`, `load_candidates`, `_registry_at`, `main` CLI)
+///   are pushed to the caller: pure functions accept JSON text / `std.json.Value` and explicit
+///   `[CandidateFile]` lists.
+/// - JSON parsing uses Blood v0.0.28 `std.json.Value.parse` (RFC 8259); malformed JSON error
+///   diagnostics use a fixed message rather than Python's `json.JSONDecodeError` phrasing.
+/// - Numeric rounding uses `std.text.fmt_f64_fixed_ties_even` (IEEE-754 binary64 ties-to-even),
+///   matching Python 3's `round(..., 6)` and format specifiers `:.1%` / `:.2f`.
+/// - Upstream quirks (UB-042..UB-044: Python `bool` accepted as `int`/`float` in metrics and
+///   `quality_score`, `NaN`/`inf` bypassing `<= 0` / `< 0` / `>` comparisons to ALLOW, and empty
+///   strings accepted by `evaluate_bump` while rejected by `load_candidates`) are preserved
+///   verbatim for parity. UB-045 (`_registry_at` passing absolute path to `git show`) lives in
+///   the git subprocess wrapper and is logged in `UPSTREAM_BUGS.md`.
+namespace model_churn_gate
+
+pub const LEDGER_SCHEMA: str = "model-churn-ledger/1"
+pub const OUTPUT_TOKEN_GROWTH_MAX: f64 = 0.30
+pub const DIFF_CHURN_RATIO_MAX: f64 = 2.0
+pub const ALLOW: str = "allow"
+pub const BLOCK: str = "block"
+pub const LEDGER_PATH: str = "apps/gateway/model_churn_baseline.json"
+pub const CANDIDATE_DIR: str = "apps/gateway/model_churn_candidates"
+
+pub fn candidate_dir() -> str {
+    CANDIDATE_DIR.clone()
+}
+
+@derive(Copy)
+pub struct ChurnMetrics {
+    pub output_growth: f64,
+    pub churn_ratio: f64,
+    pub output_growth_budget: f64,
+    pub churn_ratio_budget: f64,
+}
+
+pub struct ChurnVerdict {
+    pub allowed: bool,
+    pub kind: str,
+    pub model_id: str,
+    pub baseline_id: Option<str>,
+    pub reasons: Vec<str>,
+    pub metrics: Option<ChurnMetrics>,
+}
+
+pub struct SlotChange {
+    pub provider: str,
+    pub slot: str,
+    pub old_model: str,
+    pub new_model: str,
+}
+
+pub struct SlotDiff {
+    pub changes: Vec<SlotChange>,
+    pub notes: Vec<str>,
+}
+
+pub struct CandidateFile {
+    pub rel_path: str,
+    pub content: str,
+}
+
+pub struct LoadedCandidate {
+    pub model_id: str,
+    pub baseline_id: str,
+    pub doc: std.json.Value,
+}
+
+pub struct CandidateLoadResult {
+    pub entries: Vec<LoadedCandidate>,
+    pub errors: Vec<str>,
+}
+
+pub struct DiffCheckResult {
+    pub failures: Vec<str>,
+    pub info: Vec<str>,
+}
+
+pub enum LedgerValidation {
+    Valid { doc: std.json.Value },
+    Invalid { error: str },
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i -= 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn obj_get_or_null(v: std.json.Value, key: str) -> std.json.Value {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(val) => move val,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn obj_get_object(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    if !v.is_object() {
+        return .None
+    }
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(val) => {
+            if val.is_object() {
+                .Some(move val)
+            } else {
+                .None
+            }
+        },
+        .None => .None,
+    }
+}
+
+priv fn obj_unique_keys(v: std.json.Value) -> Vec<str> {
+    let seen: Map<str, bool> = Map.new()
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0..n {
+                let k: str = keys.get(i)
+                seen.insert_str_view(k, true)
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    seen.keys()
+}
+
+priv fn sort_strs(mut xs: Vec<str>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j = i
+        while j > 0 && (std.text.cmp(xs[j], xs[j - 1]) is std.Ordering.Less) {
+            xs.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+}
+
+priv fn is_none_field(obj: std.json.Value, key: str) -> bool {
+    match obj_get(obj, key) {
+        .None => true,
+        .Some(val) => val.is_null(),
+    }
+}
+
+/// Matches Python `isinstance(v, (int, float))` (including `bool` per UB-042, and `1e400` -> `inf`).
+priv fn as_py_number(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Bool { value } => .Some(if value { 1.0 } else { 0.0 }),
+        .Number { value } => {
+            let parsed: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            parsed
+        },
+        .Null | .Str { .. } | .List { .. } | .Object { .. } => .None,
+    }
+}
+
+priv fn py_str(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Str { value } => value.clone(),
+        .Number { value } => value.text.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn py_repr_str(s: str) -> str {
+    let has_sq = s.contains("'")
+    let has_dq = s.contains("\"")
+    let quote: u8 = if has_sq && !has_dq { 34u8 } else { 39u8 }
+    let out = if quote == 34u8 { "\"" } else { "'" }
+    let sb: [u8] = s
+    let run_start: u64 = 0
+    for i in 0..sb.len() {
+        let b = sb[i]
+        let is_esc = b == 92u8 || b == quote || b == 10u8 || b == 13u8 || b == 9u8
+        if is_esc {
+            if i > run_start {
+                out.push(std.text.from_utf8_lossy(sb[run_start..i]))
+            }
+            if b == 92u8 {
+                out.push("\\\\")
+            } else if b == quote {
+                out.push(if quote == 34u8 { "\\\"" } else { "\\'" })
+            } else if b == 10u8 {
+                out.push("\\n")
+            } else if b == 13u8 {
+                out.push("\\r")
+            } else {
+                out.push("\\t")
+            }
+            run_start = i + 1
+        }
+    }
+    if sb.len() > run_start {
+        out.push(std.text.from_utf8_lossy(sb[run_start..sb.len()]))
+    }
+    out.push(if quote == 34u8 { "\"" } else { "'" })
+    out
+}
+
+priv fn py_repr(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Str { value } => py_repr_str(value),
+        .Number { value } => value.text.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn py_repr_opt(opt: Option<std.json.Value>) -> str {
+    match opt {
+        .None => "None",
+        .Some(v) => py_repr(v),
+    }
+}
+
+priv fn py_list_repr(items: [str]) -> str {
+    let out = "["
+    let first = true
+    for s in items {
+        if !first {
+            out.push(", ")
+        }
+        first = false
+        out.push(py_repr_str(s))
+    }
+    out.push("]")
+    out
+}
+
+priv fn py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Str { value } => !value.is_empty(),
+        .Number { value } => {
+            let parsed: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            match parsed {
+                .Some(n) => n != 0.0,
+                .None => false,
+            }
+        },
+        .List { items } => items.len() > 0,
+        .Object { keys, values } => keys.len() > 0 && values.len() > 0,
+    }
+}
+
+priv fn py_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    let na = as_py_number(a)
+    let nb = as_py_number(b)
+    if na is .Some(fa) && nb is .Some(fb) {
+        return fa == fb
+    }
+    if (na is .Some(_)) || (nb is .Some(_)) {
+        return false
+    }
+    match a {
+        .Null => b.is_null(),
+        .Str { value: sa } => match b {
+            .Str { value: sb } => sa == sb,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .List { items: la } => match b {
+            .List { items: lb } => {
+                if la.len() != lb.len() {
+                    return false
+                }
+                for i in 0..la.len() {
+                    let ea = la.get(i).clone()
+                    let eb = lb.get(i).clone()
+                    if !py_eq(ea, eb) {
+                        return false
+                    }
+                }
+                true
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        },
+        .Object { .. } => {
+            if !b.is_object() {
+                return false
+            }
+            let ka = obj_unique_keys(a)
+            let kb = obj_unique_keys(b)
+            if ka.len() != kb.len() {
+                return false
+            }
+            for k in ka {
+                match obj_get(b, k) {
+                    .None => return false,
+                    .Some(vb) => match obj_get(a, k) {
+                        .None => return false,
+                        .Some(va) => if !py_eq(va, vb) { return false },
+                    },
+                }
+            }
+            true
+        },
+        .Bool { .. } | .Number { .. } => false,
+    }
+}
+
+priv fn round6(x: f64) -> f64 {
+    if x.is_nan() || x.is_infinite() {
+        return x
+    }
+    let s = std.text.fmt_f64_fixed_ties_even(x, 6u64)
+    try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => x }
+}
+
+priv fn fmt_pct1(x: f64) -> str {
+    if x.is_nan() {
+        "nan%"
+    } else if x.is_infinite() {
+        if x > 0.0 { "inf%" } else { "-inf%" }
+    } else {
+        "${std.text.fmt_f64_fixed_ties_even(x * 100.0, 1u64)}%"
+    }
+}
+
+priv fn fmt_f2(x: f64) -> str {
+    if x.is_nan() {
+        "nan"
+    } else if x.is_infinite() {
+        if x > 0.0 { "inf" } else { "-inf" }
+    } else {
+        std.text.fmt_f64_fixed_ties_even(x, 2u64)
+    }
+}
+
+/// Port of `load_ledger` JSON shape validation (sans file I/O).
+pub fn validate_ledger_value(data: std.json.Value) -> LedgerValidation {
+    if !data.is_object() {
+        return LedgerValidation.Invalid { error: "ledger root must be an object" }
+    }
+    let schema = obj_get(data, "schema")
+    let schema_ok = match schema {
+        .Some(v) => match v {
+            .Str { value } => value == LEDGER_SCHEMA,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !schema_ok {
+        return LedgerValidation.Invalid {
+            error: "unsupported ledger schema: ${py_repr_opt(schema)}",
+        }
+    }
+    let entries_ok = match obj_get(data, "entries") {
+        .Some(v) => v.is_object(),
+        .None => false,
+    }
+    if !entries_ok {
+        return LedgerValidation.Invalid { error: "ledger 'entries' must be an object" }
+    }
+    LedgerValidation.Valid { doc: data.clone() }
+}
+
+/// Parses and validates a JSON ledger string.
+pub fn parse_ledger(text: str) -> LedgerValidation {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(text)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .None => LedgerValidation.Invalid { error: "invalid JSON" },
+        .Some(doc) => validate_ledger_value(doc),
+    }
+}
+
+priv fn quality_case_holds(candidate: std.json.Value, baseline: std.json.Value) -> bool {
+    let qc_opt = obj_get_object(candidate, "quality_comparison")
+    let qc = match move qc_opt {
+        .Some(v) => move v,
+        .None => return false,
+    }
+    let cand_q = match obj_get(qc, "quality_score") {
+        .Some(v) => match as_py_number(v) {
+            .Some(n) => n,
+            .None => return false,
+        },
+        .None => return false,
+    }
+    let base_q = match obj_get(baseline, "quality_score") {
+        .Some(v) => match as_py_number(v) {
+            .Some(n) => n,
+            .None => return false,
+        },
+        .None => return false,
+    }
+    cand_q >= base_q
+}
+
+priv fn make_block(
+    model_id: str,
+    baseline_id: Option<str>,
+    kind_reason: str,
+    detail: str,
+) -> ChurnVerdict {
+    let bid: Option<str> = match baseline_id {
+        .Some(s) => .Some(s.clone()),
+        .None => .None,
+    }
+    let reasons: Vec<str> = ["${kind_reason}: ${detail}"]
+    ChurnVerdict {
+        allowed: false,
+        kind: BLOCK.clone(),
+        model_id: model_id.clone(),
+        baseline_id: move bid,
+        reasons: move reasons,
+        metrics: .None,
+    }
+}
+
+/// Port of `evaluate_bump`.
+pub fn evaluate_bump(candidate: std.json.Value, ledger: std.json.Value) -> ChurnVerdict {
+    let model_id_str = if candidate.is_object() {
+        match obj_get(candidate, "model_id") {
+            .Some(v) => py_str(v),
+            .None => "None",
+        }
+    } else {
+        "None"
+    }
+    let baseline_id_opt: Option<str> = if candidate.is_object() {
+        match obj_get(candidate, "baseline_id") {
+            .Some(v) => if v.is_null() { .None } else { .Some(py_str(v)) },
+            .None => .None,
+        }
+    } else {
+        .None
+    }
+
+    if !candidate.is_object() {
+        return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "candidate artifact must be an object")
+    }
+    let entries_opt = obj_get_object(ledger, "entries")
+    let entries = match move entries_opt {
+        .Some(v) => move v,
+        .None => return make_block(model_id_str, baseline_id_opt, "malformed_ledger", "ledger must be an object with an 'entries' object"),
+    }
+
+    let req_cand: Vec<str> = ["model_id", "baseline_id", "output_tokens", "diff_files_changed", "task_set_id"]
+    let missing: Vec<str> = []
+    for k in req_cand {
+        if is_none_field(candidate, k) {
+            missing.push(k.clone())
+        }
+    }
+    if missing.len() > 0 {
+        return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "missing fields ${py_list_repr(missing)}")
+    }
+
+    let cand_bid_raw = obj_get_or_null(candidate, "baseline_id")
+    let baseline_opt: Option<std.json.Value> = match cand_bid_raw {
+        .Str { value: bid_key } => obj_get_object(entries, bid_key),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .None,
+    }
+    let baseline = match move baseline_opt {
+        .Some(b) => move b,
+        .None => return make_block(model_id_str, baseline_id_opt, "no_baseline", "no ledger entry for baseline ${py_repr(cand_bid_raw)}"),
+    }
+
+    let req_base: Vec<str> = ["output_tokens", "diff_files_changed", "task_set_id"]
+    let missing_base: Vec<str> = []
+    for k in req_base {
+        if is_none_field(baseline, k) {
+            missing_base.push(k.clone())
+        }
+    }
+    if missing_base.len() > 0 {
+        return make_block(model_id_str, baseline_id_opt, "malformed_baseline", "baseline entry missing fields ${py_list_repr(missing_base)}")
+    }
+
+    let cand_ts = obj_get_or_null(candidate, "task_set_id")
+    let base_ts = obj_get_or_null(baseline, "task_set_id")
+    if !py_eq(cand_ts, base_ts) {
+        return make_block(model_id_str, baseline_id_opt, "task_set_mismatch", "candidate ${py_repr(cand_ts)} vs baseline ${py_repr(base_ts)}")
+    }
+
+    let base_out_opt = as_py_number(obj_get_or_null(baseline, "output_tokens"))
+    let base_out = match base_out_opt {
+        .Some(n) => if n <= 0.0 {
+            return make_block(model_id_str, baseline_id_opt, "degenerate_baseline", "baseline output_tokens must be > 0")
+        } else { n },
+        .None => return make_block(model_id_str, baseline_id_opt, "degenerate_baseline", "baseline output_tokens must be > 0"),
+    }
+    let base_churn_opt = as_py_number(obj_get_or_null(baseline, "diff_files_changed"))
+    let base_churn = match base_churn_opt {
+        .Some(n) => if n <= 0.0 {
+            return make_block(model_id_str, baseline_id_opt, "degenerate_baseline", "baseline diff_files_changed must be > 0")
+        } else { n },
+        .None => return make_block(model_id_str, baseline_id_opt, "degenerate_baseline", "baseline diff_files_changed must be > 0"),
+    }
+
+    let cand_out_opt = as_py_number(obj_get_or_null(candidate, "output_tokens"))
+    let cand_churn_opt = as_py_number(obj_get_or_null(candidate, "diff_files_changed"))
+    let cand_out = match cand_out_opt {
+        .Some(n) => if n < 0.0 {
+            return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "output_tokens/diff_files_changed must be non-negative numbers")
+        } else { n },
+        .None => return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "output_tokens/diff_files_changed must be non-negative numbers"),
+    }
+    let cand_churn = match cand_churn_opt {
+        .Some(n) => if n < 0.0 {
+            return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "output_tokens/diff_files_changed must be non-negative numbers")
+        } else { n },
+        .None => return make_block(model_id_str, baseline_id_opt, "malformed_candidate", "output_tokens/diff_files_changed must be non-negative numbers"),
+    }
+
+    let output_growth = (cand_out - base_out) / base_out
+    let churn_ratio = cand_churn / base_churn
+    let metrics = ChurnMetrics {
+        output_growth: round6(output_growth),
+        churn_ratio: round6(churn_ratio),
+        output_growth_budget: OUTPUT_TOKEN_GROWTH_MAX,
+        churn_ratio_budget: DIFF_CHURN_RATIO_MAX,
+    }
+    let over_output = output_growth > OUTPUT_TOKEN_GROWTH_MAX
+    let over_churn = churn_ratio > DIFF_CHURN_RATIO_MAX
+
+    if !(over_output || over_churn) {
+        let ok_reasons: Vec<str> = ["within budget"]
+        return ChurnVerdict {
+            allowed: true,
+            kind: ALLOW.clone(),
+            model_id: move model_id_str,
+            baseline_id: move baseline_id_opt,
+            reasons: move ok_reasons,
+            metrics: .Some(metrics),
+        }
+    }
+    if quality_case_holds(candidate, baseline) {
+        let q_reasons: Vec<str> = ["over budget but same-task quality comparison shows non-regression"]
+        return ChurnVerdict {
+            allowed: true,
+            kind: ALLOW.clone(),
+            model_id: move model_id_str,
+            baseline_id: move baseline_id_opt,
+            reasons: move q_reasons,
+            metrics: .Some(metrics),
+        }
+    }
+    let reasons: Vec<str> = []
+    if over_output {
+        reasons.push("output-token growth ${fmt_pct1(output_growth)} exceeds budget 30% without quality case")
+    }
+    if over_churn {
+        reasons.push("diff churn ${fmt_f2(churn_ratio)}x exceeds budget 2.0x without quality case")
+    }
+    ChurnVerdict {
+        allowed: false,
+        kind: BLOCK.clone(),
+        model_id: move model_id_str,
+        baseline_id: move baseline_id_opt,
+        reasons: move reasons,
+        metrics: .Some(metrics),
+    }
+}
+
+/// Port of `registry_slot_changes`.
+pub fn registry_slot_changes(old_reg: std.json.Value, new_reg: std.json.Value) -> SlotDiff {
+    let changes: Vec<SlotChange> = []
+    let notes: Vec<str> = []
+    let providers = obj_unique_keys(new_reg)
+    sort_strs(mut providers)
+    let slots: Vec<str> = ["default", "fast", "coding", "vision"]
+    for provider in providers {
+        if provider.starts_with("_") {
+            continue
+        }
+        let new_cfg_opt = obj_get_object(new_reg, provider)
+        let new_cfg = match move new_cfg_opt {
+            .Some(v) => move v,
+            .None => continue,
+        }
+        let old_cfg_opt = obj_get_object(old_reg, provider)
+        let old_cfg = match move old_cfg_opt {
+            .Some(v) => move v,
+            .None => {
+                notes.push("new provider ${py_repr_str(provider)} (no incumbent; not gated)")
+                continue
+            },
+        }
+        for slot in slots {
+            let before = obj_get_or_null(old_cfg, slot)
+            let after = obj_get_or_null(new_cfg, slot)
+            if py_truthy(before) && py_truthy(after) && !py_eq(before, after) {
+                changes.push(SlotChange {
+                    provider: provider.clone(),
+                    slot: slot.clone(),
+                    old_model: py_str(before),
+                    new_model: py_str(after),
+                })
+            } else if py_truthy(before) && !py_truthy(after) {
+                notes.push("${provider}.${slot} removed (was ${py_repr(before)}; not gated)")
+            }
+        }
+        let old_fb = obj_get_or_null(old_cfg, "fallback")
+        let new_fb = obj_get_or_null(new_cfg, "fallback")
+        if !py_eq(old_fb, new_fb) {
+            notes.push("${provider}.fallback chain changed (not gated)")
+        }
+    }
+    SlotDiff { changes: move changes, notes: move notes }
+}
+
+priv fn find_loaded_idx(entries: [LoadedCandidate], model_id: str, baseline_id: str) -> Option<u64> {
+    for i in 0..entries.len() {
+        if entries[i].model_id == model_id && entries[i].baseline_id == baseline_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Port of `load_candidates` on an explicit file list (sorted by `rel_path`).
+pub fn load_candidates_from_files(files: [CandidateFile]) -> CandidateLoadResult {
+    let sorted: Vec<CandidateFile> = []
+    for f in files {
+        sorted.push(f.clone())
+    }
+    let i: u64 = 1
+    while i < sorted.len() {
+        let j = i
+        while j > 0 && (std.text.cmp(sorted[j].rel_path, sorted[j - 1].rel_path) is std.Ordering.Less) {
+            sorted.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+
+    let entries: Vec<LoadedCandidate> = []
+    let errors: Vec<str> = []
+    for file in sorted {
+        let parsed: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(file.content)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        let doc = match move parsed {
+            .Some(v) => move v,
+            .None => {
+                errors.push("${file.rel_path}: unreadable/invalid JSON: invalid JSON")
+                continue
+            },
+        }
+        if !doc.is_object() {
+            errors.push("${file.rel_path}: must be an object with model_id and baseline_id")
+            continue
+        }
+        let mid_val = obj_get_or_null(doc, "model_id")
+        let bid_val = obj_get_or_null(doc, "baseline_id")
+        if !py_truthy(mid_val) || !py_truthy(bid_val) {
+            errors.push("${file.rel_path}: must be an object with model_id and baseline_id")
+            continue
+        }
+        let mid = py_str(mid_val)
+        let bid = py_str(bid_val)
+        if find_loaded_idx(entries, mid, bid) is .Some(_) {
+            errors.push("${file.rel_path}: duplicate artifact for ${py_repr_str(mid)} replacing ${py_repr_str(bid)}")
+            continue
+        }
+        entries.push(LoadedCandidate { model_id: move mid, baseline_id: move bid, doc: move doc })
+    }
+    CandidateLoadResult { entries: move entries, errors: move errors }
+}
+
+priv fn join_str(xs: [str], sep: str) -> str {
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(sep)
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+/// Port of `_verdict_line`.
+pub fn verdict_line(verdict: ChurnVerdict) -> str {
+    let base_s = match verdict.baseline_id {
+        .Some(b) => b.clone(),
+        .None => "None",
+    }
+    let reasons_s = join_str(verdict.reasons, "; ")
+    "${verdict.kind.upper()} ${verdict.model_id} (replacing ${base_s}): ${reasons_s}"
+}
+
+/// Port of `run_check` without filesystem I/O.
+pub fn run_check_pure(ledger_text: str, files: [CandidateFile]) -> Vec<str> {
+    let lv = parse_ledger(ledger_text)
+    let ledger = match move lv {
+        .Valid { doc } => move doc,
+        .Invalid { error } => {
+            let err_out: Vec<str> = ["ledger ${LEDGER_PATH}: ${error}"]
+            return err_out
+        },
+    }
+    let loaded = load_candidates_from_files(files)
+    let failures: Vec<str> = []
+    for err in loaded.errors {
+        failures.push(err.clone())
+    }
+    for entry in loaded.entries {
+        let v = evaluate_bump(entry.doc, ledger)
+        if !v.allowed {
+            failures.push(verdict_line(v))
+        }
+    }
+    failures
+}
+
+priv struct PairGroup {
+    new_model: str,
+    old_model: str,
+    slots: Vec<str>,
+}
+
+priv fn find_pair_group(groups: [PairGroup], new_model: str, old_model: str) -> Option<u64> {
+    for gi in 0..groups.len() {
+        if groups[gi].new_model == new_model && groups[gi].old_model == old_model {
+            return .Some(gi)
+        }
+    }
+    .None
+}
+
+priv fn pair_less(a: PairGroup, b: PairGroup) -> bool {
+    match std.text.cmp(a.new_model, b.new_model) {
+        .Less => true,
+        .Greater => false,
+        .Equal => std.text.cmp(a.old_model, b.old_model) is std.Ordering.Less,
+    }
+}
+
+/// Port of `run_diff_check` without filesystem I/O.
+pub fn run_diff_check_pure(
+    old_reg: std.json.Value,
+    new_reg: std.json.Value,
+    ledger_text: str,
+    files: [CandidateFile],
+) -> DiffCheckResult {
+    let diff = registry_slot_changes(old_reg, new_reg)
+    let info: Vec<str> = []
+    for n in diff.notes {
+        info.push(n.clone())
+    }
+    if diff.changes.len() == 0 {
+        let empty_fail: Vec<str> = []
+        return DiffCheckResult { failures: move empty_fail, info: move info }
+    }
+    let lv = parse_ledger(ledger_text)
+    let ledger = match move lv {
+        .Valid { doc } => move doc,
+        .Invalid { error } => {
+            let err_fail: Vec<str> = ["ledger ${LEDGER_PATH}: ${error}"]
+            return DiffCheckResult { failures: move err_fail, info: move info }
+        },
+    }
+    let loaded = load_candidates_from_files(files)
+    let failures: Vec<str> = []
+    for err in loaded.errors {
+        failures.push(err.clone())
+    }
+
+    let groups: Vec<PairGroup> = []
+    for ch in diff.changes {
+        match find_pair_group(groups, ch.new_model, ch.old_model) {
+            .Some(gi) => groups[gi].slots.push("${ch.provider}.${ch.slot}"),
+            .None => {
+                let init_slots: Vec<str> = ["${ch.provider}.${ch.slot}"]
+                groups.push(PairGroup {
+                    new_model: ch.new_model.clone(),
+                    old_model: ch.old_model.clone(),
+                    slots: move init_slots,
+                })
+            },
+        }
+    }
+
+    let i: u64 = 1
+    while i < groups.len() {
+        let j = i
+        while j > 0 && pair_less(groups[j], groups[j - 1]) {
+            groups.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+
+    for grp in groups {
+        let where_str = join_str(grp.slots, ", ")
+        match find_loaded_idx(loaded.entries, grp.new_model, grp.old_model) {
+            .None => {
+                failures.push(
+                    "bump ${py_repr_str(grp.old_model)} -> ${py_repr_str(grp.new_model)} (${where_str}) has no candidate artifact: commit ${CANDIDATE_DIR}/<file>.json with model_id=${py_repr_str(grp.new_model)}, baseline_id=${py_repr_str(grp.old_model)} (schema in this module's docstring), and make sure ${LEDGER_PATH} has a measured entry for ${py_repr_str(grp.old_model)}",
+                )
+            },
+            .Some(ci) => {
+                let v = evaluate_bump(loaded.entries[ci].doc, ledger)
+                let line = "${verdict_line(v)} [${where_str}]"
+                if v.allowed {
+                    info.push(line)
+                } else {
+                    failures.push(line)
+                }
+            },
+        }
+    }
+    DiffCheckResult { failures: move failures, info: move info }
+}

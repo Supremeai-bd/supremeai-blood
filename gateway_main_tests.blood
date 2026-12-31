@@ -1,0 +1,188 @@
+/// Unit tests for `gateway_main.blood` (pure route-decision split of `apps/gateway/main.py`).
+namespace gateway_main_tests
+
+priv fn sample_cfg() -> gateway_config.GatewayConfig {
+    let raw = "{\"schema_version\":\"gateway-routing/1\",\"default_chain\":\"auto\",\"chains\":{\"auto\":[{\"provider\":\"groq\",\"model\":\"llama-3.1-8b-instant\"},{\"provider\":\"openai\",\"model\":\"gpt-4o-mini\"}],\"fast\":[{\"provider\":\"groq\",\"model\":\"llama-3.1-8b-instant\"}]},\"rate_limit\":{\"window_seconds\":60,\"max_requests\":10},\"api_keys\":{\"supremeai-key-alice-chat-0001\":{\"owner\":\"alice\",\"scopes\":[\"chat\"],\"env\":\"SUPREMEAI_API_KEY_ALICE\"},\"supremeai-key-guest-ovrd-0002\":{\"owner\":\"guest\",\"scopes\":[\"chat\",\"models\"],\"env\":\"SUPREMEAI_API_KEY_GUEST\",\"rate_limit\":{\"window_seconds\":60,\"max_requests\":2}}}}"
+    let env: Vec<gateway_config.EnvEntry> = [
+        gateway_config.EnvEntry { key: "SUPREMEAI_API_KEY_ALICE", value: "supremeai-live-alice-token-12345" },
+        gateway_config.EnvEntry { key: "SUPREMEAI_API_KEY_GUEST", value: "supremeai-live-guest-token-67890" },
+    ]
+    let res = gateway_config.parse_routing_policy_json(raw, env)
+    match move res {
+        .Ok { config } => move config,
+        .Err { .. } => gateway_config.GatewayConfig {
+            chains: [],
+            default_chain: "",
+            rate_limit_window_s: 60,
+            rate_limit_max_requests: 1,
+            api_keys: [],
+            skipped_endpoints: [],
+            uncredentialed_chains: [],
+        },
+    }
+}
+
+test "parse_limit and check_body_size" {
+    assert gateway_main.parse_limit(Option.None, 200) == 200
+    assert gateway_main.parse_limit(Option.Some(""), 200) == 200
+    assert gateway_main.parse_limit(Option.Some("0"), 200) == 200
+    assert gateway_main.parse_limit(Option.Some("-5"), 200) == 200
+    assert gateway_main.parse_limit(Option.Some("notanint"), 200) == 200
+    assert gateway_main.parse_limit(Option.Some("42"), 200) == 42
+
+    let r = gateway_main.GatewayRouter.new()?
+    let c1: Vec<u64> = [10, 20]
+    let ok1: bool = match r.check_body_size(Option.Some("30"), c1, 100) {
+        .Ok { total_bytes } => total_bytes == 30,
+        .Err { .. } => false,
+    }
+    assert ok1
+
+    let c2: Vec<u64> = [10]
+    let ok2: bool = match r.check_body_size(Option.Some("abc"), c2, 100) {
+        .Err { error } => error.status == 400 && error.code == "invalid_content_length",
+        .Ok { .. } => false,
+    }
+    assert ok2
+
+    let c3: Vec<u64> = [60, 50]
+    let ok3: bool = match r.check_body_size(Option.None, c3, 100) {
+        .Err { error } => error.status == 413 && error.code == "request_too_large",
+        .Ok { .. } => false,
+    }
+    assert ok3
+}
+
+test "authenticate, require_scope, client_ip, and UB-064 rate_limit_bucket" {
+    let r = gateway_main.GatewayRouter.new()?
+    let cfg = sample_cfg()
+
+    // No key -> guest with chat scope
+    let g_auth = r.authenticate(Option.None, cfg)
+    let guest_ok: bool = match move g_auth {
+        .Ok { identity } => {
+            let is_g = identity.owner == "guest" && identity.is_guest
+            let id_opt: Option<gateway_main.AuthIdentity> = Option.Some(move identity)
+            is_g && (r.require_scope(id_opt, "models") is .Some(_))
+        },
+        .Err { .. } => false,
+    }
+    assert guest_ok
+
+    // Invalid key -> 401
+    let bad_ok: bool = match r.authenticate(Option.Some("wrong-key"), cfg) {
+        .Err { error } => error.status == 401 && error.code == "invalid_api_key",
+        .Ok { .. } => false,
+    }
+    assert bad_ok
+
+    // X-Forwarded-For right-most hop + UB-065 trailing comma fallback
+    assert gateway_main.client_ip(Option.Some("1.1.1.1, 2.2.2.2"), Option.Some("9.9.9.9")) == "2.2.2.2"
+    assert gateway_main.client_ip(Option.Some("1.1.1.1, "), Option.Some("9.9.9.9")) == "9.9.9.9"
+    assert gateway_main.client_ip(Option.None, Option.None) == "anonymous"
+
+    // UB-064: owner == "guest" with override -> enforced on IP limiter, reported from override!
+    let ov: Vec<str> = ["guest", "alice"]
+    let g_choice = gateway_main.rate_limit_bucket(Option.Some("guest"), Option.None, Option.Some("9.9.9.9"), ov)
+    assert g_choice.key_id == "ip:9.9.9.9"
+    assert !g_choice.enforced_owner_limiter
+    assert g_choice.reported_owner_limiter
+
+    let a_choice = gateway_main.rate_limit_bucket(Option.Some("alice"), Option.None, Option.Some("9.9.9.9"), ov)
+    assert a_choice.key_id == "owner:alice"
+    assert a_choice.enforced_owner_limiter
+    assert a_choice.reported_owner_limiter
+}
+
+test "parse_completion_response pins UB-062 TypeError vs ValueError" {
+    let ok1: bool = match gateway_main.parse_completion_response("[1,2,3]") {
+        .TypeErr { msg } => msg == "provider returned a non-object completion body",
+        .Ok { .. } | .ValueErr { .. } => false,
+    }
+    assert ok1
+
+    let ok2: bool = match gateway_main.parse_completion_response("{\"choices\":[]}") {
+        .ValueErr { msg } => msg == "provider completion body has no choices",
+        .Ok { .. } | .TypeErr { .. } => false,
+    }
+    assert ok2
+
+    let ok3: bool = match gateway_main.parse_completion_response("{\"choices\":[{\"message\":{\"content\":\"hi\"}}],\"usage\":{\"total_tokens\":5}}") {
+        .Ok { first_content, usage_json, .. } => first_content == "hi" && (usage_json is .Some(_)),
+        .ValueErr { .. } | .TypeErr { .. } => false,
+    }
+    assert ok3
+}
+
+test "relay_stream failover before first chunk and mid-stream error" {
+    let r = gateway_main.GatewayRouter.new()?
+    let chain: Vec<gateway_config.Endpoint> = [
+        gateway_config.Endpoint { provider: "groq", model: "llama" },
+        gateway_config.Endpoint { provider: "openai", model: "gpt-4o" },
+    ]
+    // Failover from ep0 pre-chunk error to ep1 chunk
+    let s0_ev: Vec<gateway_main.StreamEvent> = [
+        gateway_main.StreamEvent.ProviderError { message: "503 upstream" },
+    ]
+    let s1_ev: Vec<gateway_main.StreamEvent> = [
+        gateway_main.StreamEvent.Chunk { delta_json: "{\"content\":\"ok\"}", finish_reason: Option.None },
+        gateway_main.StreamEvent.Chunk { delta_json: "{}", finish_reason: Option.Some("stop") },
+    ]
+    let streams: Vec<gateway_main.EndpointStream> = [
+        gateway_main.EndpointStream { events: move s0_ev },
+        gateway_main.EndpointStream { events: move s1_ev },
+    ]
+    let frames = r.relay_stream(chain, streams, "chatcmpl-1", 100)
+    assert frames.len() == 3
+    assert frames[0].event == "chat.completion.chunk"
+    assert frames[2].event == "done"
+    assert frames[2].data == "[DONE]"
+}
+
+test "memory validation pins UB-063 GET top_k=-1 and POST top_k range" {
+    let r = gateway_main.GatewayRouter.new()?
+    let ok1: bool = match r.validate_memory_search_get(Option.Some("hello"), Option.None, Option.Some("-1"), Option.None) {
+        .Ok { top_k, .. } => top_k == -1,
+        .Err { .. } => false,
+    }
+    assert ok1
+
+    let ok2: bool = match r.validate_memory_search_post("{\"query\":\"hello\",\"top_k\":-1}") {
+        .Err { error } => error.status == 400 && error.code == "invalid_top_k",
+        .Ok { .. } => false,
+    }
+    assert ok2
+}
+
+test "CORS origins pin UB-065 dedup asymmetry and metrics gate" {
+    let origins = gateway_main.build_cors_origins("http://localhost:3000", "http://localhost:3000, https://a.test")
+    // 6 defaults + 0 from studio (deduped) + 2 from extra_csv (NOT deduped!)
+    assert origins.len() == 8
+    assert gateway_main.check_metrics_access("", Option.None)
+    assert !gateway_main.check_metrics_access("tok123", Option.Some("wrong"))
+    assert gateway_main.check_metrics_access("tok123", Option.Some(" tok123 "))
+}
+
+test "chat_route capability override and forwarded keys" {
+    let r = gateway_main.GatewayRouter.new()?
+    let cfg = sample_cfg()
+    let caps: Vec<gateway_main.CapabilitySlot> = [
+        gateway_main.CapabilitySlot { name: "coding", provider: "anthropic", model: "claude-3.7", alias: "cap-coding" },
+    ]
+    let body = "{\"model\":\"capability:coding\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"temperature\":0.2,\"max_tokens\":null,\"seed\":7}"
+    let ok: bool = match r.decide_chat_request(cfg, Option.None, Option.None, body, 1048576, 200, caps) {
+        .Ok { chain, wants_stream, forwarded_keys, capability_name, capability_alias, message_count } => {
+            chain.len() == 1
+                && chain[0].provider == "anthropic"
+                && wants_stream
+                && forwarded_keys.len() == 2
+                && forwarded_keys[0] == "temperature"
+                && forwarded_keys[1] == "seed"
+                && (capability_name is .Some(_))
+                && (capability_alias is .Some(_))
+                && message_count == 1
+        },
+        .Err { .. } => false,
+    }
+    assert ok
+}

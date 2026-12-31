@@ -1,0 +1,208 @@
+/// Parity harness for `memory.blood` against `apps/gateway/memory.py`.
+///
+/// Script lines (TAB-separated; JSON-encoded strings allow testing `null`, `""`, newlines, tabs):
+/// - `reset`
+/// - `score\t<query_json>\t<text_json>`
+/// - `store\t<ns_json>\t<item_id_json_or_null>\t<fresh_id>\t<created>\t<text_json>\t<meta_json>`
+/// - `search\t<query_json>\t<top_k>\t<ns_json_or_null>\t<threshold>`
+/// - `clear\t<ns_json_or_null>`
+/// - `count\t<ns_json_or_null>`
+/// - `q_url\t<url_json>`
+/// - `q_headers\t<api_key_json_or_null>`
+/// - `q_pid\t<item_id_json>`
+/// - `q_embed\t<vector_size>\t<text_json>`
+/// - `q_parse\t<response_json>`
+namespace memory_harness
+
+priv fn parse_json_or_null(s: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(s)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_json_str(s: str) -> str {
+    match parse_json_or_null(s) {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+    }
+}
+
+priv fn parse_json_opt_str(s: str) -> Option<str> {
+    match parse_json_or_null(s) {
+        .Str { value } => .Some(value.clone()),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .None,
+    }
+}
+
+priv fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    try {
+        std.num.parse_i64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+        std.Overflow {} => fallback,
+    }
+}
+
+priv fn parse_u64_or(s: str, fallback: u64) -> u64 {
+    let v = parse_i64_or(s, fallback.to_i64())
+    if v < 0 { 0 } else { v.to_u64() }
+}
+
+priv fn parse_f64_or(s: str, fallback: f64) -> f64 {
+    try {
+        std.num.parse_f64(s)?
+    } catch {
+        std.Malformed { .. } => fallback,
+    }
+}
+
+priv fn fmt_f64(v: f64, places: u64) -> str {
+    if v.is_nan() {
+        "nan"
+    } else if v.is_infinite() {
+        if v > 0.0 { "inf" } else { "-inf" }
+    } else {
+        let clean = if v == 0.0 { 0.0 } else { v }
+        std.text.fmt_f64_fixed_ties_even(clean, places)
+    }
+}
+
+priv fn join_or_dash(xs: [str], sep: str) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let out = ""
+    let first = true
+    for x in xs {
+        if !first {
+            out.push(sep)
+        }
+        first = false
+        out.push(x)
+    }
+    out
+}
+
+priv fn fmt_hits(hits: [memory.SearchHit], with_created: bool) -> str {
+    let parts: Vec<str> = []
+    for h in hits {
+        let sc = fmt_f64(h.score, 4u64)
+        let txt = std.json.Value.Str { value: h.text.clone() }.encode()
+        if with_created {
+            let cr = fmt_f64(h.created, 2u64)
+            parts.push("${h.id}|${sc}|${h.namespace_name}|${txt}|${cr}")
+        } else {
+            parts.push("${h.id}|${sc}|${h.namespace_name}|${txt}")
+        }
+    }
+    join_or_dash(parts, ";")
+}
+
+pub fn run(input: str) -> str {
+    let store = memory.MemoryStore.new()
+    let out = ""
+    for line in input.split("\n") {
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let f = line.split("\t")
+        let op = f[0]
+        if op == "reset" {
+            store = memory.MemoryStore.new()
+            out.push("ok\n")
+        } else if op == "score" {
+            let q = parse_json_str(f[1])
+            let t = parse_json_str(f[2])
+            let sc = fmt_f64(memory.score(q, t), 6u64)
+            out.push("${sc}\n")
+        } else if op == "store" {
+            let ns = parse_json_str(f[1])
+            let iid = parse_json_opt_str(f[2])
+            let fresh = f[3]
+            let created = parse_f64_or(f[4], 0.0)
+            let text = parse_json_str(f[5])
+            let meta = parse_json_or_null(f[6])
+            let item = store.store(text, ns, iid, fresh, meta, created)
+            let cr = fmt_f64(item.created, 2u64)
+            out.push("id=${item.id}\tns=${item.namespace_name}\tcreated=${cr}\n")
+        } else if op == "search" {
+            let q = parse_json_str(f[1])
+            let top_k = parse_i64_or(f[2], 5)
+            let ns = parse_json_opt_str(f[3])
+            let thr = parse_f64_or(f[4], 0.0)
+            let hits = store.search(q, top_k, ns, thr)
+            let hs = fmt_hits(hits, false)
+            out.push("${hs}\n")
+        } else if op == "clear" {
+            let ns = parse_json_opt_str(f[1])
+            let n = store.clear(ns)
+            out.push("${n}\n")
+        } else if op == "count" {
+            let ns = parse_json_opt_str(f[1])
+            let n = store.count(ns)
+            out.push("${n}\n")
+        } else if op == "q_url" {
+            let u = parse_json_str(f[1])
+            let norm = memory.qdrant_normalize_url(u)
+            out.push("${norm}\n")
+        } else if op == "q_headers" {
+            let ak = parse_json_opt_str(f[1])
+            let hs = memory.qdrant_headers(ak)
+            let parts: Vec<str> = []
+            for h in hs {
+                parts.push("${h.name}=${h.value}")
+            }
+            let joined = join_or_dash(parts, ",")
+            out.push("${joined}\n")
+        } else if op == "q_pid" {
+            let iid = parse_json_str(f[1])
+            let pid = memory.qdrant_point_id(iid)
+            let enc = std.json.Value.Str { value: move pid }.encode()
+            out.push("${enc}\n")
+        } else if op == "q_embed" {
+            let vsize = parse_u64_or(f[1], 0)
+            let txt = parse_json_str(f[2])
+            let vec = memory.qdrant_embed(txt, vsize)
+            let parts: Vec<str> = []
+            for v in vec {
+                parts.push(fmt_f64(v, 6u64))
+            }
+            let joined = join_or_dash(parts, ",")
+            out.push("${joined}\n")
+        } else if op == "q_parse" {
+            match memory.qdrant_parse_search_response(f[1]) {
+                .None => out.push("err\n"),
+                .Some(hits) => {
+                    let hs = fmt_hits(hits, true)
+                    out.push("${hs}\n")
+                },
+            }
+        } else {
+            out.push("unknown ${op}\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

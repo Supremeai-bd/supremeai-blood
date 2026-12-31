@@ -1,0 +1,443 @@
+{"op":"parse_cors_origins","raw":""}
+{"op":"parse_cors_origins","raw":"   \t\n  "}
+{"op":"parse_cors_origins","raw":"https://a.example"}
+{"op":"parse_cors_origins","raw":"  https://a.example , https://b.example  "}
+{"op":"parse_cors_origins","raw":"https://a.example,, ,https://b.example,"}
+{"op":"parse_cors_origins","raw":"[\"https://a.example\",\"https://b.example\"]"}
+{"op":"parse_cors_origins","raw":"  [\"  https://a.example  \", \"\", \"   \", \"https://c.example\"]  "}
+{"op":"parse_cors_origins","raw":"[\"https://only.example\", 123, null, true, {}, []]"}
+{"op":"parse_cors_origins","raw":"[]"}
+{"op":"parse_cors_origins","raw":"[null, 1, false]"}
+{"op":"parse_cors_origins","raw":"[not valid json"}
+{"op":"parse_cors_origins","raw":"[not, valid, json]"}
+{"op":"parse_cors_origins","raw":"{\"a\": \"b\"}"}
+{"op":"parse_cors_origins","raw":"https://one.test,https://two.test,https://three.test"}
+{"op":"parse_cors_origins","raw":"  [  \"https://studio.supremeai.lat\" ] "}
+{"op":"parse_cors_origins","raw":"http://localhost:3000, http://127.0.0.1:5173"}
+{"op":"parse_cors_origins","raw":", , ,"}
+{"op":"parse_cors_origins","raw":"[\"https://unicode-বাং.example\"]"}
+{"op":"build_service_cors_config","registry_frontend_origin":"https://studio.supremeai.lat","env_name":"production","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"https://studio.supremeai.lat","env_name":"production","studio_frontend_url":"","cors_origins":"https://extra.example","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"https://studio.supremeai.lat","env_name":"production","studio_frontend_url":"http://localhost:4321","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"production","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"staging","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"https://custom-reg.example","env_name":"staging","studio_frontend_url":"https://preview.example","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"https://custom-reg.example","env_name":"production","studio_frontend_url":"https://custom-reg.example","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"development","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"local","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"dev","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"test","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"testing","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"  PRODUCTION  ","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"unknown-env","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"production","studio_frontend_url":"","cors_origins":"","cors_origin_regex":"^https://.*\\.supremeai\\.lat$"}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"development","studio_frontend_url":"","cors_origins":"","cors_origin_regex":""}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"development","studio_frontend_url":"","cors_origins":"","cors_origin_regex":"   "}
+{"op":"build_service_cors_config","registry_frontend_origin":"","env_name":"staging","studio_frontend_url":"https://prev.example","cors_origins":"[\"https://j1.example\", \"https://j2.example\"]","cors_origin_regex":"^https://prev\\.example$"}
+{"op":"build_service_cors_config","registry_frontend_origin":"http://localhost:8080","env_name":"production","studio_frontend_url":"","cors_origins":"","cors_origin_regex":null}
+{"op":"build_service_cors_config","registry_frontend_origin":"http://127.0.0.1:9000","env_name":"staging","studio_frontend_url":"http://127.0.0.1:9001","cors_origins":"https://a.test, https://studio.supremeai.lat","cors_origin_regex":null}
+{"op":"guard_cors_response_headers","has_origin":false,"headers":[]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[]}
+{"op":"guard_cors_response_headers","has_origin":false,"headers":[["content-type","application/json"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["content-type","application/json"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Access-Control-Allow-Origin","https://studio.supremeai.lat"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["access-control-allow-origin","*"],["access-control-allow-credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["access-control-allow-origin","   "],["access-control-allow-credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Access-Control-Allow-Origin","https://a.test"],["Access-Control-Allow-Origin","*"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Access-Control-Allow-Origin","https://a.test"],["Access-Control-Allow-Origin","https://b.test"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":false,"headers":[["Access-Control-Allow-Origin","https://a.test"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","Accept-Encoding"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["vary","Origin"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","Accept-Encoding, Origin"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","Accept-Encoding"],["Vary","User-Agent"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","Accept-Encoding"],["Vary","Origin"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","X-Origin-Id"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","Sec-Fetch-Original-Policy"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["Vary","X-Custom-Origin-Hint"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":false,"headers":[["Vary","Accept-Encoding"],["Access-Control-Allow-Credentials","true"]]}
+{"op":"guard_cors_response_headers","has_origin":true,"headers":[["X-Request-Id","req-1"],["Access-Control-Allow-Credentials","true"],["Vary","Accept-Language"],["Content-Length","42"]]}
+{"op":"check_metrics_access","expected":"","supplied":null}
+{"op":"check_metrics_access","expected":"","supplied":""}
+{"op":"check_metrics_access","expected":"   ","supplied":null}
+{"op":"check_metrics_access","expected":"   ","supplied":"anything"}
+{"op":"check_metrics_access","expected":"secret","supplied":null}
+{"op":"check_metrics_access","expected":"secret","supplied":""}
+{"op":"check_metrics_access","expected":"secret","supplied":"   "}
+{"op":"check_metrics_access","expected":"secret","supplied":"wrong"}
+{"op":"check_metrics_access","expected":"secret","supplied":"secret"}
+{"op":"check_metrics_access","expected":"secret","supplied":"  secret  "}
+{"op":"check_metrics_access","expected":"  secret  ","supplied":"secret"}
+{"op":"check_metrics_access","expected":"Secret","supplied":"secret"}
+{"op":"check_metrics_access","expected":"tok-123!@#","supplied":"tok-123!@#"}
+{"op":"check_metrics_access","expected":"a","supplied":"ab"}
+{"op":"contract_detail","exc":"Valid email address is required","allowed":["Valid email address is required","Password must be at least 6 characters","Email already registered"],"fallback":"Registration failed"}
+{"op":"contract_detail","exc":"Password must be at least 6 characters","allowed":["Valid email address is required","Password must be at least 6 characters","Email already registered"],"fallback":"Registration failed"}
+{"op":"contract_detail","exc":"Email already registered","allowed":["Valid email address is required","Password must be at least 6 characters","Email already registered"],"fallback":"Registration failed"}
+{"op":"contract_detail","exc":"Valid email address is required ","allowed":["Valid email address is required","Password must be at least 6 characters","Email already registered"],"fallback":"Registration failed"}
+{"op":"contract_detail","exc":"sqlite3.IntegrityError: UNIQUE constraint failed","allowed":["Valid email address is required","Password must be at least 6 characters","Email already registered"],"fallback":"Registration failed"}
+{"op":"contract_detail","exc":"","allowed":["Valid email address is required","Password must be at least 6 characters","Email already registered"],"fallback":"Registration failed"}
+{"op":"contract_detail","exc":"Conversation access denied","allowed":["Conversation owner is required","Conversation is not owned by this user","Conversation access denied"],"fallback":"Forbidden"}
+{"op":"contract_detail","exc":"Conversation owner is required","allowed":["Conversation owner is required","Conversation is not owned by this user","Conversation access denied"],"fallback":"Forbidden"}
+{"op":"contract_detail","exc":"Conversation is not owned by this user","allowed":["Conversation owner is required","Conversation is not owned by this user","Conversation access denied"],"fallback":"Forbidden"}
+{"op":"contract_detail","exc":"stack trace line 42","allowed":["Conversation owner is required","Conversation is not owned by this user","Conversation access denied"],"fallback":"Forbidden"}
+{"op":"contract_detail","exc":"anything","allowed":[],"fallback":"Fallback literal"}
+{"op":"contract_detail","exc":"","allowed":[""],"fallback":"Non-empty fallback"}
+{"op":"mask_short_host","host":"localhost"}
+{"op":"mask_short_host","host":"internal"}
+{"op":"mask_short_host","host":"a"}
+{"op":"mask_short_host","host":"a.b"}
+{"op":"mask_short_host","host":"ab.cd"}
+{"op":"mask_short_host","host":"relay.example.com"}
+{"op":"mask_short_host","host":"sub.relay.example.com"}
+{"op":"mask_short_host","host":"stealth-prod-01.onrender.com"}
+{"op":"mask_short_host","host":"x.y.z.w.example.org"}
+{"op":"mask_short_host","host":"127.0.0.1"}
+{"op":"mask_short_host","host":"10.0.0.1"}
+{"op":"mask_short_host","host":".leading"}
+{"op":"mask_short_host","host":"trailing."}
+{"op":"mask_short_host","host":"a..b"}
+{"op":"stealth_dns_detail","kind":"unconfigured","host":""}
+{"op":"stealth_dns_detail","kind":"resolved","host":"relay.example.com","addr_count":0}
+{"op":"stealth_dns_detail","kind":"resolved","host":"relay.example.com","addr_count":1}
+{"op":"stealth_dns_detail","kind":"resolved","host":"sub.relay.example.com","addr_count":4}
+{"op":"stealth_dns_detail","kind":"resolved","host":"localhost","addr_count":2}
+{"op":"stealth_dns_detail","kind":"resolved","host":"a.b","addr_count":1}
+{"op":"stealth_dns_detail","kind":"timeout","host":"relay.example.com"}
+{"op":"stealth_dns_detail","kind":"timeout","host":"localhost"}
+{"op":"stealth_dns_detail","kind":"gaierror","host":"sub.relay.example.com","exc_type":"gaierror"}
+{"op":"stealth_dns_detail","kind":"gaierror","host":"localhost","exc_type":"gaierror"}
+{"op":"stealth_dns_detail","kind":"gaierror","host":"a.b","exc_type":"CustomGaiError"}
+{"op":"stealth_dns_detail","kind":"other","host":"sub.relay.example.com","exc_type":"OSError"}
+{"op":"stealth_dns_detail","kind":"other","host":"sub.relay.example.com","exc_type":"RuntimeError"}
+{"op":"stealth_dns_detail","kind":"other","host":"localhost","exc_type":"ValueError"}
+{"op":"stealth_dns_detail","kind":"other","host":"relay.internal","exc_type":"PermissionError"}
+{"op":"stealth_dns_detail","kind":"resolved","host":"stealth-api.supremeai.lat","addr_count":8}
+{"op":"assert_no_operator_fields","keys":[]}
+{"op":"assert_no_operator_fields","keys":["status","service_name","version","chat_ready"]}
+{"op":"assert_no_operator_fields","keys":["status","service_name","version","chat_ready","timestamp"]}
+{"op":"assert_no_operator_fields","keys":["status","chat_ready","timestamp","reason"]}
+{"op":"assert_no_operator_fields","keys":["TOTAL_KEYS","Stealth_Dns"]}
+{"op":"assert_no_operator_fields","keys":["total_keys"]}
+{"op":"assert_no_operator_fields","keys":["web_transport"]}
+{"op":"assert_no_operator_fields","keys":["stealth_dns","total_keys"]}
+{"op":"assert_no_operator_fields","keys":["web_transport","active_providers","total_keys","active_providers"]}
+{"op":"assert_no_operator_fields","keys":["total_keys","total_healthy_keys","stealth_priority1_configured","stealth_dns","web_sessions_active","web_session_status","webhook_scout","telegram_webhook_configured","active_providers","web_transport"]}
+{"op":"assert_no_operator_fields","keys":["web_transport","active_providers","telegram_webhook_configured","webhook_scout","web_session_status","web_sessions_active","stealth_dns","stealth_priority1_configured","total_healthy_keys","total_keys"]}
+{"op":"assert_no_operator_fields","keys":["status","webhook_scout","telegram_webhook_configured"]}
+{"op":"assert_no_operator_fields","keys":["web_sessions_active","web_session_status"]}
+{"op":"assert_no_operator_fields","keys":["total_healthy_keys","stealth_priority1_configured"]}
+{"op":"assert_no_operator_fields","keys":["safe_a","safe_b","safe_c"]}
+{"op":"assert_no_operator_fields","keys":["active_providers","status","version"]}
+{"op":"build_public_root","chat_ready":false,"version":null}
+{"op":"build_public_root","chat_ready":true,"version":null}
+{"op":"build_public_root","chat_ready":false,"version":""}
+{"op":"build_public_root","chat_ready":true,"version":""}
+{"op":"build_public_root","chat_ready":false,"version":"2.5.19"}
+{"op":"build_public_root","chat_ready":true,"version":"3.0.0-rc1"}
+{"op":"build_public_root","chat_ready":true,"version":"2.0.0"}
+{"op":"build_public_root","chat_ready":false,"version":"0.1.0"}
+{"op":"build_public_root","chat_ready":true,"version":"dev"}
+{"op":"build_public_root","chat_ready":false,"version":"v99"}
+{"op":"decide_readiness","upstash_ok":null,"has_squad_candidates":false,"stealth_configured":false,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":null,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":null,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":true,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":null,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":false,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":null,"has_squad_candidates":true,"stealth_configured":false,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":null,"has_squad_candidates":true,"stealth_configured":true,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":false,"stealth_configured":false,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":true,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":false,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":true,"stealth_configured":false,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":true,"stealth_configured":true,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":false,"has_squad_candidates":false,"stealth_configured":false,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":false,"has_squad_candidates":false,"stealth_configured":true,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":false,"has_squad_candidates":true,"stealth_configured":false,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"decide_readiness","upstash_ok":false,"has_squad_candidates":true,"stealth_configured":true,"stealth_dns_ok":null,"timestamp":"2026-12-30T12:34:56+00:00"}
+{"op":"build_release_payload","env":[],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.0}
+{"op":"build_release_payload","env":[],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":-5.25}
+{"op":"build_release_payload","env":[],"started_at":"2026-12-30T00:00:00Z","service_opt":"custom-svc","env_opt":"staging","uptime_raw_s":1.2345}
+{"op":"build_release_payload","env":[],"started_at":"2026-12-30T00:00:00Z","service_opt":"","env_opt":"","uptime_raw_s":1.2355}
+{"op":"build_release_payload","env":[["RENDER_GIT_COMMIT","deadbeef"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":10.0}
+{"op":"build_release_payload","env":[["RENDER_GIT_COMMIT","unknown"],["GIT_COMMIT","1111111"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.0004}
+{"op":"build_release_payload","env":[["RENDER_GIT_COMMIT","UNKNOWN"],["GIT_COMMIT","  "],["GITHUB_SHA","2222222"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.0006}
+{"op":"build_release_payload","env":[["COMMIT_SHA","3333333"],["SUPREME_COMMIT_SHA","4444444"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.0015}
+{"op":"build_release_payload","env":[["SUPREME_COMMIT_SHA","  4444444  "],["APP_COMMIT","5555555"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":12.3456}
+{"op":"build_release_payload","env":[["APP_COMMIT","5555555"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":99.9999}
+{"op":"build_release_payload","env":[["RENDER_GIT_COMMIT","unknown"],["APP_COMMIT","Unknown"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":3600.125}
+{"op":"build_release_payload","env":[["RENDER_SERVICE_NAME","svc-1"],["SUPREMEAI_SERVICE_NAME","svc-2"],["SERVICE_NAME","svc-3"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":86400.0}
+{"op":"build_release_payload","env":[["SUPREMEAI_SERVICE_NAME","svc-2"],["SERVICE_NAME","svc-3"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.1}
+{"op":"build_release_payload","env":[["SERVICE_NAME","  svc-3  "]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.12}
+{"op":"build_release_payload","env":[["RENDER_ENV","prod-1"],["ENV","prod-2"],["SUPREMEAI_ENV","prod-3"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.123}
+{"op":"build_release_payload","env":[["ENV","staging-2"],["SUPREMEAI_ENV","dev-3"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.1234}
+{"op":"build_release_payload","env":[["SUPREMEAI_ENV","local"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":0.1236}
+{"op":"build_release_payload","env":[["RENDER_DEPLOY_ID","dep-1"],["RENDER_INSTANCE_ID","inst-2"],["BUILD_ID","bld-3"]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":42.5}
+{"op":"build_release_payload","env":[["RENDER_INSTANCE_ID","inst-2"],["BUILD_ID","bld-3"]],"started_at":"2026-12-30T00:00:00Z","service_opt":"override-svc","env_opt":"override-env","uptime_raw_s":7.7777}
+{"op":"build_release_payload","env":[["BUILD_ID","  bld-3  "],["RENDER_GIT_COMMIT","  abc999  "]],"started_at":"2026-12-30T00:00:00Z","service_opt":null,"env_opt":null,"uptime_raw_s":-0.001}
+{"op":"decide_guest_trial_policy","enabled_env":"0","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"false","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"FALSE","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"development"}
+{"op":"decide_guest_trial_policy","enabled_env":"  no  ","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"No","ttl_env":"3600","rate_allowed":false,"retry_after_s":15.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":false,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":false,"retry_after_s":0.9,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":false,"retry_after_s":12.7,"env_name":"development"}
+{"op":"decide_guest_trial_policy","enabled_env":"true","ttl_env":"3600","rate_allowed":false,"retry_after_s":59.99,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"  PRODUCTION  "}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"staging"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":"development"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"3600","rate_allowed":true,"retry_after_s":0.0,"env_name":""}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"0","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"-100","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"59","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"60","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"999999","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"decide_guest_trial_policy","enabled_env":"1","ttl_env":"not-an-int","rate_allowed":true,"retry_after_s":0.0,"env_name":"production"}
+{"op":"env_admin_emails","admin_login_email":"","admin_emails":"","admin_email":""}
+{"op":"env_admin_emails","admin_login_email":"  ","admin_emails":" , , ","admin_email":" "}
+{"op":"env_admin_emails","admin_login_email":"Admin@SupremeAI.lat","admin_emails":"","admin_email":""}
+{"op":"env_admin_emails","admin_login_email":"","admin_emails":"b@example.com, a@example.com","admin_email":""}
+{"op":"env_admin_emails","admin_login_email":"","admin_emails":"","admin_email":"solo@example.com"}
+{"op":"env_admin_emails","admin_login_email":"A@Ex.com","admin_emails":"a@ex.com, B@Ex.com","admin_email":"b@ex.com, c@ex.com"}
+{"op":"env_admin_emails","admin_login_email":"x@ex.com, y@ex.com","admin_emails":"z@ex.com","admin_email":"a@ex.com"}
+{"op":"env_admin_emails","admin_login_email":"  ONE@EX.COM ,  TWO@EX.COM ","admin_emails":"","admin_email":"three@ex.com,one@ex.com"}
+{"op":"env_admin_emails","admin_login_email":",,,a@b.c,,,","admin_emails":",,,","admin_email":""}
+{"op":"env_admin_emails","admin_login_email":"z@a.com","admin_emails":"m@a.com,a@a.com","admin_email":"b@a.com"}
+{"op":"env_admin_emails","admin_login_email":"UPPER@DOMAIN.ORG","admin_emails":"upper@domain.org","admin_email":"Upper@Domain.Org"}
+{"op":"env_admin_emails","admin_login_email":"u1@x.co, u2@x.co","admin_emails":"u3@x.co, u2@x.co","admin_email":"u4@x.co"}
+{"op":"agent_tools_flags","flag_env":"","core_api_url":""}
+{"op":"agent_tools_flags","flag_env":"false","core_api_url":"https://core.internal"}
+{"op":"agent_tools_flags","flag_env":"1","core_api_url":"https://core.internal"}
+{"op":"agent_tools_flags","flag_env":"yes","core_api_url":"https://core.internal"}
+{"op":"agent_tools_flags","flag_env":"true","core_api_url":""}
+{"op":"agent_tools_flags","flag_env":"true","core_api_url":"   "}
+{"op":"agent_tools_flags","flag_env":"true","core_api_url":"https://core.internal"}
+{"op":"agent_tools_flags","flag_env":"TRUE","core_api_url":"https://core.internal"}
+{"op":"agent_tools_flags","flag_env":"  True  ","core_api_url":"  https://core.internal  "}
+{"op":"agent_tools_flags","flag_env":"true ","core_api_url":"http://127.0.0.1:8000"}
+{"op":"agent_tools_flags","flag_env":"false","core_api_url":""}
+{"op":"agent_tools_flags","flag_env":"0","core_api_url":""}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/"}
+{"op":"health_candidate_urls","raw_url":"  https://api.onrender.com///  "}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/health"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/health/"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/healthz"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/healthz///"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/live"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/ready"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/health/live"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/health/live/"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/api/v1"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/myhealth"}
+{"op":"health_candidate_urls","raw_url":"https://api.onrender.com/readyz"}
+{"op":"classify_health_node","id":"api","name":"API Gateway","url":"","status_code":null,"last_err":null,"latency_ms":0}
+{"op":"classify_health_node","id":"api","name":"API Gateway","url":"   ","status_code":200,"last_err":null,"latency_ms":50}
+{"op":"classify_health_node","id":"scraper","name":"Scraper Relay","url":"","status_code":null,"last_err":null,"latency_ms":10}
+{"op":"classify_health_node","id":"mcp","name":"MCP Control Tower","url":"","status_code":null,"last_err":null,"latency_ms":0}
+{"op":"classify_health_node","id":"core","name":"Primary Core Node","url":"","status_code":null,"last_err":null,"latency_ms":0}
+{"op":"classify_health_node","id":"worker","name":"Worker Node","url":"","status_code":null,"last_err":null,"latency_ms":0}
+{"op":"classify_health_node","id":"api","name":"API Gateway","url":"https://api.test/health","status_code":200,"last_err":null,"latency_ms":0}
+{"op":"classify_health_node","id":"api","name":"API Gateway","url":"https://api.test/health","status_code":200,"last_err":null,"latency_ms":42}
+{"op":"classify_health_node","id":"scraper","name":"Scraper Relay","url":"https://scr.test/health","status_code":500,"last_err":null,"latency_ms":120}
+{"op":"classify_health_node","id":"mcp","name":"MCP Control Tower","url":"https://mcp.test/health","status_code":502,"last_err":null,"latency_ms":250}
+{"op":"classify_health_node","id":"core","name":"Primary Core Node","url":"https://core.test/health","status_code":503,"last_err":null,"latency_ms":310}
+{"op":"classify_health_node","id":"worker","name":"Worker Node","url":"https://wrk.test/health","status_code":599,"last_err":null,"latency_ms":15}
+{"op":"classify_health_node","id":"api","name":"API Gateway","url":"https://api.test/health","status_code":404,"last_err":null,"latency_ms":18}
+{"op":"classify_health_node","id":"scraper","name":"Scraper Relay","url":"https://scr.test/health","status_code":401,"last_err":null,"latency_ms":9}
+{"op":"classify_health_node","id":"mcp","name":"MCP Control Tower","url":"https://mcp.test/health","status_code":301,"last_err":null,"latency_ms":7}
+{"op":"classify_health_node","id":"core","name":"Primary Core Node","url":"https://core.test/health","status_code":null,"last_err":"ConnectTimeout","latency_ms":4000}
+{"op":"classify_health_node","id":"worker","name":"Worker Node","url":"https://wrk.test/health","status_code":null,"last_err":"DNS failed","latency_ms":0}
+{"op":"classify_health_node","id":"custom","name":"Custom Node","url":"https://custom.test/health","status_code":600,"last_err":null,"latency_ms":25}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"healthy","message":"","response_time_ms":10},{"id":"scraper","name":"Scraper Relay","status":"healthy","message":"","response_time_ms":20},{"id":"mcp","name":"MCP Control Tower","status":"healthy","message":"","response_time_ms":30},{"id":"core","name":"Primary Core Node","status":"healthy","message":"","response_time_ms":40},{"id":"worker","name":"Worker Node","status":"healthy","message":"","response_time_ms":50}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"healthy","message":"","response_time_ms":10},{"id":"scraper","name":"Scraper Relay","status":"healthy","message":"","response_time_ms":15},{"id":"mcp","name":"MCP Control Tower","status":"healthy","message":"","response_time_ms":20},{"id":"core","name":"Primary Core Node","status":"degraded","message":"","response_time_ms":300},{"id":"worker","name":"Worker Node","status":"unknown","message":"","response_time_ms":0}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"healthy","message":"","response_time_ms":5},{"id":"scraper","name":"Scraper Relay","status":"healthy","message":"","response_time_ms":5},{"id":"mcp","name":"MCP Control Tower","status":"healthy","message":"","response_time_ms":5},{"id":"core","name":"Primary Core Node","status":"unhealthy","message":"","response_time_ms":80},{"id":"worker","name":"Worker Node","status":"unhealthy","message":"","response_time_ms":90}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"healthy","message":"","response_time_ms":12},{"id":"scraper","name":"Scraper Relay","status":"healthy","message":"","response_time_ms":14},{"id":"mcp","name":"MCP Control Tower","status":"unhealthy","message":"","response_time_ms":50},{"id":"core","name":"Primary Core Node","status":"unknown","message":"","response_time_ms":0},{"id":"worker","name":"Worker Node","status":"degraded","message":"","response_time_ms":200}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"healthy","message":"","response_time_ms":10},{"id":"scraper","name":"Scraper Relay","status":"degraded","message":"","response_time_ms":20},{"id":"mcp","name":"MCP Control Tower","status":"unhealthy","message":"","response_time_ms":30},{"id":"core","name":"Primary Core Node","status":"unknown","message":"","response_time_ms":0},{"id":"worker","name":"Worker Node","status":"unknown","message":"","response_time_ms":0}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"unhealthy","message":"","response_time_ms":1},{"id":"scraper","name":"Scraper Relay","status":"unhealthy","message":"","response_time_ms":2},{"id":"mcp","name":"MCP Control Tower","status":"unhealthy","message":"","response_time_ms":3},{"id":"core","name":"Primary Core Node","status":"unhealthy","message":"","response_time_ms":4},{"id":"worker","name":"Worker Node","status":"unhealthy","message":"","response_time_ms":5}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"unknown","message":"","response_time_ms":0},{"id":"scraper","name":"Scraper Relay","status":"unknown","message":"","response_time_ms":0},{"id":"mcp","name":"MCP Control Tower","status":"unknown","message":"","response_time_ms":0},{"id":"core","name":"Primary Core Node","status":"unknown","message":"","response_time_ms":0},{"id":"worker","name":"Worker Node","status":"unknown","message":"","response_time_ms":0}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"api","name":"API Gateway","status":"degraded","message":"","response_time_ms":100},{"id":"scraper","name":"Scraper Relay","status":"degraded","message":"","response_time_ms":100},{"id":"mcp","name":"MCP Control Tower","status":"degraded","message":"","response_time_ms":100},{"id":"core","name":"Primary Core Node","status":"degraded","message":"","response_time_ms":100},{"id":"worker","name":"Worker Node","status":"degraded","message":"","response_time_ms":100}]}
+{"op":"aggregate_fleet_health","nodes":[]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"a","name":"A","status":"healthy","message":"","response_time_ms":1}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"a","name":"A","status":"healthy","message":"","response_time_ms":1},{"id":"b","name":"B","status":"healthy","message":"","response_time_ms":2},{"id":"c","name":"C","status":"healthy","message":"","response_time_ms":3}]}
+{"op":"aggregate_fleet_health","nodes":[{"id":"a","name":"A","status":"unhealthy","message":"","response_time_ms":11},{"id":"b","name":"B","status":"unknown","message":"","response_time_ms":0}]}
+{"op":"decide_capability_alias","raw_body":"not-json","exec_id":"exec-000000000001","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"","exec_id":"exec-000000000002","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"[]","exec_id":"exec-000000000003","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"123","exec_id":"exec-000000000004","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"\"hello\"","exec_id":"exec-000000000005","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"null","exec_id":"exec-000000000006","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"true","exec_id":"exec-000000000007","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{}","exec_id":"exec-000000000008","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":null}","exec_id":"exec-000000000009","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"\"}","exec_id":"exec-000000000010","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":42}","exec_id":"exec-000000000011","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"code.run\"}","exec_id":"exec-000000000012","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"web.search\",\"prompt\":\"weather\",\"conversation_id\":\"c1\"}","exec_id":"exec-000000000013","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":"Sunny 25C"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"web.search\",\"payload\":{\"prompt\":\"nested\",\"conversation_id\":\"c2\"},\"prompt\":\"top\",\"conversation_id\":\"c1\"}","exec_id":"exec-000000000014","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":"Nested answer"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"web.search\",\"payload\":{\"prompt\":\"\"},\"prompt\":\"fallback\"}","exec_id":"exec-000000000015","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":"Fallback answer"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"web.search\",\"payload\":\"not-a-dict\",\"prompt\":\"top-p\"}","exec_id":"exec-000000000016","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":"Top ok"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"doc.read\",\"prompt\":\"go\"}","exec_id":"exec-000000000017","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":""}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"doc.read\",\"prompt\":\"go\"}","exec_id":"exec-000000000018","core_relay_enabled":false,"core_status":null,"core_body_json":null,"chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"shell.exec\",\"prompt\":\"ls\"}","exec_id":"exec-000000000019","core_relay_enabled":true,"core_status":401,"core_body_json":null,"chat_reply":"should not run"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"shell.exec\",\"prompt\":\"ls\"}","exec_id":"exec-000000000020","core_relay_enabled":true,"core_status":403,"core_body_json":null,"chat_reply":"should not run"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"shell.exec\",\"prompt\":\"ls\"}","exec_id":"exec-000000000021","core_relay_enabled":true,"core_status":404,"core_body_json":null,"chat_reply":"should not run"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"shell.exec\",\"prompt\":\"ls\"}","exec_id":"exec-000000000022","core_relay_enabled":true,"core_status":502,"core_body_json":null,"chat_reply":"passthrough reply"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"shell.exec\",\"prompt\":\"ls\"}","exec_id":"exec-000000000023","core_relay_enabled":true,"core_status":503,"core_body_json":null,"chat_reply":"passthrough reply"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"shell.exec\",\"prompt\":\"ls\"}","exec_id":"exec-000000000024","core_relay_enabled":true,"core_status":null,"core_body_json":null,"chat_reply":"passthrough reply"}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"browser.open\",\"prompt\":\"go\"}","exec_id":"exec-000000000025","core_relay_enabled":true,"core_status":200,"core_body_json":"{\"execution_id\":\"core-1\",\"status\":\"ok\",\"capability\":\"browser.open\",\"data\":{\"response\":\"opened\"},\"verification\":{\"verified\":true}}","chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"browser.open\",\"prompt\":\"go\"}","exec_id":"exec-000000000026","core_relay_enabled":true,"core_status":200,"core_body_json":"{\"data\":{\"response\":null},\"verification\":{}}","chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"browser.open\",\"prompt\":\"go\"}","exec_id":"exec-000000000027","core_relay_enabled":true,"core_status":200,"core_body_json":"{\"execution_id\":\"\",\"status\":\"\",\"capability\":\"\",\"data\":\"not-dict\"}","chat_reply":null}
+{"op":"decide_capability_alias","raw_body":"{\"capability\":\"browser.open\",\"prompt\":\"go\"}","exec_id":"exec-000000000028","core_relay_enabled":true,"core_status":200,"core_body_json":"invalid-json","chat_reply":"fallback-chat"}
+{"op":"extract_ui_generate_prompt","raw_body":"not-json","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"[]","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"42","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"null","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"\"str\"","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":\"build card\"}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":\"build card\"}","v0_model_env":"v0-custom"}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":\"build card\"}","v0_model_env":""}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":\"\",\"messages\":[{\"content\":\"first\"},{\"content\":\"last\"}]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":0,\"messages\":[{\"content\":\"from-zero\"}]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":false,\"messages\":[{\"content\":\"from-false\"}]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":null,\"messages\":[{\"content\":\"from-null\"}]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":123}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"prompt\":true}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"messages\":[]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"messages\":[\"not-a-dict\"]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"messages\":[{\"role\":\"user\"}]}","v0_model_env":null}
+{"op":"extract_ui_generate_prompt","raw_body":"{\"messages\":[{\"content\":null}]}","v0_model_env":null}
+{"op":"extract_client_ip","cf":"1.2.3.4","xff":"9.9.9.9","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":"  1.2.3.4  ","xff":"9.9.9.9","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":"","xff":"9.9.9.9, 10.0.0.1","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":"   ","xff":"9.9.9.9, 10.0.0.1","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":"1.1.1.1","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":"spoofed, 2.2.2.2, 3.3.3.3","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":"  1.1.1.1 , , 2.2.2.2 , ","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":" , , ","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":"","peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":null,"peer":"8.8.8.8"}
+{"op":"extract_client_ip","cf":null,"xff":null,"peer":"127.0.0.1"}
+{"op":"extract_client_ip","cf":null,"xff":null,"peer":""}
+{"op":"extract_client_ip","cf":null,"xff":null,"peer":null}
+{"op":"extract_client_ip","cf":"2001:db8::1","xff":null,"peer":null}
+{"op":"extract_client_ip","cf":null,"xff":"::1, 2001:db8::2","peer":"::1"}
+{"op":"extract_client_ip","cf":"  ","xff":"","peer":null}
+{"op":"extract_token","x_key":null,"auth":null}
+{"op":"extract_token","x_key":"","auth":null}
+{"op":"extract_token","x_key":"key-1","auth":null}
+{"op":"extract_token","x_key":"key-1","auth":"Bearer key-2"}
+{"op":"extract_token","x_key":"","auth":"Bearer key-2"}
+{"op":"extract_token","x_key":null,"auth":""}
+{"op":"extract_token","x_key":null,"auth":"Bearer tok-123"}
+{"op":"extract_token","x_key":null,"auth":"bearer   tok-123  "}
+{"op":"extract_token","x_key":null,"auth":"BEARER tok-upper"}
+{"op":"extract_token","x_key":null,"auth":"BeArEr   "}
+{"op":"extract_token","x_key":null,"auth":"Bearer"}
+{"op":"extract_token","x_key":null,"auth":"Basic dXNlcjpwYXNz"}
+{"op":"extract_token","x_key":null,"auth":"Token abc"}
+{"op":"extract_token","x_key":"  spaced-x-key  ","auth":null}
+{"op":"extract_token","x_key":null,"auth":"Bearer a b c"}
+{"op":"extract_token","x_key":"","auth":"Basic nope"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/chat/completions"}
+{"op":"required_api_key_scope","method":"post","path":"/v1/chat/completions/"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/v1/chat/completions"}
+{"op":"required_api_key_scope","method":"POST","path":"/chat/completions"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/chat/completions///"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/embeddings"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/v1/embeddings"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/moderations"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/v1/moderations"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/images/generations"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/v1/images/generations"}
+{"op":"required_api_key_scope","method":"GET","path":"/v1/chat/completions"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/agent/chat"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/v1/agent/stream"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/agents/run"}
+{"op":"required_api_key_scope","method":"POST","path":"/api/v1/agents/tool/call"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/agent"}
+{"op":"required_api_key_scope","method":"GET","path":"/v1/agent/chat"}
+{"op":"required_api_key_scope","method":"GET","path":"/v1/models"}
+{"op":"required_api_key_scope","method":"get","path":"/api/v1/models/"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/models"}
+{"op":"required_api_key_scope","method":"GET","path":"/api/user/knowledge"}
+{"op":"required_api_key_scope","method":"GET","path":"/api/user/knowledge/graph"}
+{"op":"required_api_key_scope","method":"GET","path":"/api/v1/knowledge"}
+{"op":"required_api_key_scope","method":"GET","path":"/api/v1/knowledge/briefing"}
+{"op":"required_api_key_scope","method":"GET","path":"/v1/knowledge"}
+{"op":"required_api_key_scope","method":"GET","path":"/v1/knowledge/123"}
+{"op":"required_api_key_scope","method":"DELETE","path":"/api/user/knowledge"}
+{"op":"required_api_key_scope","method":"GET","path":"/"}
+{"op":"required_api_key_scope","method":"GET","path":"///"}
+{"op":"required_api_key_scope","method":"POST","path":"/v1/unknown"}
+{"op":"session_subject_for_client","client_name":""}
+{"op":"session_subject_for_client","client_name":"studio-admin"}
+{"op":"session_subject_for_client","client_name":"admin"}
+{"op":"session_subject_for_client","client_name":"usr-admin-primary"}
+{"op":"session_subject_for_client","client_name":"guest"}
+{"op":"session_subject_for_client","client_name":"api-key"}
+{"op":"session_subject_for_client","client_name":"usr-"}
+{"op":"session_subject_for_client","client_name":"usr-usr-0123456789ab"}
+{"op":"session_subject_for_client","client_name":"usr-usr-abcdef012345"}
+{"op":"session_subject_for_client","client_name":"usr-usr-0123456789AB"}
+{"op":"session_subject_for_client","client_name":"usr-usr-0123456789a"}
+{"op":"session_subject_for_client","client_name":"usr-usr-0123456789abc"}
+{"op":"session_subject_for_client","client_name":"usr-usr-0123456789ag"}
+{"op":"session_subject_for_client","client_name":"usr-550e8400-e29b-41d4-a716-446655440000"}
+{"op":"session_subject_for_client","client_name":"usr-550E8400-E29B-41D4-A716-446655440000"}
+{"op":"session_subject_for_client","client_name":"usr-550e8400-e29b-41d4-a716-44665544000g"}
+{"op":"session_subject_for_client","client_name":"usr-550e8400e29b41d4a716446655440000"}
+{"op":"session_subject_for_client","client_name":"prefix-usr-usr-0123456789ab"}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":"true","origin":null,"referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":"TRUE","origin":null,"referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":"false","origin":null,"referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":"https://studio.supremeai.lat","referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":"HTTPS://STUDIO.SUPREMEAI.LAT","referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":"https://studio.supremeai.lat/chat","token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":"https://evil.example","referer":"https://other.example","token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":"guest","studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":"demo","studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":"public-guest","studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":"GUEST","studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":"sk-real-key","studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":null,"referer":null,"token":null,"studio_hosts":[],"verified_guest":true}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":null,"origin":"https://preview.example","referer":null,"token":null,"studio_hosts":["https://preview.example"],"verified_guest":false}
+{"op":"is_guest_cost_guard_signal","x_guest_mode":"1","origin":null,"referer":null,"token":null,"studio_hosts":["https://studio.supremeai.lat","https://supremeai-studio.paykaribazaronline.workers.dev"],"verified_guest":false}
+{"op":"verify_client_auth_static","token":null,"verified_guest":true,"api_key_env":"master","api_keys_csv_env":"","superadmin_key_env":"sa","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"","verified_guest":true,"api_key_env":"master","api_keys_csv_env":"","superadmin_key_env":"sa","environment_env":"production"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":""}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"staging"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"   ","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"master","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"super","environment_env":"development"}
+{"op":"verify_client_auth_static","token":null,"verified_guest":false,"api_key_env":"","api_keys_csv_env":"pool1,pool2","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":"","verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":"any-tok","verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":"any-tok","verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"master","verified_guest":false,"api_key_env":"master","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"master","verified_guest":false,"api_key_env":"  master  ","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"wrong","verified_guest":false,"api_key_env":"master","api_keys_csv_env":"","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"k2","verified_guest":false,"api_key_env":"master","api_keys_csv_env":"k1, k2 , k3","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"k3","verified_guest":false,"api_key_env":"","api_keys_csv_env":"k1, , k3","superadmin_key_env":"","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"super-1","verified_guest":false,"api_key_env":"","api_keys_csv_env":"","superadmin_key_env":"  super-1  ","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"super-1","verified_guest":false,"api_key_env":"master","api_keys_csv_env":"k1","superadmin_key_env":"super-1","environment_env":"production"}
+{"op":"verify_client_auth_static","token":"k1","verified_guest":false,"api_key_env":"","api_keys_csv_env":"k1","superadmin_key_env":"","environment_env":"development"}
+{"op":"verify_client_auth_static","token":"nope","verified_guest":false,"api_key_env":"","api_keys_csv_env":"k1","superadmin_key_env":"","environment_env":"development"}
+{"op":"require_operator_key","token":null,"operator_keys":[]}
+{"op":"require_operator_key","token":"","operator_keys":[]}
+{"op":"require_operator_key","token":"op-1","operator_keys":[]}
+{"op":"require_operator_key","token":null,"operator_keys":["op-1"]}
+{"op":"require_operator_key","token":"","operator_keys":["op-1"]}
+{"op":"require_operator_key","token":"op-1","operator_keys":["op-1"]}
+{"op":"require_operator_key","token":"op-2","operator_keys":["op-1","op-2"]}
+{"op":"require_operator_key","token":"op-3","operator_keys":["op-1","op-2"]}
+{"op":"require_operator_key","token":" op-1 ","operator_keys":["op-1"]}
+{"op":"require_operator_key","token":"OP-1","operator_keys":["op-1"]}
+{"op":"require_operator_key","token":"op-1","operator_keys":["op-1","op-1"]}
+{"op":"require_operator_key","token":"guest","operator_keys":["op-secret"]}

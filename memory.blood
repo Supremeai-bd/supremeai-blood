@@ -1,0 +1,579 @@
+/// Port of `apps/gateway/memory.py` (supremeai @ 9d5065c): lightweight in-memory semantic
+/// memory sidecar (`MemoryStore`) and pure helpers for `QdrantMemoryStore` (URL normalization,
+/// auth headers, MD5 hashing bag-of-words `_embed`, RFC 4122 UUIDv5 `point_id` derivation, and
+/// Qdrant search response parsing).
+///
+/// Differences, all deliberate:
+/// - HTTP calls (`urllib.request` in `QdrantMemoryStore`) and wall-clock / random UUID generation
+///   (`time.time()`, `uuid.uuid4()`) stay outside: `store` takes explicit `fresh_id` and `created`
+///   timestamp, and Qdrant request/response helpers are pure functions.
+/// - Tokenization (`\w+` after `.lower()`) uses ASCII semantics (`[a-z0-9_]+`) rather than Python's
+///   full Unicode `\w`.
+/// - Upstream quirks (UB-050..UB-053: empty-string `namespace=""` treated identically to `None`
+///   in `search`/`clear`/`count`, `item.id.replace("mem-", "")` stripping all occurrences and
+///   ignoring `namespace` in Qdrant `point_id`, and `QdrantMemoryStore` response parsing without
+///   re-filtering `top_k`/`threshold`) are preserved verbatim for parity.
+namespace memory
+
+pub struct MemoryItem {
+    pub id: str,
+    pub namespace_name: str,
+    pub text: str,
+    pub metadata: std.json.Value,
+    pub created: f64,
+}
+
+pub struct SearchHit {
+    pub id: str,
+    pub score: f64,
+    pub text: str,
+    pub namespace_name: str,
+    pub metadata: std.json.Value,
+    pub created: f64,
+}
+
+pub struct Header {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct MemoryStore {
+    priv items: Vec<MemoryItem>,
+}
+
+priv struct ScoredItem {
+    raw_score: f64,
+    item: MemoryItem,
+}
+
+@derive(Copy)
+priv struct CompSum {
+    sum: f64,
+    c: f64,
+}
+
+priv fn comp_add(s: CompSum, x: f64) -> CompSum {
+    let t = s.sum + x
+    let c = if s.sum.abs() >= x.abs() {
+        s.c + ((s.sum - t) + x)
+    } else {
+        s.c + ((x - t) + s.sum)
+    }
+    CompSum { sum: t, c }
+}
+
+priv fn is_ascii_word(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+/// Extracts lowercase ASCII `\w+` tokens in order (duplicates preserved).
+pub fn tokenize(text: str) -> Vec<str> {
+    let low = text.lower()
+    let sb: [u8] = low
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < sb.len() {
+        while i < sb.len() && !is_ascii_word(sb[i]) {
+            i += 1
+        }
+        let start = i
+        while i < sb.len() && is_ascii_word(sb[i]) {
+            i += 1
+        }
+        if i > start {
+            out.push(std.text.from_utf8_lossy(sb[start..i]))
+        }
+    }
+    out
+}
+
+priv fn round4(x: f64) -> f64 {
+    if x.is_nan() || x.is_infinite() {
+        return x
+    }
+    let s = std.text.fmt_f64_fixed_ties_even(x, 4u64)
+    try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => x }
+}
+
+/// Port of `MemoryStore._score(query, text)`: Jaccard overlap of unique `\w+` tokens.
+pub fn score(query: str, text: str) -> f64 {
+    let q_toks = tokenize(query)
+    let t_toks = tokenize(text)
+    let q_set: Map<str, bool> = Map.new()
+    for w in q_toks {
+        q_set.insert_str_view(w, true)
+    }
+    let t_set: Map<str, bool> = Map.new()
+    for w in t_toks {
+        t_set.insert_str_view(w, true)
+    }
+    let q_keys = q_set.keys()
+    let t_keys = t_set.keys()
+    if q_keys.len() == 0 || t_keys.len() == 0 {
+        return 0.0
+    }
+    let inter: u64 = 0
+    for k in q_keys {
+        match t_set.lookup_str(k) {
+            .Some(_) => inter += 1,
+            .None => {},
+        }
+    }
+    let union = q_keys.len() + t_keys.len() - inter
+    if union == 0 {
+        0.0
+    } else {
+        inter.to_f64() / union.to_f64()
+    }
+}
+
+pub fn MemoryStore.new() -> MemoryStore {
+    let items: Vec<MemoryItem> = []
+    MemoryStore { items: move items }
+}
+
+/// Port of `MemoryStore.store`: upserts by `(id, namespace_name)` with explicit `fresh_id` and `created`.
+pub fn MemoryStore.store(
+    mut s: MemoryStore,
+    text: str,
+    namespace_name: str,
+    item_id: Option<str>,
+    fresh_id: str,
+    metadata: std.json.Value,
+    created: f64,
+) -> MemoryItem {
+    let iid = match item_id {
+        .Some(v) => if v.is_empty() { fresh_id.clone() } else { v.clone() },
+        .None => fresh_id.clone(),
+    }
+    let kept: Vec<MemoryItem> = []
+    for x in s.items {
+        if !(x.id == iid && x.namespace_name == namespace_name) {
+            kept.push(x.clone())
+        }
+    }
+    let item = MemoryItem {
+        id: move iid,
+        namespace_name: namespace_name.clone(),
+        text: text.clone(),
+        metadata: metadata.clone(),
+        created,
+    }
+    kept.push(item.clone())
+    s.items = move kept
+    item
+}
+
+priv fn is_nonempty_opt(opt: Option<str>) -> bool {
+    match opt {
+        .Some(s) => !s.is_empty(),
+        .None => false,
+    }
+}
+
+/// Port of `MemoryStore.search`: stable descending sort on raw score, exact `scored[:top_k]` slicing,
+/// `round(s, 4)` output, and UB-050 parity (`namespace=""` behaves like `None`).
+pub fn MemoryStore.search(
+    s: MemoryStore,
+    query: str,
+    top_k: i64,
+    namespace_name: Option<str>,
+    threshold: f64,
+) -> Vec<SearchHit> {
+    let filter_ns = is_nonempty_opt(namespace_name)
+    let target_ns = match namespace_name {
+        .Some(ns) => ns.clone(),
+        .None => "",
+    }
+    let scored: Vec<ScoredItem> = []
+    for x in s.items {
+        if filter_ns && x.namespace_name != target_ns {
+            continue
+        }
+        let sc = score(query, x.text)
+        if sc >= threshold {
+            scored.push(ScoredItem { raw_score: sc, item: x.clone() })
+        }
+    }
+    // Stable descending insertion sort (preserves insertion order on equal scores like Python Timsort).
+    let i: u64 = 1
+    while i < scored.len() {
+        let j = i
+        while j > 0 && scored[j].raw_score > scored[j - 1].raw_score {
+            scored.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+    let n = scored.len()
+    let take: u64 = if top_k >= 0 {
+        let tk = top_k.to_u64()
+        if tk < n { tk } else { n }
+    } else {
+        let drop = (-top_k).to_u64()
+        if drop >= n { 0 } else { n - drop }
+    }
+    let out: Vec<SearchHit> = []
+    for idx in 0..take {
+        let sc_r = round4(scored[idx].raw_score)
+        out.push(SearchHit {
+            id: scored[idx].item.id.clone(),
+            score: sc_r,
+            text: scored[idx].item.text.clone(),
+            namespace_name: scored[idx].item.namespace_name.clone(),
+            metadata: scored[idx].item.metadata.clone(),
+            created: scored[idx].item.created,
+        })
+    }
+    out
+}
+
+/// Port of `MemoryStore.clear` (UB-050 parity: `namespace=""` clears all namespaces).
+pub fn MemoryStore.clear(mut s: MemoryStore, namespace_name: Option<str>) -> u64 {
+    let before = s.items.len()
+    if is_nonempty_opt(namespace_name) {
+        let target_ns = match namespace_name {
+            .Some(ns) => ns.clone(),
+            .None => "",
+        }
+        let kept: Vec<MemoryItem> = []
+        for x in s.items {
+            if x.namespace_name != target_ns {
+                kept.push(x.clone())
+            }
+        }
+        s.items = move kept
+    } else {
+        let empty: Vec<MemoryItem> = []
+        s.items = move empty
+    }
+    before - s.items.len()
+}
+
+/// Port of `MemoryStore.count` (UB-050 parity: `namespace=""` counts all namespaces).
+pub fn MemoryStore.count(s: MemoryStore, namespace_name: Option<str>) -> u64 {
+    if is_nonempty_opt(namespace_name) {
+        let target_ns = match namespace_name {
+            .Some(ns) => ns.clone(),
+            .None => "",
+        }
+        let cnt: u64 = 0
+        for x in s.items {
+            if x.namespace_name == target_ns {
+                cnt += 1
+            }
+        }
+        cnt
+    } else {
+        s.items.len()
+    }
+}
+
+/// Port of `QdrantMemoryStore.__init__` URL normalization (`qdrant_url.rstrip("/")`).
+pub fn qdrant_normalize_url(url: str) -> str {
+    let sb: [u8] = url
+    let end = sb.len()
+    while end > 0 && sb[end - 1] == 47u8 {
+        end -= 1
+    }
+    std.text.from_utf8_lossy(sb[0..end])
+}
+
+/// Port of `QdrantMemoryStore._headers()`.
+pub fn qdrant_headers(api_key: Option<str>) -> Vec<Header> {
+    let out: Vec<Header> = []
+    out.push(Header { name: "Content-Type", value: "application/json" })
+    match api_key {
+        .Some(k) => {
+            if !k.is_empty() {
+                out.push(Header { name: "api-key", value: k.clone() })
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn md5_mod(digest: [u8; 16], modulus: u64) -> u64 {
+    let rem: u64 = 0
+    for i in 0..16 {
+        rem = (rem * 256u64 + digest[i].to_u64()) % modulus
+    }
+    rem
+}
+
+/// Port of `QdrantMemoryStore._embed(text)` with Neumaier norm summation matching Python 3.12.
+pub fn qdrant_embed(text: str, vector_size: u64) -> Vec<f64> {
+    let vec: Vec<f64> = []
+    if vector_size == 0 {
+        return vec
+    }
+    for _ in 0..vector_size {
+        vec.push(0.0)
+    }
+    let words = tokenize(text)
+    for w in words {
+        let wb: [u8] = w
+        let digest: [u8; 16] = std.crypto.md5(wb)
+        let idx = md5_mod(digest, vector_size)
+        vec[idx] = vec[idx] + 1.0
+    }
+    let acc = CompSum { sum: 0.0, c: 0.0 }
+    for v in vec {
+        acc = comp_add(acc, v * v)
+    }
+    let norm = std.f64.sqrt(acc.sum + acc.c)
+    if norm > 0.0 {
+        for i in 0..vector_size {
+            vec[i] = vec[i] / norm
+        }
+    }
+    vec
+}
+
+priv fn strip_all_mem_prefix(s: str) -> str {
+    let sb: [u8] = s
+    let out = ""
+    let i: u64 = 0
+    let run_start: u64 = 0
+    while i < sb.len() {
+        if i + 4 <= sb.len()
+            && sb[i] == 109u8
+            && sb[i + 1] == 101u8
+            && sb[i + 2] == 109u8
+            && sb[i + 3] == 45u8
+        {
+            if i > run_start {
+                out.push(std.text.from_utf8_lossy(sb[run_start..i]))
+            }
+            i += 4
+            run_start = i
+        } else {
+            i += 1
+        }
+    }
+    if sb.len() > run_start {
+        out.push(std.text.from_utf8_lossy(sb[run_start..sb.len()]))
+    }
+    out
+}
+
+priv fn is_ascii_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8) || (b >= 65u8 && b <= 70u8)
+}
+
+priv fn matches_uuid_regex(s: str) -> bool {
+    let sb: [u8] = s
+    let n = sb.len()
+    // Matches Python `re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", s, re.I)`
+    // (`$` in Python regex also permits a single trailing LF).
+    if n == 37 && sb[36] == 10u8 {
+        n = 36
+    } else if n != 36 {
+        return false
+    }
+    for i in 0..36 {
+        let b = sb[i]
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if b != 45u8 {
+                return false
+            }
+        } else if !is_ascii_hex(b) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn hex_nibble(v: u8) -> str {
+    if v == 0u8 { "0" }
+    else if v == 1u8 { "1" }
+    else if v == 2u8 { "2" }
+    else if v == 3u8 { "3" }
+    else if v == 4u8 { "4" }
+    else if v == 5u8 { "5" }
+    else if v == 6u8 { "6" }
+    else if v == 7u8 { "7" }
+    else if v == 8u8 { "8" }
+    else if v == 9u8 { "9" }
+    else if v == 10u8 { "a" }
+    else if v == 11u8 { "b" }
+    else if v == 12u8 { "c" }
+    else if v == 13u8 { "d" }
+    else if v == 14u8 { "e" }
+    else { "f" }
+}
+
+/// Computes RFC 4122 `uuid.uuid5(uuid.NAMESPACE_DNS, name)`.
+pub fn uuid5_dns(name: str) -> str {
+    let h: std.crypto.Sha1 = std.crypto.Sha1.new()
+    let ns: [u8; 16] = [
+        107u8, 167u8, 184u8, 16u8, 157u8, 173u8, 17u8, 209u8,
+        128u8, 180u8, 0u8, 192u8, 79u8, 212u8, 48u8, 200u8,
+    ]
+    h.update(ns)
+    let nb: [u8] = name
+    h.update(nb)
+    let digest: [u8; 20] = h.finish()
+    let out = ""
+    for i in 0..16 {
+        let b = digest[i]
+        if i == 6 {
+            b = (b % 16u8) + 80u8
+        } else if i == 8 {
+            b = (b % 64u8) + 128u8
+        }
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out.push("-")
+        }
+        out.push(hex_nibble(b / 16u8))
+        out.push(hex_nibble(b % 16u8))
+    }
+    out
+}
+
+/// Port of `QdrantMemoryStore.store` point_id derivation (UB-052 parity).
+pub fn qdrant_point_id(item_id: str) -> str {
+    let stripped = strip_all_mem_prefix(item_id)
+    if matches_uuid_regex(stripped) {
+        stripped
+    } else {
+        uuid5_dns(item_id)
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i -= 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn py_str(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Str { value } => value.clone(),
+        .Number { value } => value.text.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn as_f64_or(v: std.json.Value, fallback: f64) -> f64 {
+    match v {
+        .Bool { value } => if value { 1.0 } else { 0.0 },
+        .Number { value } => {
+            let parsed: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            match parsed {
+                .Some(n) => n,
+                .None => fallback,
+            }
+        },
+        .Str { value } => {
+            let parsed: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            match parsed {
+                .Some(n) => n,
+                .None => fallback,
+            }
+        },
+        .Null | .List { .. } | .Object { .. } => fallback,
+    }
+}
+
+/// Port of `QdrantMemoryStore.search` JSON response parsing.
+pub fn qdrant_parse_search_response(json_text: str) -> Option<Vec<SearchHit>> {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(json_text)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let root = match move parsed {
+        .Some(v) => move v,
+        .None => return .None,
+    }
+    if !root.is_object() {
+        return .None
+    }
+    let out: Vec<SearchHit> = []
+    let res_opt = obj_get(root, "result")
+    let res_val = match move res_opt {
+        .Some(v) => move v,
+        .None => return .Some(move out),
+    }
+    match res_val {
+        .List { items } => {
+            for i in 0..items.len() {
+                let hit = items.get(i).clone()
+                if !hit.is_object() {
+                    return .None
+                }
+                let payload = match obj_get(hit, "payload") {
+                    .Some(v) => if v.is_object() { v.clone() } else { std.json.Value.Null },
+                    .None => std.json.Value.Null,
+                }
+                let id_str = match obj_get(payload, "id") {
+                    .Some(v) => py_str(v),
+                    .None => match obj_get(hit, "id") {
+                        .Some(hv) => py_str(hv),
+                        .None => "None",
+                    },
+                }
+                let raw_score = match obj_get(hit, "score") {
+                    .Some(sv) => as_f64_or(sv, 0.0),
+                    .None => 0.0,
+                }
+                let text_str = match obj_get(payload, "text") {
+                    .Some(tv) => py_str(tv),
+                    .None => "",
+                }
+                let ns_str = match obj_get(payload, "namespace") {
+                    .Some(nv) => py_str(nv),
+                    .None => "default",
+                }
+                let meta_val = match obj_get(payload, "metadata") {
+                    .Some(mv) => mv.clone(),
+                    .None => {
+                        let empty_obj: std.json.Value = try {
+                            std.json.Value.parse("{}")?
+                        } catch {
+                            std.json.Bad { .. } => std.json.Value.Null,
+                        }
+                        move empty_obj
+                    },
+                }
+                let created_f = match obj_get(payload, "created") {
+                    .Some(cv) => as_f64_or(cv, 0.0),
+                    .None => 0.0,
+                }
+                out.push(SearchHit {
+                    id: move id_str,
+                    score: round4(raw_score),
+                    text: move text_str,
+                    namespace_name: move ns_str,
+                    metadata: move meta_val,
+                    created: created_f,
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return .None,
+    }
+    .Some(move out)
+}
