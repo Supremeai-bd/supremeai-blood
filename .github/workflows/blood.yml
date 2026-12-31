@@ -40,6 +40,11 @@ jobs:
           set -o pipefail
           blood lint 2>&1 | tee build/blood-lint.log
 
+      - name: TEMP debug lint output
+        if: failure()
+        run: |
+          echo "::error::LINT $(grep -E -B1 -A2 '^(error|warning)|-->' build/blood-lint.log | grep -v '^\s*$' | head -40 | tr '\n' ';' | cut -c1-2500)"
+
       - name: Unit tests
         run: |
           set -o pipefail
