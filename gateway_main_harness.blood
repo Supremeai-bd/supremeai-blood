@@ -250,7 +250,7 @@ priv fn parse_one_stream(ep_ev_val: std.json.Value) -> gateway_main.EndpointStre
                     })
                 } else if kind == "error" {
                     evs.push(gateway_main.StreamEvent.ProviderError {
-                        message: get_str(ev, "message", ""),
+                        message: get_str(ev, "message", "provider stream failed"),
                     })
                 } else if kind == "exc" {
                     evs.push(gateway_main.StreamEvent.TransportException {

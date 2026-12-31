@@ -848,11 +848,7 @@ pub fn GatewayRouter.relay_stream(
                             // pre-first-chunk failure -> failover to next endpoint
                             break
                         }
-                        let msg = if message.is_empty() {
-                            r.sanitizer.redact("provider stream failed")
-                        } else {
-                            r.sanitizer.redact(message)
-                        }
+                        let msg = r.sanitizer.redact(message)
                         let data = make_stream_err_json(msg, "provider_stream_error", clone_opt_str(served_by))
                         frames.push(SseOutputFrame { event: "error", data: move data })
                         return frames
