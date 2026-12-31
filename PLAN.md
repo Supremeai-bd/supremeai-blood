@@ -12,6 +12,7 @@ driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity
 
 - Agent A (after M3, order chosen by value): `adaptive_engine/capability_registry` lifecycle core green (in-memory store; JSON and float metrics, list/search still to port; UB-020, UB-021). `mcp_skeleton` dispatch core green (categories, manifest, ACT path raises TypeError per UB-016, pure analyze handlers). Its OBSERVE/ANALYZE handlers need resource, deployment, health and task ports first.
 - Agent A: `resource_registry` pure part green (in-memory CRUD with SQL-equivalent results, adapter table, `control()` over stub adapter kinds; UB-024, UB-025 probe-confirmed). Schema and JSON columns out of slice.
+- Agent A: `approval_workflow` pure part green (proposal dedup and cooldown, decide with expiry check, execute, pending and decision lists, `requires_approval`; 1471-op corpus; UB-026..029 probe-confirmed). SQLite schema and JSON columns out of slice.
 - Agent A: `health_model` pure part (normaliser, severity, composite, consumers, regression): Blood port pending CI; SQL aggregator and `record()` are out of slice. UB-022 probe-confirmed, UB-023 code-reading.
 
 ## Done (on this branch)
