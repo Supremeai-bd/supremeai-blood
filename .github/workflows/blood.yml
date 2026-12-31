@@ -35,6 +35,19 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
+      # TEMP debug: publish the failing check log as an annotation (readable via the REST API).
+      - name: TEMP publish check log
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os, json
+          p = "build/blood-check.log"
+          txt = open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else "no log"
+          txt = txt[-30000:]
+          esc = txt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=blood-check::" + esc)
+          PY
+
       - name: Lint
         run: |
           set -o pipefail
