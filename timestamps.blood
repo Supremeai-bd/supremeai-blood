@@ -1,0 +1,13 @@
+/// Port of `apps/core/utils/timestamps.py` (supremeai @ 9d5065c). The clock is an argument (upstream reads
+/// `datetime.now(UTC)`). Out of slice: nothing; the module is pure once the clock is passed in.
+namespace timestamps
+
+/// `utc_now_iso()`.
+pub fn utc_now_iso(now: utc_clock.Clock) -> str {
+    utc_clock.iso_text(now)
+}
+
+/// `utc_timestamp()`: `int(now.timestamp())`, which truncates the fraction (the value is non-negative).
+pub fn utc_timestamp(now: utc_clock.Clock) -> u64 {
+    now.sec
+}

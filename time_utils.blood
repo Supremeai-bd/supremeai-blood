@@ -1,0 +1,19 @@
+/// Port of `apps/core/utils/time_utils.py` (supremeai @ 9d5065c). The clock is an argument.
+/// Upstream `ensure_aware` maps a naive datetime to UTC-aware; every value here is UTC, so the port formats the
+/// naive input with `+00:00` (the aware input case is the identity and is not generated in the corpus).
+namespace time_utils
+
+/// `utc_now()` (returns the clock value; formatted by the caller).
+pub fn utc_now(now: utc_clock.Clock) -> utc_clock.Clock {
+    now.clone()
+}
+
+/// `utc_expiry(minutes, seconds, hours)` = `utc_now() + timedelta(...)`.
+pub fn utc_expiry(now: utc_clock.Clock, minutes: u64, seconds: u64, hours: u64) -> utc_clock.Clock {
+    utc_clock.Clock { sec: now.sec + minutes * 60 + seconds + hours * 3600, us: now.us }
+}
+
+/// `ensure_aware(naive)` formatted: UTC-aware ISO text.
+pub fn ensure_aware_iso(now: utc_clock.Clock) -> str {
+    utc_clock.iso_text(now)
+}

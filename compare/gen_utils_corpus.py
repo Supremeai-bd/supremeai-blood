@@ -92,8 +92,40 @@ def brand_op_line():
     return f"provider\t{pick(PROVIDER_RAW + ['-'])}"
 
 
+def _canon(x):
+    return repr(float(x))
+
+
+def time_op_line():
+    r = rng.random()
+    if r < 0.2:
+        return f"clock\t{rng.choice([0, 1, 86399, 86400, 951782400, 1798675199, 1798675200, 2000000000, 4102444800])}\t{rng.choice([0, 0, 1, 500000, 999999])}"
+    if r < 0.3:
+        return "iso"
+    if r < 0.36:
+        return "ts"
+    if r < 0.42:
+        return "now_tu"
+    if r < 0.5:
+        return f"expiry\t{rng.randint(0, 120)}\t{rng.randint(0, 120)}\t{rng.randint(0, 48)}"
+    if r < 0.55:
+        return "ensure"
+    if r < 0.62:
+        return "reset"
+    if r < 0.8:
+        prov = pick(["openai", "groq", "gemini", "-x"])
+        model = pick(["gpt-4o", "llama", "m"])
+        err = pick(["-", "timeout", "rate limit"])
+        return "rec\t" + "\t".join([prov, model, str(rng.randint(0, 5000)), _canon(rng.choice([0, 0.5, 0.0125, 3.0])),
+                                     _canon(rng.choice([12.5, 0, 1200.0])), _canon(rng.choice([1798675200.0, 0.0, 1.5])),
+                                     rng.choice(["0", "1"]), err])
+    return f"recent\t{rng.choice([-5, -2, -1, 0, 1, 2, 3, 100])}"
+
+
 def op_line():
-    if rng.random() < 0.15:
+    if rng.random() < 0.12:
+        return time_op_line()
+    if rng.random() < 0.12:
         return brand_op_line()
     if rng.random() < 0.25:
         return plat_op_line()

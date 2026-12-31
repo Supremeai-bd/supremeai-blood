@@ -1,0 +1,68 @@
+/// Shared UTC clock for the timestamp ports. `sec` is whole seconds since the Unix epoch, `us` the
+/// microsecond part (0..999999). Upstream reads `datetime.now(UTC)`; the Blood ports take the clock as an argument.
+/// `iso_text` reproduces Python `datetime.isoformat()` for an aware UTC datetime: the fraction is omitted when
+/// `us == 0`, and the offset is always `+00:00`.
+namespace utc_clock
+
+pub struct Clock {
+    pub sec: u64,
+    pub us: u64,
+}
+
+pub struct Ymd {
+    pub y: u64,
+    pub m: u64,
+    pub d: u64,
+}
+
+/// Zero-pad a non-negative integer to `width` digits.
+priv fn pad(n: u64, width: u64) -> str {
+    let digits = "${n}"
+    let zeros = if digits.len() < width { width - digits.len() } else { 0 }
+    let buf = std.bytes.Bytes.new()
+    let z: u64 = 0
+    while z < zeros {
+        buf.push_str("0")
+        z = z + 1
+    }
+    buf.push_str(digits)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Proleptic Gregorian date for `days` since 1970-01-01 (non-negative).
+pub fn civil_from_days(days: u64) -> Ymd {
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let yy = if m <= 2 { y + 1 } else { y }
+    Ymd { y: yy, m: m, d: d }
+}
+
+/// `datetime.now(UTC).isoformat()` for the clock value.
+pub fn iso_text(c: Clock) -> str {
+    let days = c.sec / 86400
+    let ymd = civil_from_days(days)
+    let rem = c.sec - days * 86400
+    let hh = rem / 3600
+    let mi = (rem - hh * 3600) / 60
+    let ss = rem - hh * 3600 - mi * 60
+    let ys = pad(ymd.y, 4)
+    let mos = pad(ymd.m, 2)
+    let ds = pad(ymd.d, 2)
+    let hs = pad(hh, 2)
+    let mis = pad(mi, 2)
+    let sss = pad(ss, 2)
+    let frac = if c.us == 0 {
+        ""
+    } else {
+        let uss = pad(c.us, 6)
+        ".${uss}"
+    }
+    "${ys}-${mos}-${ds}T${hs}:${mis}:${sss}${frac}+00:00"
+}
