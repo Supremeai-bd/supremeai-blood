@@ -24,7 +24,7 @@ priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std
     buf.to_str()?
 }
 
-priv fn opt_or_null(v: Option<str>) -> str {
+priv fn opt_or_null(move v: Option<str>) -> str {
     match v {
         .Some(x) => x,
         .None => "null",

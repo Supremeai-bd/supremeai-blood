@@ -122,9 +122,18 @@ priv fn sorted_csv(mut xs: Vec<str>) -> str {
 /// Python `manifest()[category]`: the operation names, sorted, joined with commas.
 pub fn manifest_csv(c: Category) -> str {
     match c {
-        .OBSERVE => sorted_csv(observe_ops()),
-        .ANALYZE => sorted_csv(analyze_ops()),
-        .ACT => sorted_csv(act_ops()),
+        .OBSERVE => {
+            let names = observe_ops()
+            sorted_csv(mut names)
+        },
+        .ANALYZE => {
+            let names = analyze_ops()
+            sorted_csv(mut names)
+        },
+        .ACT => {
+            let names = act_ops()
+            sorted_csv(mut names)
+        },
     }
 }
 

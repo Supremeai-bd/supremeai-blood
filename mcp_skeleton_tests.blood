@@ -18,7 +18,7 @@ priv fn cat_name(op: str) -> str {
     }
 }
 
-priv fn opt_eq(v: Option<str>, s: str) -> bool {
+priv fn opt_eq(move v: Option<str>, s: str) -> bool {
     match v {
         .Some(x) => x == s,
         .None => false,
