@@ -1,7 +1,7 @@
 /// Unit tests for the approval_workflow port. Expected values come from the upstream Python reference.
 namespace approval_workflow
 
-priv fn prop(move pid: str, move dedup: Option<str>, created: str, expires: str) -> Proposal {
+priv fn prop(move pid: str, move dedup: Option<str>, move created: str, move expires: str) -> Proposal {
     Proposal {
         proposal_id: pid,
         kind: .LEARNING_PROPOSAL,
