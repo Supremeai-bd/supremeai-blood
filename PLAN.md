@@ -63,7 +63,7 @@ Plan: port pure decision logic only; crypto primitives stay as a documented gap 
 - M5 (both): `config`, `memory*`; then `main.py` route-decision split.
 - M11–M13 (B, Phase B1): `tool_pruner`, `metrics_exporter`, `stealth_webhook` green (`0d8b5d3`, CI `52943249219`, 884 ops; `admin_auth.py` documented as re-export shim).
 - M14–M16 (B, Phase B2 Batch 1): `service/trivial_input`, `service/response_guard`, `service/free_route_policy` green (`34bb429`, CI `52945495309`, 346 ops, UB-082..UB-086, native `std.crypto.hmac_sha256`).
-- M17–M20 (B, Phase B2 Batch 2): `service/stream_sanitizer`, `service/tool_schema_gate`, `service/adaptive_routing`, `service/route_arbiter` (282 ops, UB-087..UB-092 incl. P0 `boolean` crash UB-089).
+- M17–M20 (B, Phase B2 Batch 2): `service/stream_sanitizer`, `service/tool_schema_gate`, `service/adaptive_routing`, `service/route_arbiter` green (`2ee4419`, CI `52947314361`, 282 ops, UB-087..UB-092 incl. P0 `boolean` crash UB-089).
 - Each milestone: CI green on the branch, README rows updated, PR comment with the corpus counts.
 
 ## Risks
