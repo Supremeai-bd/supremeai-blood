@@ -1,0 +1,112 @@
+/// Parity harness for the registry port (PlatformRegistry, preloaded platforms). Script lines are TAB-separated,
+/// one output line each. Format matches `compare/run_registry_python.py`.
+///   clock<TAB>SEC                                     -> clock   (sets `now` to SEC seconds, UTC)
+///   new                                               -> new     (fresh registry with the ten preloaded platforms)
+///   reg<TAB>NAME<TAB>DISPLAY<TAB>CATEGORY<TAB>STATUS<TAB>AUTH<TAB>CAPS<TAB>DEPLOY<TAB>DOCS<TAB>SDK
+///                                                     -> reg=ok  (lists are comma-separated, "-" = empty; pricing is "free")
+///   get<TAB>NAME                                      -> NAME|DISPLAY|CATEGORY|STATUS|PRICING|LEARNED|UPDATED|SUCCESS|AUTH|CAPS|DEPLOY|DOCS|SDK | none
+///   list                                              -> names=N1,N2,...
+/// Corpus rule: scalar fields never contain TAB, `|`, `,` or `;`.
+namespace registry_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn csv(xs: Vec<str>) -> str {
+    if xs.len() == 0 {
+        return "-"
+    }
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < xs.len() {
+        if i > 0 {
+            buf.push_str(",")
+        }
+        buf.push_str(xs[i].clone())
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn profile_text(p: registry.PlatformProfile) -> str {
+    "${p.name}|${p.display_name}|${p.category}|${p.status}|${p.pricing_tier}|${p.learned_at}|${p.last_updated}|${p.success_rate}|${csv(p.auth_methods.clone())}|${csv(p.capabilities.clone())}|${csv(p.deploy_methods.clone())}|${p.docs_url}|${p.sdk_code}"
+}
+
+priv fn get_text(r: registry.PlatformRegistry, name: str) -> str {
+    match registry.PlatformRegistry.get(r, name) {
+        .Some(p) => profile_text(p),
+        .None => "none",
+    }
+}
+
+priv fn list_text(r: registry.PlatformRegistry) -> str {
+    let names: Vec<str> = []
+    for p in registry.PlatformRegistry.list(r) {
+        names.push(p.name.clone())
+    }
+    "names=${csv(names)}"
+}
+
+priv fn run(text: str) -> str {
+    let clk = utc_clock.Clock { sec: 0, us: 0 }
+    let reg = registry.PlatformRegistry.new(utc_clock.iso_text(clk.clone()))
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "clock" {
+                clk = utc_clock.Clock { sec: unum(f[1]), us: 0 }
+                out.push("clock")
+            } else if op == "new" {
+                reg = registry.PlatformRegistry.new(utc_clock.iso_text(clk.clone()))
+                out.push("new")
+            } else if op == "reg" {
+                let now = utc_clock.iso_text(clk.clone())
+                let p = registry.PlatformProfile {
+                    name: f[1].clone(),
+                    display_name: f[2].clone(),
+                    category: f[3].clone(),
+                    auth_methods: registry.split_csv(f[5].clone()),
+                    capabilities: registry.split_csv(f[6].clone()),
+                    deploy_methods: registry.split_csv(f[7].clone()),
+                    sdk_code: f[9].clone(),
+                    docs_url: f[8].clone(),
+                    pricing_tier: "free",
+                    status: f[4].clone(),
+                    learned_at: now.clone(),
+                    last_updated: now,
+                    success_rate: "1.0",
+                }
+                reg = registry.PlatformRegistry.register(reg, p)
+                out.push("reg=ok")
+            } else if op == "get" {
+                out.push(get_text(reg.clone(), f[1].clone()))
+            } else if op == "list" {
+                out.push(list_text(reg.clone()))
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

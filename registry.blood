@@ -1,0 +1,129 @@
+/// Port of `apps/core/adaptive_engine/registry.py` (supremeai @ 9d5065c): `PlatformProfile` and `PlatformRegistry`.
+///
+/// Kept: dict semantics. The key is `name.lower()`; re-registering an existing key replaces the profile and keeps
+/// its original position (Python dict order); `get` lowercases the query; `list` is insertion order; the ten
+/// preloaded platforms (github, gitlab, firebase, vercel, netlify, aws, gcp, supabase, railway, render) with their
+/// defaults (status "active", pricing "free", github "free/paid").
+/// Timestamps are text (`utc_clock.iso_text` output), passed in as `now`. `success_rate` is canonical float text
+/// ("1.0"): the registry never does arithmetic on it.
+/// Out of slice: `api_endpoints` and `rate_limits` (dict fields the registry never reads; the learner builds them
+/// from JSON, which is out of slice).
+namespace registry
+
+pub struct PlatformProfile {
+    pub name: str,
+    pub display_name: str,
+    pub category: str,
+    pub auth_methods: Vec<str>,
+    pub capabilities: Vec<str>,
+    pub deploy_methods: Vec<str>,
+    pub sdk_code: str,
+    pub docs_url: str,
+    pub pricing_tier: str,
+    pub status: str,
+    pub learned_at: str,
+    pub last_updated: str,
+    pub success_rate: str,
+}
+
+/// `keys[i]` is the lowercase key of `profiles[i]`; both vectors keep Python dict order.
+pub struct PlatformRegistry {
+    pub keys: Vec<str>,
+    pub profiles: Vec<PlatformProfile>,
+}
+
+/// Comma-separated list; "-" is the empty list.
+pub fn split_csv(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "-" {
+        return out
+    }
+    for part in s.split(",") {
+        out.push(part.clone())
+    }
+    out
+}
+
+/// Profile with the Python defaults (`status="active"`, `success_rate=1.0`, empty sdk_code); pricing is an argument.
+pub fn PlatformProfile.new(name: str, display_name: str, category: str, auth_csv: str, caps_csv: str, deploy_csv: str, docs_url: str, pricing: str, now: str) -> PlatformProfile {
+    PlatformProfile {
+        name: name.clone(),
+        display_name: display_name.clone(),
+        category: category.clone(),
+        auth_methods: split_csv(auth_csv.clone()),
+        capabilities: split_csv(caps_csv.clone()),
+        deploy_methods: split_csv(deploy_csv.clone()),
+        sdk_code: "",
+        docs_url: docs_url.clone(),
+        pricing_tier: pricing.clone(),
+        status: "active",
+        learned_at: now.clone(),
+        last_updated: now.clone(),
+        success_rate: "1.0",
+    }
+}
+
+pub fn PlatformRegistry.empty() -> PlatformRegistry {
+    let keys: Vec<str> = []
+    let profiles: Vec<PlatformProfile> = []
+    PlatformRegistry { keys: keys, profiles: profiles }
+}
+
+/// Python `register_platform`: replace in place when the lowercase key exists, else append.
+pub fn PlatformRegistry.register(r: PlatformRegistry, p: PlatformProfile) -> PlatformRegistry {
+    let key = p.name.lower()
+    let keys: Vec<str> = []
+    let profiles: Vec<PlatformProfile> = []
+    let found = false
+    let i: u64 = 0
+    while i < r.keys.len() {
+        if r.keys[i] == key {
+            keys.push(key.clone())
+            profiles.push(p.clone())
+            found = true
+        } else {
+            keys.push(r.keys[i].clone())
+            profiles.push(r.profiles[i].clone())
+        }
+        i = i + 1
+    }
+    if !found {
+        keys.push(key.clone())
+        profiles.push(p.clone())
+    }
+    PlatformRegistry { keys: keys, profiles: profiles }
+}
+
+/// Python `get_platform(name)`: the query is lowercased.
+pub fn PlatformRegistry.get(r: PlatformRegistry, name: str) -> Option<PlatformProfile> {
+    let key = name.lower()
+    let i: u64 = 0
+    while i < r.keys.len() {
+        if r.keys[i] == key {
+            return .Some(r.profiles[i].clone())
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// Python `list_platforms()` (insertion order).
+pub fn PlatformRegistry.list(r: PlatformRegistry) -> Vec<PlatformProfile> {
+    r.profiles.clone()
+}
+
+/// The ten preloaded platforms, in upstream order. `now` is the construction time (`datetime.now(UTC)` upstream).
+pub fn PlatformRegistry.new(now: str) -> PlatformRegistry {
+    let r = PlatformRegistry.empty()
+    r = PlatformRegistry.register(r, PlatformProfile.new("github", "GitHub", "git", "oauth2,pat,ssh_key", "repo_create,pages_deploy,actions_ci,secret_management", "git_push,api_upload", "https://docs.github.com", "free/paid", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("gitlab", "GitLab", "git", "oauth2,pat", "repo_create,ci_cd,registry,pages", "git_push,container_push", "https://docs.gitlab.com", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("firebase", "Firebase", "hosting", "service_account,api_key", "hosting_deploy,functions_deploy,database,auth,storage", "cli_deploy", "https://firebase.google.com/docs", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("vercel", "Vercel", "hosting", "oauth2", "static_deploy,serverless,edge,preview", "api_upload,git_push", "https://vercel.com/docs", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("netlify", "Netlify", "hosting", "oauth2", "static_deploy,forms,functions,identity", "api_upload,git_push", "https://docs.netlify.com", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("aws", "Amazon Web Services", "cloud", "service_account", "ec2,lambda,s3,rds,cloudfront", "cli_deploy,container_push", "https://docs.aws.amazon.com", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("gcp", "Google Cloud Platform", "cloud", "service_account", "cloud_run,cloud_storage,firestore,pubsub", "cli_deploy,container_push", "https://cloud.google.com/docs", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("supabase", "Supabase", "database", "api_key", "postgres,auth,storage,realtime,edge_functions", "api_upload", "https://supabase.com/docs", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("railway", "Railway", "hosting", "oauth2", "auto_deploy,databases,metrics", "git_push,api_upload", "https://docs.railway.app", "free", now.clone()))
+    r = PlatformRegistry.register(r, PlatformProfile.new("render", "Render", "hosting", "oauth2", "web_services,static_sites,databases", "git_push,api_upload", "https://render.com/docs", "free", now.clone()))
+    r
+}
