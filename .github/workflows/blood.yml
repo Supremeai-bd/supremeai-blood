@@ -35,6 +35,11 @@ jobs:
           set -o pipefail
           blood check 2>&1 | tee build/blood-check.log
 
+      - name: TEMP debug check output
+        if: failure()
+        run: |
+          grep -v '^\s*$' build/blood-check.log | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
+
       - name: Lint
         run: |
           set -o pipefail
