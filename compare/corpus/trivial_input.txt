@@ -1,0 +1,176 @@
+{"op":"normalise","text":""}
+{"op":"classify","prompt":""}
+{"op":"normalise","text":"   "}
+{"op":"classify","prompt":"   "}
+{"op":"normalise","text":"!!!"}
+{"op":"classify","prompt":"!!!"}
+{"op":"normalise","text":"..."}
+{"op":"classify","prompt":"..."}
+{"op":"normalise","text":"hi"}
+{"op":"classify","prompt":"hi"}
+{"op":"normalise","text":"Hi!"}
+{"op":"classify","prompt":"Hi!"}
+{"op":"normalise","text":"HI!!!"}
+{"op":"classify","prompt":"HI!!!"}
+{"op":"normalise","text":"hii"}
+{"op":"classify","prompt":"hii"}
+{"op":"normalise","text":"hey"}
+{"op":"classify","prompt":"hey"}
+{"op":"normalise","text":"hello"}
+{"op":"classify","prompt":"hello"}
+{"op":"normalise","text":"helo"}
+{"op":"classify","prompt":"helo"}
+{"op":"normalise","text":"yo"}
+{"op":"classify","prompt":"yo"}
+{"op":"normalise","text":"hola"}
+{"op":"classify","prompt":"hola"}
+{"op":"normalise","text":"good morning"}
+{"op":"classify","prompt":"good morning"}
+{"op":"normalise","text":"Good   Afternoon!"}
+{"op":"classify","prompt":"Good   Afternoon!"}
+{"op":"normalise","text":"good evening..."}
+{"op":"classify","prompt":"good evening..."}
+{"op":"normalise","text":"হাই"}
+{"op":"classify","prompt":"হাই"}
+{"op":"normalise","text":"হ্যালো"}
+{"op":"classify","prompt":"হ্যালো"}
+{"op":"normalise","text":"হ্যালো।"}
+{"op":"classify","prompt":"হ্যালো।"}
+{"op":"normalise","text":"হ্যালো!"}
+{"op":"classify","prompt":"হ্যালো!"}
+{"op":"normalise","text":"হেলো"}
+{"op":"classify","prompt":"হেলো"}
+{"op":"normalise","text":"শুভ সকাল"}
+{"op":"classify","prompt":"শুভ সকাল"}
+{"op":"normalise","text":"শুভ সন্ধ্যা"}
+{"op":"classify","prompt":"শুভ সন্ধ্যা"}
+{"op":"normalise","text":"কেমন আছেন"}
+{"op":"classify","prompt":"কেমন আছেন"}
+{"op":"normalise","text":"কেমন আছেন?"}
+{"op":"classify","prompt":"কেমন আছেন?"}
+{"op":"normalise","text":"কেমন আছো!"}
+{"op":"classify","prompt":"কেমন আছো!"}
+{"op":"normalise","text":"How are you?"}
+{"op":"classify","prompt":"How are you?"}
+{"op":"normalise","text":"সালাম"}
+{"op":"classify","prompt":"সালাম"}
+{"op":"normalise","text":"আসসালামু আলাইকুম"}
+{"op":"classify","prompt":"আসসালামু আলাইকুম"}
+{"op":"normalise","text":"আসসালামু আলাইকুম!"}
+{"op":"classify","prompt":"আসসালামু আলাইকুম!"}
+{"op":"normalise","text":"salam"}
+{"op":"classify","prompt":"salam"}
+{"op":"normalise","text":"assalamu alaikum"}
+{"op":"classify","prompt":"assalamu alaikum"}
+{"op":"normalise","text":"assalamualaikum"}
+{"op":"classify","prompt":"assalamualaikum"}
+{"op":"normalise","text":"thanks"}
+{"op":"classify","prompt":"thanks"}
+{"op":"normalise","text":"thank you!"}
+{"op":"classify","prompt":"thank you!"}
+{"op":"normalise","text":"thx"}
+{"op":"classify","prompt":"thx"}
+{"op":"normalise","text":"ty"}
+{"op":"classify","prompt":"ty"}
+{"op":"normalise","text":"ok"}
+{"op":"classify","prompt":"ok"}
+{"op":"normalise","text":"okay"}
+{"op":"classify","prompt":"okay"}
+{"op":"normalise","text":"got it"}
+{"op":"classify","prompt":"got it"}
+{"op":"normalise","text":"cool"}
+{"op":"classify","prompt":"cool"}
+{"op":"normalise","text":"nice"}
+{"op":"classify","prompt":"nice"}
+{"op":"normalise","text":"ধন্যবাদ"}
+{"op":"classify","prompt":"ধন্যবাদ"}
+{"op":"normalise","text":"ধন্যবাদ।"}
+{"op":"classify","prompt":"ধন্যবাদ।"}
+{"op":"normalise","text":"থ্যাংকস"}
+{"op":"classify","prompt":"থ্যাংকস"}
+{"op":"normalise","text":"ঠিক আছে"}
+{"op":"classify","prompt":"ঠিক আছে"}
+{"op":"normalise","text":"আচ্ছা"}
+{"op":"classify","prompt":"আচ্ছা"}
+{"op":"normalise","text":"বুঝেছি"}
+{"op":"classify","prompt":"বুঝেছি"}
+{"op":"normalise","text":"hi_"}
+{"op":"classify","prompt":"hi_"}
+{"op":"normalise","text":"hi there"}
+{"op":"classify","prompt":"hi there"}
+{"op":"normalise","text":"hello there my good friend"}
+{"op":"classify","prompt":"hello there my good friend"}
+{"op":"normalise","text":"hi, what is our deploy status?"}
+{"op":"classify","prompt":"hi, what is our deploy status?"}
+{"op":"normalise","text":"good night"}
+{"op":"classify","prompt":"good night"}
+{"op":"normalise","text":"bye"}
+{"op":"classify","prompt":"bye"}
+{"op":"normalise","text":"thanks a lot for your help today"}
+{"op":"classify","prompt":"thanks a lot for your help today"}
+{"op":"normalise","text":"                                      hi"}
+{"op":"classify","prompt":"                                      hi"}
+{"op":"normalise","text":"                                       hi"}
+{"op":"classify","prompt":"                                       hi"}
+{"op":"normalise","text":"   আসসালামু আলাইকুম   "}
+{"op":"classify","prompt":"   আসসালামু আলাইকুম   "}
+{"op":"normalise","text":"আআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআ"}
+{"op":"classify","prompt":"আআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআ"}
+{"op":"normalise","text":"আআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআ"}
+{"op":"classify","prompt":"আআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআআ"}
+{"op":"normalise","text":"Hi\t\n\r!"}
+{"op":"classify","prompt":"Hi\t\n\r!"}
+{"op":"normalise","text":"hi "}
+{"op":"classify","prompt":"hi "}
+{"op":"normalise","text":"HOLA!!"}
+{"op":"classify","prompt":"HOLA!!"}
+{"op":"normalise","text":"OKAY???"}
+{"op":"classify","prompt":"OKAY???"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"Hi!\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"হ্যালো\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"কেমন আছেন?\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"আসসালামু আলাইকুম\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"salam\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"ধন্যবাদ\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"thank you\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language_pref\":\"bn\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language_pref\":\"BN-BD\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"হ্যালো\"}],\"language_pref\":\"en-US\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language\":\"bn\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"হাই\"}],\"language\":\"en\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language_pref\":\"\",\"language\":\"bn\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language_pref\":\"fr\",\"language\":\"bn\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"হাই\"}],\"language_pref\":\"fr\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language_pref\":123}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":\"claude-opus-4.6\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":\"\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":null}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":0}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":false}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":42}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"source_search\":true}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"source_search\":false}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"source_search\":null}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[{\"type\":\"function\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tool_choice\":\"auto\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tool_choice\":\"\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"functions\":[{\"name\":\"f\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"function_call\":\"auto\"}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":\"hi\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"assistant\",\"content\":\"hi\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":123}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":null}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[null]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":\"hi\"}"}
+{"op":"trivial_reply","body_json":"{}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"hi, deploy status?\"}]}"}
+{"op":"trivial_reply","body_json":"{\"messages\":[{\"role\":\"user\",\"content\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]}"}
+{"op":"trivial_reply","body_json":"[]"}
+{"op":"trivial_reply","body_json":"123"}
+{"op":"trivial_reply","body_json":"\"hi\""}
+{"op":"trivial_reply","body_json":"null"}
+{"op":"trivial_reply","body_json":"{bad"}

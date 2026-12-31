@@ -1,0 +1,273 @@
+/// Port of `apps/gateway/service/adaptive_routing.py` (supremeai @ 9d5065c):
+/// deterministic free-tier route scoring, key-member CSV/quote splitting, placeholder
+/// secret rejection, shared-pool env filtering, tie-breaking `choose_route`, and
+/// stateful EWMA/failure `RouteState`.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-111:
+///   (a) `is_valid_secret` rejects `len(value) < 8` before checking `"dummy"`, `"unset"`,
+///       `"none"`, `"null"` (4 dead branches), and rejects any string starting with `"x*"`
+///       (case-insensitive) or consisting solely of `'x'`/`'X'`.
+///   (b) `choose_route` breaks exact score ties via Python's `max(..., key=(score, name))`,
+///       so the lexicographically LARGEST name wins (`"zeta"` beats `"alpha"`), and always
+///       uses default `latency_target_ms = 1000.0`.
+///   (c) `RouteState.record` decrements `self.remaining` on `success=True` and then
+///       unconditionally overwrites it with `max(0, remaining)` when explicit `remaining` is passed.
+namespace adaptive_routing
+
+pub struct RouteSnapshot {
+    pub name: str,
+    pub available: bool,
+    pub latency_ms: f64,
+    pub remaining: Option<i64>,
+    pub limit: Option<i64>,
+    pub failures: i64,
+}
+
+pub struct RouteState {
+    pub name: str,
+    pub latency_ms: f64,
+    pub failures: i64,
+    pub remaining: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+// ---------------------------------------------------------------------------
+// Key & env helpers
+// ---------------------------------------------------------------------------
+
+priv fn strip_quotes(s: str) -> str {
+    let sb: [u8] = s
+    let lo: u64 = 0
+    let hi = sb.len()
+    while lo < hi && (sb[lo] == 39u8 || sb[lo] == 34u8) {
+        lo = lo + 1
+    }
+    while hi > lo && (sb[hi - 1] == 39u8 || sb[hi - 1] == 34u8) {
+        hi = hi - 1
+    }
+    std.text.from_utf8_lossy(sb[lo..hi])
+}
+
+/// Port of `split_key_members(raw)`.
+pub fn split_key_members(raw: str) -> Vec<str> {
+    let outer = strip_quotes(std.text.trim(raw))
+    let out: Vec<str> = []
+    for part in outer.split(",") {
+        let cleaned = std.text.trim(strip_quotes(std.text.trim(part)))
+        out.push(move cleaned)
+    }
+    out
+}
+
+priv fn count_utf8_scalars(s: str) -> u64 {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let cnt: u64 = 0
+    while i < n {
+        let b0 = sb[i]
+        let step: u64 = if b0 < 0x80u8 {
+            1
+        } else if b0 < 0xE0u8 {
+            2
+        } else if b0 < 0xF0u8 {
+            3
+        } else {
+            4
+        }
+        cnt = cnt + 1
+        i = if i + step <= n { i + step } else { n }
+    }
+    cnt
+}
+
+priv fn is_all_lower_x(low: str) -> bool {
+    let sb: [u8] = low
+    if sb.len() == 0 {
+        return false
+    }
+    for i in 0..sb.len() {
+        if sb[i] != 120u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Port of `is_valid_secret(value)`.
+pub fn is_valid_secret(value: str) -> bool {
+    if value.is_empty() || count_utf8_scalars(value) < 8 {
+        return false
+    }
+    let low = value.lower()
+    if low == "dummy"
+        || low == "unset"
+        || low == "none"
+        || low == "placeholder"
+        || low == "changeme"
+        || low == "undefined"
+        || low == "null"
+    {
+        return false
+    }
+    !is_all_lower_x(low) && !low.starts_with("x*")
+}
+
+priv fn ascii_upper(s: str) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    for i in 0..sb.len() {
+        let b = sb[i]
+        if b >= 97u8 && b <= 122u8 {
+            out.push(b - 32u8)
+        } else {
+            out.push(b)
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Port of `is_shared_pool_key_env(env_name)`.
+pub fn is_shared_pool_key_env(env_name: str) -> bool {
+    let upper = ascii_upper(env_name)
+    !upper.ends_with("_MODEL")
+        && !upper.ends_with("_BASE_URL")
+        && !upper.ends_with("_URL")
+        && !upper.ends_with("_MONITOR")
+}
+
+// ---------------------------------------------------------------------------
+// Scoring & selection
+// ---------------------------------------------------------------------------
+
+/// Port of `route_score(route, latency_target_ms=1000.0)`.
+/// Returns `Option.None` when `route.available == false` (upstream `-inf`).
+pub fn route_score(route: RouteSnapshot, latency_target_ms: f64) -> Option<f64> {
+    if !route.available {
+        return Option.None
+    }
+    let quota_score: f64 = match route.limit {
+        .Some(lim) => if lim > 0 {
+            match route.remaining {
+                .Some(rem) => std.f64.min(1.0, std.f64.max(0.0, rem.to_f64() / lim.to_f64())),
+                .None => 0.5,
+            }
+        } else {
+            0.5
+        },
+        .None => 0.5,
+    }
+    let latency_score: f64 = if route.latency_ms > 0.0 {
+        1.0 / (1.0 + (route.latency_ms / latency_target_ms))
+    } else {
+        0.5
+    }
+    let fail_i = if route.failures > 0 { route.failures } else { 0 }
+    let failure_penalty = std.f64.min(0.25, fail_i.to_f64() * 0.05)
+    Option.Some((quota_score * 0.6) + (latency_score * 0.4) - failure_penalty)
+}
+
+priv fn lex_gt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0..n {
+        if ab[i] != bb[i] {
+            return ab[i] > bb[i]
+        }
+    }
+    ab.len() > bb.len()
+}
+
+/// Port of `choose_route(routes)` (UB-111(b): max `(score, name)` tie-break).
+pub fn choose_route(routes: [RouteSnapshot]) -> Option<str> {
+    let has_best = false
+    let best_score: f64 = 0.0
+    let best_name = ""
+    for r in routes {
+        match route_score(r, 1000.0) {
+            .Some(sc) => {
+                let better = if !has_best {
+                    true
+                } else if sc > best_score {
+                    true
+                } else if sc == best_score {
+                    lex_gt(r.name, best_name)
+                } else {
+                    false
+                }
+                if better {
+                    has_best = true
+                    best_score = sc
+                    best_name = r.name.clone()
+                }
+            },
+            .None => {},
+        }
+    }
+    if has_best { Option.Some(move best_name) } else { Option.None }
+}
+
+// ---------------------------------------------------------------------------
+// Stateful `RouteState`
+// ---------------------------------------------------------------------------
+
+pub fn RouteState.new(
+    move name: str,
+    latency_ms: f64,
+    failures: i64,
+    remaining: Option<i64>,
+    limit: Option<i64>,
+) -> RouteState {
+    RouteState {
+        name: move name,
+        latency_ms: latency_ms,
+        failures: failures,
+        remaining: remaining,
+        limit: limit,
+    }
+}
+
+pub fn RouteState.snapshot(s: RouteState, available: bool) -> RouteSnapshot {
+    let rem_ok = match s.remaining {
+        .Some(r) => r > 0,
+        .None => true,
+    }
+    RouteSnapshot {
+        name: s.name.clone(),
+        available: available && rem_ok,
+        latency_ms: s.latency_ms,
+        remaining: s.remaining,
+        limit: s.limit,
+        failures: s.failures,
+    }
+}
+
+pub fn RouteState.record(mut s: RouteState, latency_ms: f64, success: bool, remaining: Option<i64>) {
+    if latency_ms > 0.0 {
+        s.latency_ms = if s.latency_ms <= 0.0 {
+            latency_ms
+        } else {
+            s.latency_ms * 0.7 + latency_ms * 0.3
+        }
+    }
+    if success {
+        s.failures = 0
+        let cur_rem = s.remaining
+        match cur_rem {
+            .Some(r) => {
+                s.remaining = Option.Some(if r > 0 { r - 1 } else { 0 })
+            },
+            .None => {},
+        }
+    } else {
+        s.failures = s.failures + 1
+    }
+    match remaining {
+        .Some(r) => {
+            s.remaining = Option.Some(if r > 0 { r } else { 0 })
+        },
+        .None => {},
+    }
+}

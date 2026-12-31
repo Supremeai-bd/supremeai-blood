@@ -1,0 +1,46 @@
+/// Unit tests for `response_guard.blood`, pinning identity bleed scrubbing,
+/// stub detection (UB-103), degenerate repetition (UB-104), markdown repair,
+/// and completion sanitization (UB-105).
+namespace response_guard_tests
+
+test "purge_identity_bleed scrubs English phrases, brands, and Bengali corruptions" {
+    let g = try { response_guard.ResponseGuard.new()? } catch { regex.Refused { .. } => return }
+    assert g.purge_identity_bleed("I am a Gemini model developed by Google.") == "I am SupremeAI model developed by SupremeAI."
+    assert g.purge_identity_bleed("Built by Anthropic and Hugging Face") == "built by SupremeAI and SupremeAI"
+    assert g.purge_identity_bleed("আমি সুপার মাই আই এবং সুপারমাইআই") == "আমি সুপ্রিম এআই এবং সুপ্রিম এআই"
+}
+
+test "UB-103 is_stub_content rejects short stubs and marker substrings inside long responses" {
+    assert response_guard.is_stub_content(Option.None)
+    assert response_guard.is_stub_content(Option.Some("  ok  "))
+    assert response_guard.is_stub_content(Option.Some("abc"))
+    assert !response_guard.is_stub_content(Option.Some("abcd"))
+    assert !response_guard.is_stub_content(Option.Some("হ্যা"))
+    assert response_guard.is_stub_content(Option.Some("Here is a long debugging guide: curl returns health=200 when ready."))
+}
+
+test "UB-104 is_degenerate_repetition catches runs, top-share, phrase loops, and underscores" {
+    assert response_guard.is_degenerate_repetition(Option.Some("গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু গরু"), Option.None)
+    assert response_guard.is_degenerate_repetition(Option.Some("_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"), Option.None)
+    assert !response_guard.is_degenerate_repetition(Option.Some("Hello hello Hello hello Hello hello Hello hello Hello hello"), Option.None)
+    assert response_guard.is_degenerate_repetition(Option.Some("alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma alpha beta gamma"), Option.None)
+    assert !response_guard.is_degenerate_repetition(Option.Some("short loop loop loop"), Option.None)
+}
+
+test "repair_markdown closes odd fences and collapses blank lines" {
+    assert response_guard.repair_markdown(Option.Some("```py\nx=1\n\n\n\n")) == "```py\nx=1\n```"
+    assert response_guard.repair_markdown(Option.Some("a\n\n\n\nb")) == "a\n\nb"
+    assert response_guard.repair_markdown(Option.None) == ""
+}
+
+test "UB-105 sanitize_response tool_calls envelope and top-level fallback interaction" {
+    let valid_tc = "{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}"
+    assert response_guard.sanitize_response(valid_tc) is .Some(_)
+
+    let bad_tc = "{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"  \",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}"
+    assert response_guard.sanitize_response(bad_tc) is .None
+
+    // UB-105: top-level "content":"ok" overrides empty message content and rejects valid tool_calls as stub
+    let trap_tc = "{\"content\":\"ok\",\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}"
+    assert response_guard.sanitize_response(trap_tc) is .None
+}

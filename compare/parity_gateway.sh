@@ -1,7 +1,10 @@
 # Agent B (gateway side): circuit breaker (+ fixed), sanitization, rate limit (+ fixed),
 # model_horizon, model_registry, dynamic_llm_router tombstone, memory_gate,
 # dual_pool_priority_router, provider_chain, model_churn_gate, gateway_config, memory,
-# user_memory_engine, memory_store, gateway_main, gateway_service_app.
+# user_memory_engine, memory_store, gateway_main, gateway_service_app,
+# tool_pruner, metrics_exporter, stealth_webhook,
+# trivial_input, response_guard, free_route_policy,
+# stream_sanitizer, tool_schema_gate, adaptive_routing, route_arbiter.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
@@ -15,6 +18,16 @@ suite user_memory_engine compare/corpus/user_memory_engine.txt compare/run_user_
 suite memory_store compare/corpus/memory_store.txt compare/run_memory_store_python.py memory_store_harness.main
 suite gateway_main compare/corpus/gateway_main.txt compare/run_gateway_main_python.py gateway_main_harness.main
 suite gateway_service_app compare/corpus/gateway_service_app.txt compare/run_gateway_service_app_python.py gateway_service_app_harness.main
+suite tool_pruner compare/corpus/tool_pruner.txt compare/run_tool_pruner_python.py tool_pruner_harness.main
+suite metrics_exporter compare/corpus/metrics_exporter.txt compare/run_metrics_exporter_python.py metrics_exporter_harness.main
+suite stealth_webhook compare/corpus/stealth_webhook.txt compare/run_stealth_webhook_python.py stealth_webhook_harness.main
+suite trivial_input compare/corpus/trivial_input.txt compare/run_trivial_input_python.py trivial_input_harness.main
+suite response_guard compare/corpus/response_guard.txt compare/run_response_guard_python.py response_guard_harness.main
+suite free_route_policy compare/corpus/free_route_policy.txt compare/run_free_route_policy_python.py free_route_policy_harness.main
+suite stream_sanitizer compare/corpus/stream_sanitizer.txt compare/run_stream_sanitizer_python.py stream_sanitizer_harness.main
+suite tool_schema_gate compare/corpus/tool_schema_gate.txt compare/run_tool_schema_gate_python.py tool_schema_gate_harness.main
+suite adaptive_routing compare/corpus/adaptive_routing.txt compare/run_adaptive_routing_python.py adaptive_routing_harness.main
+suite route_arbiter compare/corpus/route_arbiter.txt compare/run_route_arbiter_python.py route_arbiter_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

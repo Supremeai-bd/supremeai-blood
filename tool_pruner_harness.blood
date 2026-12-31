@@ -1,0 +1,204 @@
+/// Differential parity harness for `tool_pruner.blood` vs
+/// `reference/python/gateway_pkg/tool_pruner.py`.
+/// Reads one JSON object per line from stdin; emits one compact JSON line per op to stdout.
+namespace tool_pruner_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_tools(v: std.json.Value, key: str) -> Vec<tool_pruner.ToolSchema> {
+    let out: Vec<tool_pruner.ToolSchema> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    let name = get_str(it, "name", "")
+                    let desc = get_str(it, "description", "")
+                    let toks = get_i64(it, "tokens", 0)
+                    out.push(tool_pruner.ToolSchema {
+                        name: move name,
+                        description: move desc,
+                        tokens: toks,
+                    })
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn round_6(x: f64) -> f64 {
+    let s = std.text.fmt_f64_fixed_ties_even(x, 6u64)
+    let v = try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => x }
+    if v == 0.0 { 0.0 } else { v }
+}
+
+priv fn dispatch(mut pruner: tool_pruner.ToolPruner, line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req: std.json.Value = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "clear_cache" {
+        pruner.clear_cache()
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_u64("cache_len", pruner.cache_len())
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "cache_key" {
+        let query = get_str(req, "query", "")
+        let tools = get_tools(req, "tools")
+        let thresh = tool_pruner.clamp_threshold(get_f64(req, "threshold", tool_pruner.DEFAULT_THRESHOLD))
+        let k = tool_pruner.cache_key(query, tools, thresh)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("key", k)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "unigrams" {
+        let text = get_str(req, "text", "")
+        let toks = tool_pruner.unigrams(text)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("tokens")
+        w.begin_array()
+        for t in toks {
+            w.str(t)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "route_tools" {
+        let query = get_str(req, "query", "")
+        let tools = get_tools(req, "tools")
+        let thresh = get_f64(req, "threshold", tool_pruner.DEFAULT_THRESHOLD)
+        let use_cache = get_bool(req, "use_cache", true)
+        let res = pruner.route_tools(query, tools, thresh, use_cache)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("retained")
+        w.begin_array()
+        for t in res.retained {
+            w.str(t.name)
+        }
+        w.end_array()
+        w.key("pruned")
+        w.begin_array()
+        for t in res.pruned {
+            w.str(t.name)
+        }
+        w.end_array()
+        w.field_f64("threshold", res.threshold)
+        w.field_u64("query_tokens", res.query_tokens)
+        w.field_i64("retained_tokens", res.retained_tokens)
+        w.field_i64("original_tokens", res.original_tokens)
+        w.field_f64("reduction_pct", round_6(res.reduction_pct()))
+        w.field_u64("cache_len", pruner.cache_len())
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let pruner = tool_pruner.ToolPruner.new()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut pruner, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

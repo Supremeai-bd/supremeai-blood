@@ -1,0 +1,106 @@
+{"op":"floor_char_boundary","s":"","max_bytes":0}
+{"op":"safe_prefix_window","buf":"","max_bytes":0}
+{"op":"floor_char_boundary","s":"","max_bytes":5}
+{"op":"safe_prefix_window","buf":"","max_bytes":5}
+{"op":"floor_char_boundary","s":"hello world","max_bytes":0}
+{"op":"safe_prefix_window","buf":"hello world","max_bytes":0}
+{"op":"floor_char_boundary","s":"hello world","max_bytes":5}
+{"op":"safe_prefix_window","buf":"hello world","max_bytes":5}
+{"op":"floor_char_boundary","s":"hello world","max_bytes":11}
+{"op":"safe_prefix_window","buf":"hello world","max_bytes":11}
+{"op":"floor_char_boundary","s":"hello world","max_bytes":100}
+{"op":"safe_prefix_window","buf":"hello world","max_bytes":100}
+{"op":"floor_char_boundary","s":"café","max_bytes":0}
+{"op":"safe_prefix_window","buf":"café","max_bytes":0}
+{"op":"floor_char_boundary","s":"café","max_bytes":3}
+{"op":"safe_prefix_window","buf":"café","max_bytes":3}
+{"op":"floor_char_boundary","s":"café","max_bytes":4}
+{"op":"safe_prefix_window","buf":"café","max_bytes":4}
+{"op":"floor_char_boundary","s":"café","max_bytes":5}
+{"op":"safe_prefix_window","buf":"café","max_bytes":5}
+{"op":"floor_char_boundary","s":"café","max_bytes":10}
+{"op":"safe_prefix_window","buf":"café","max_bytes":10}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":0}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":0}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":1}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":1}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":2}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":2}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":3}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":3}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":4}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":4}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":6}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":6}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":15}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":15}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":16}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":16}
+{"op":"floor_char_boundary","s":"বাংলা ভাষা","max_bytes":100}
+{"op":"safe_prefix_window","buf":"বাংলা ভাষা","max_bytes":100}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":0}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":0}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":1}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":1}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":2}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":2}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":4}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":4}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":5}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":5}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":6}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":6}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":9}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":9}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":10}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":10}
+{"op":"floor_char_boundary","s":"a🚀b🎉c","max_bytes":11}
+{"op":"safe_prefix_window","buf":"a🚀b🎉c","max_bytes":11}
+{"op":"sanitize_phase1","text":""}
+{"op":"sanitize_phase1","text":"Direct factual answer with no fluff."}
+{"op":"sanitize_phase1","text":"Certainly! Here is the answer."}
+{"op":"sanitize_phase1","text":"Certainly, let us proceed."}
+{"op":"sanitize_phase1","text":"GREAT QUESTION! Look at line 42."}
+{"op":"sanitize_phase1","text":"Great question, here are three reasons."}
+{"op":"sanitize_phase1","text":"Of course!   The result is 42."}
+{"op":"sanitize_phase1","text":"Of course, it works."}
+{"op":"sanitize_phase1","text":"Sure! Use HTTPS."}
+{"op":"sanitize_phase1","text":"Sure, done."}
+{"op":"sanitize_phase1","text":"Absolutely! Done."}
+{"op":"sanitize_phase1","text":"Absolutely, we can check."}
+{"op":"sanitize_phase1","text":"Happy to help! Here is the guide."}
+{"op":"sanitize_phase1","text":"Happy to help, see below."}
+{"op":"sanitize_phase1","text":"I'd be happy to explain this."}
+{"op":"sanitize_phase1","text":"I would be happy to assist."}
+{"op":"sanitize_phase1","text":"Certainly! Of course! I'm sorry about that. Real answer starts here."}
+{"op":"sanitize_phase1","text":"I sincerely apologize for the delay. Here is the fix."}
+{"op":"sanitize_phase1","text":"I apologize! Moving on."}
+{"op":"sanitize_phase1","text":"I'm sorry? Let's retry."}
+{"op":"sanitize_phase1","text":"I am sorry for the confusion\nActual answer."}
+{"op":"sanitize_phase1","text":"Sorry about that. Fixed."}
+{"op":"sanitize_phase1","text":"My apologies, no punctuation here"}
+{"op":"sanitize_phase1","text":"I'm sorry, let me fix that"}
+{"op":"sanitize_phase1","text":"<think>Certainly! I'm sorry. Internal reasoning.</think>Certainly! Public answer."}
+{"op":"sanitize_phase1","text":"<THINKING>Sure! Thinking\nmultiline.</THINKING>I apologize. Final output."}
+{"op":"sanitize_phase1","text":"Sure! <think>Of course! Keep me verbatim.</think>   Absolutely! After CoT."}
+{"op":"sanitize_phase1","text":"<think>a</think><thinking>b</thinking>Great question! End."}
+{"op":"sanitize_phase1","text":"<think>mismatched</thinking>Sure! Still text."}
+{"op":"sanitize_phase1","text":"বাংলা উত্তর — কোনো cushion নেই।"}
+{"op":"sanitize_phase2","chunk":""}
+{"op":"sanitize_phase2","chunk":"The proof holds under standard assumptions."}
+{"op":"sanitize_phase2","chunk":"You are right about the bug."}
+{"op":"sanitize_phase2","chunk":"YOU ARE COMPLETELY RIGHT, sorry."}
+{"op":"sanitize_phase2","chunk":"I was wrong earlier."}
+{"op":"sanitize_phase2","chunk":"Actually I made a mistake in step 2."}
+{"op":"sanitize_phase2","chunk":"I sincerely apologize for that error."}
+{"op":"sanitize_phase2","chunk":"I sincerely apologize about the delay."}
+{"op":"sanitize_phase2","chunk":"Please disregard my previous message."}
+{"op":"sanitize_phase2","chunk":"Disregard the prior analysis."}
+{"op":"sanitize_phase2","chunk":"I sincerely apologize today."}
+{"op":"sanitize_phase2","chunk":"You are mostly right."}
+{"op":"sanitize_stream","text":"Certainly! The answer is 42."}
+{"op":"sanitize_stream","text":"Certainly! I was wrong earlier, and I made a mistake."}
+{"op":"sanitize_stream","text":"<think>I was wrong</think>Certainly! Final answer."}
+{"op":"sanitize_stream","text":"<thinking>You are completely right\nmultiline</thinking>Of course! Disregard my previous note."}
+{"op":"sanitize_stream","text":"I'm sorry. Everything is fine now."}
+{"op":"sanitize_stream","text":"No changes needed here."}

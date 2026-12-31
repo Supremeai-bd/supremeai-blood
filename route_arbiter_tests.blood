@@ -1,0 +1,49 @@
+/// Unit tests for `route_arbiter.blood`, pinning relay-only / API-only boundaries,
+/// vision isolation, independent primary+fallback scoring, and UB-112 parity.
+namespace route_arbiter_tests
+
+priv fn sample_slots() -> Vec<route_arbiter.ArbiterSlot> {
+    let out: Vec<route_arbiter.ArbiterSlot> = []
+    out.push(route_arbiter.ArbiterSlot {
+        provider: "groq", name: "groq-slow", rank_latency_ms: 900.0,
+        remaining_free: Option.Some(50), free_limit: Option.Some(100),
+        consecutive_failures: 0, vision_ok: false,
+    })
+    out.push(route_arbiter.ArbiterSlot {
+        provider: "gemini", name: "gem-fast", rank_latency_ms: 200.0,
+        remaining_free: Option.Some(90), free_limit: Option.Some(100),
+        consecutive_failures: 0, vision_ok: true,
+    })
+    out.push(route_arbiter.ArbiterSlot {
+        provider: "openrouter", name: "or-mid", rank_latency_ms: 400.0,
+        remaining_free: Option.Some(80), free_limit: Option.Some(100),
+        consecutive_failures: 0, vision_ok: true,
+    })
+    out
+}
+
+test "relay-only and API-only boundary contracts (including UB-112 no-sort on api-only)" {
+    let slots = sample_slots()
+    let d_web = route_arbiter.choose_best_route(slots, true, "supremeai-web", Option.None, false, false)
+    assert d_web.route_type == "stealth-webhook" && d_web.allow_stealth_fallback && d_web.candidate_slots.len() == 0
+
+    let d_api = route_arbiter.choose_best_route(slots, true, "supremeai-api", Option.None, true, false)
+    assert d_api.route_type == "api-pool" && !d_api.allow_stealth_fallback
+    // UB-112(c): API_ONLY_MODELS does NOT sort by score, so `groq-slow` stays first!
+    assert d_api.candidate_slots.len() == 3 && d_api.candidate_slots[0].name == "groq-slow"
+}
+
+test "preferred provider primary ranked separately and vision isolates non-vision providers" {
+    let slots = sample_slots()
+    // Prefer groq on text: groq-slow stays in primary ahead of faster gemini!
+    let d_pref = route_arbiter.choose_best_route(slots, true, "supreme-spark", Option.Some("groq"), true, false)
+    assert d_pref.candidate_slots.len() == 3
+    assert d_pref.candidate_slots[0].name == "groq-slow"
+    assert d_pref.candidate_slots[1].name == "gem-fast"
+    assert d_pref.candidate_slots[2].name == "or-mid"
+
+    // Vision request: groq excluded, stealth fallback disallowed!
+    let d_vis = route_arbiter.choose_best_route(slots, true, "supreme-spark", Option.Some("groq"), true, true)
+    assert !d_vis.allow_stealth_fallback
+    assert d_vis.candidate_slots.len() == 2 && d_vis.candidate_slots[0].name == "gem-fast"
+}

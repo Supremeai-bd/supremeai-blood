@@ -1,0 +1,139 @@
+/// Differential parity harness for `stream_sanitizer.blood` vs
+/// `reference/python/gateway_pkg/service/stream_sanitizer.py`.
+namespace stream_sanitizer_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn write_result(r: stream_sanitizer.SanitizeResult) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("text", r.text)
+    w.field_bool("stripped_cushion", r.stripped_cushion)
+    w.field_bool("stripped_apology", r.stripped_apology)
+    w.field_bool("pivot_applied", r.pivot_applied)
+    w.field_bool("cot_preserved", r.cot_preserved)
+    w.end_object()
+    w.finish()
+}
+
+priv fn dispatch(s: stream_sanitizer.StreamSanitizer, line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req: std.json.Value = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "floor_char_boundary" {
+        let txt = get_str(req, "s", "")
+        let mb = get_i64(req, "max_bytes", 0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_u64("idx", stream_sanitizer.floor_char_boundary(txt, mb))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "safe_prefix_window" {
+        let txt = get_str(req, "buf", "")
+        let mb = get_i64(req, "max_bytes", 0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("prefix", stream_sanitizer.safe_prefix_window(txt, mb))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sanitize_phase1" {
+        let txt = get_str(req, "text", "")
+        return write_result(s.sanitize_phase1(txt))
+    }
+
+    if op == "sanitize_phase2" {
+        let chunk = get_str(req, "chunk", "")
+        let (out, piv) = s.sanitize_phase2(chunk)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", out)
+        w.field_bool("pivot_applied", piv)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sanitize_stream" {
+        let txt = get_str(req, "text", "")
+        return write_result(s.sanitize_stream(txt))
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(s: stream_sanitizer.StreamSanitizer, text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(s, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let s = stream_sanitizer.StreamSanitizer.new()?
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(s, text))?
+        0
+    } catch {
+        regex.Refused { .. } => 1,
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

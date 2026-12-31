@@ -1,0 +1,44 @@
+/// Unit tests for `trivial_input.blood`, pinning Bengali/English classification,
+/// locale precedence, and UB-102 parity.
+namespace trivial_input_tests
+
+test "normalise and classify cover greetings, wellbeing, salam, thanks in en and bn" {
+    assert trivial_input.normalise("  Hi!!!  ") == "hi"
+    assert trivial_input.normalise("হ্যালো।") == "হ্যালো"
+    assert trivial_input.normalise("hi_") == "hi_"
+    assert trivial_input.classify("Hi!") is .Some(k) && k == "greeting"
+    assert trivial_input.classify("কেমন আছেন?") is .Some(k) && k == "wellbeing"
+    assert trivial_input.classify("আসসালামু আলাইকুম") is .Some(k) && k == "salam"
+    assert trivial_input.classify("ধন্যবাদ!") is .Some(k) && k == "thanks"
+    assert trivial_input.classify("hi_") is .None
+    assert trivial_input.classify("hi, what is our deploy status?") is .None
+}
+
+test "trivial_reply locale precedence and UB-102 quirks" {
+    let r_bn = trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"হাই\"}]}")
+    let bn_ok = match r_bn {
+        .Some(s) => s.contains("হ্যালো! কীভাবে সাহায্য করতে পারি?"),
+        .None => false,
+    }
+    assert bn_ok
+
+    let r_forced = trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"language_pref\":\"bn\"}")
+    let forced_ok = match r_forced {
+        .Some(s) => s.contains("হ্যালো! কীভাবে সাহায্য করতে পারি?"),
+        .None => false,
+    }
+    assert forced_ok
+
+    // UB-102(a): source_search=false still blocks, tools=[] does NOT block
+    assert trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"source_search\":false}") is .None
+    assert trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[]}") is .Some(_)
+    assert trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[{\"type\":\"function\"}]}") is .None
+
+    // UB-102(b): explicit heavy model still hijacked and echoed back
+    let r_opus = trivial_input.trivial_reply("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"model\":\"claude-opus-4.6\"}")
+    let opus_ok = match r_opus {
+        .Some(s) => s.contains("\"model\":\"claude-opus-4.6\""),
+        .None => false,
+    }
+    assert opus_ok
+}

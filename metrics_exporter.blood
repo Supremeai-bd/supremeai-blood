@@ -1,0 +1,813 @@
+/// Port of `apps/gateway/metrics_exporter.py` (supremeai @ 9d5065c): Prometheus fallback
+/// metrics exposition, route path cardinality normalization, bounded p95 latency journal,
+/// and OTLP HTTP/JSON payload & header shaping.
+///
+/// Leaves HTTP socket delivery (`urllib.request.urlopen`), daemon background threads,
+/// wall-clock reads (`time.time()`), `os.getenv`, and optional `prometheus_client` C/Python
+/// collectors outside; mirrors the pure stdlib fallback path and OTLP builder verbatim.
+///
+/// Precision & formatting:
+/// - Uses Blood v0.0.28 IEEE-754 `f64` and insertion-order-preserving `std.Map`.
+/// - `format_f64_6` implements half-to-even rounding to 6 decimal places matching Python's
+///   `'%.6f' % val` for finite metrics values.
+/// - `normalize_route_path` applies all 4 canonical fallback rules in exact upstream order
+///   (UUID -> `{id}`, prefixed resource ID -> `/{id}`, 16+ hex token -> `{hash}`, numeric
+///   segment -> `/{id}`).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-075: When `prometheus_client` is absent, `record_request` appends every latency
+///   sample to `_FALLBACK_LATENCY_JOURNAL` TWICE (once inside `else:` and once unconditionally
+///   below), halving effective journal capacity from 10,000 to 5,000 requests.
+/// - UB-076: `render_metrics` and `_p95_gauge_lines` interpolate `method`, `path`, and
+///   `status` into Prometheus text format without escaping `\`, `"`, or `\n` (label injection).
+/// - UB-077: `normalize_route_path("")` returns `"/"` while `normalize_route_path("?a=1")`
+///   returns `""`; `push_otlp_metrics_once` reads `ENV` rather than `ENVIRONMENT`.
+/// - UB-078: `_parse_otlp_headers` silently drops entries with empty keys and overwrites
+///   `Content-Type` if supplied in `OTEL_EXPORTER_OTLP_HEADERS`; `start_otlp_metrics_background_pusher`
+///   bails out whenever `PYTEST_CURRENT_TEST` is non-empty.
+namespace metrics_exporter
+
+pub const CONTENT_TYPE_LATEST: str = "text/plain; version=0.0.4; charset=utf-8"
+pub const MAX_JOURNAL_SAMPLES: u64 = 10000
+
+pub struct HeaderEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct P95Entry {
+    pub method: str,
+    pub path: str,
+    pub p95: f64,
+}
+
+pub struct OtlpPushRequest {
+    pub target_url: str,
+    pub headers: Vec<HeaderEntry>,
+    pub body_json: str,
+}
+
+priv struct CountKey {
+    method: str,
+    path: str,
+    status: str,
+    map_key: str,
+}
+
+priv struct LatKey {
+    method: str,
+    path: str,
+    map_key: str,
+}
+
+pub struct MetricsExporter {
+    priv count_keys: Vec<CountKey>,
+    priv counts: Map<str, i64>,
+    priv lat_keys: Vec<LatKey>,
+    priv lat_sum: Map<str, f64>,
+    priv lat_count: Map<str, i64>,
+    priv journal_keys: Vec<LatKey>,
+    priv journals: Map<str, Vec<f64>>,
+}
+
+pub fn MetricsExporter.new() -> MetricsExporter {
+    let ck: Vec<CountKey> = []
+    let cm: Map<str, i64> = Map.new()
+    let lk: Vec<LatKey> = []
+    let ls: Map<str, f64> = Map.new()
+    let lc: Map<str, i64> = Map.new()
+    let jk: Vec<LatKey> = []
+    let jm: Map<str, Vec<f64>> = Map.new()
+    MetricsExporter {
+        count_keys: move ck,
+        counts: move cm,
+        lat_keys: move lk,
+        lat_sum: move ls,
+        lat_count: move lc,
+        journal_keys: move jk,
+        journals: move jm,
+    }
+}
+
+pub fn MetricsExporter.reset(mut exp: MetricsExporter) {
+    let ck: Vec<CountKey> = []
+    let cm: Map<str, i64> = Map.new()
+    let lk: Vec<LatKey> = []
+    let ls: Map<str, f64> = Map.new()
+    let lc: Map<str, i64> = Map.new()
+    let jk: Vec<LatKey> = []
+    let jm: Map<str, Vec<f64>> = Map.new()
+    exp.count_keys = move ck
+    exp.counts = move cm
+    exp.lat_keys = move lk
+    exp.lat_sum = move ls
+    exp.lat_count = move lc
+    exp.journal_keys = move jk
+    exp.journals = move jm
+}
+
+// ---------------------------------------------------------------------------
+// Route path normalization (4 canonical fallback rules)
+// ---------------------------------------------------------------------------
+
+priv fn is_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8)
+        || (b >= 65u8 && b <= 70u8)
+        || (b >= 97u8 && b <= 102u8)
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_ascii_word(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8)
+        || (b >= 65u8 && b <= 90u8)
+        || (b >= 97u8 && b <= 122u8)
+        || b == 95u8
+}
+
+priv fn is_id_body(b: u8) -> bool {
+    is_ascii_word(b) || b == 45u8
+}
+
+priv fn to_lower_ascii(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+priv fn match_uuid_at(sb: [u8], pos: u64) -> bool {
+    if pos + 36 > sb.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < 36 {
+        let b = sb[pos + i]
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if b != 45u8 {
+                return false
+            }
+        } else if !is_hex(b) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn sub_uuids(s: str) -> str {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < n {
+        if match_uuid_at(sb, i) {
+            out.push(123u8) // {
+            out.push(105u8) // i
+            out.push(100u8) // d
+            out.push(125u8) // }
+            i = i + 36
+        } else {
+            out.push(sb[i])
+            i = i + 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn match_ci_prefix(sb: [u8], pos: u64, lit: str) -> bool {
+    let lb: [u8] = lit
+    let m = lb.len()
+    if pos + m > sb.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < m {
+        if to_lower_ascii(sb[pos + i]) != lb[i] {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+/// Returns the end offset (exclusive, before trailing `/` or end) if a prefixed resource ID
+/// matches at `pos` (where `sb[pos] == '/'`), else 0.
+priv fn match_resource_id_at(sb: [u8], pos: u64) -> u64 {
+    let n = sb.len()
+    if pos >= n || sb[pos] != 47u8 {
+        return 0
+    }
+    let p_len: u64 = if match_ci_prefix(sb, pos + 1, "chatcmpl_") {
+        9
+    } else if match_ci_prefix(sb, pos + 1, "session_") {
+        8
+    } else if match_ci_prefix(sb, pos + 1, "user_") {
+        5
+    } else if match_ci_prefix(sb, pos + 1, "task_") {
+        5
+    } else if match_ci_prefix(sb, pos + 1, "sess_") {
+        5
+    } else if match_ci_prefix(sb, pos + 1, "usr_") {
+        4
+    } else if match_ci_prefix(sb, pos + 1, "key_") {
+        4
+    } else if match_ci_prefix(sb, pos + 1, "msg_") {
+        4
+    } else if match_ci_prefix(sb, pos + 1, "req_") {
+        4
+    } else {
+        0
+    }
+    if p_len == 0 {
+        return 0
+    }
+    let j = pos + 1 + p_len
+    let body_start = j
+    while j < n && is_id_body(sb[j]) {
+        j = j + 1
+    }
+    if j == body_start {
+        return 0
+    }
+    if j == n || sb[j] == 47u8 {
+        j
+    } else {
+        0
+    }
+}
+
+priv fn sub_resource_ids(s: str) -> str {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < n {
+        let end = match_resource_id_at(sb, i)
+        if end > i {
+            out.push(47u8)  // /
+            out.push(123u8) // {
+            out.push(105u8) // i
+            out.push(100u8) // d
+            out.push(125u8) // }
+            i = end
+        } else {
+            out.push(sb[i])
+            i = i + 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn sub_hex_hashes(s: str) -> str {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < n {
+        let at_start_boundary = i == 0 || !is_ascii_word(sb[i - 1])
+        if at_start_boundary && is_hex(sb[i]) {
+            let j = i
+            while j < n && is_hex(sb[j]) {
+                j = j + 1
+            }
+            let at_end_boundary = j == n || !is_ascii_word(sb[j])
+            if (j - i) >= 16 && at_end_boundary {
+                out.push(123u8) // {
+                out.push(104u8) // h
+                out.push(97u8)  // a
+                out.push(115u8) // s
+                out.push(104u8) // h
+                out.push(125u8) // }
+                i = j
+                continue
+            }
+        }
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn sub_numeric_segments(s: str) -> str {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < n {
+        if sb[i] == 47u8 && i + 1 < n && is_digit(sb[i + 1]) {
+            let j = i + 1
+            while j < n && is_digit(sb[j]) {
+                j = j + 1
+            }
+            if j == n || sb[j] == 47u8 {
+                out.push(47u8)  // /
+                out.push(123u8) // {
+                out.push(105u8) // i
+                out.push(100u8) // d
+                out.push(125u8) // }
+                i = j
+                continue
+            }
+        }
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Port of fallback `normalize_route_path(path)` in `metrics_exporter.py`.
+pub fn normalize_route_path(path: str) -> str {
+    // UB-077: empty path -> "/", but "?a=1" splits to "" before rules run.
+    if path.is_empty() {
+        return "/"
+    }
+    let pb: [u8] = path
+    let q_idx = pb.len()
+    let i: u64 = 0
+    while i < pb.len() {
+        if pb[i] == 63u8 {
+            q_idx = i
+            break
+        }
+        i = i + 1
+    }
+    let clean = std.text.from_utf8_lossy(pb[0..q_idx])
+    let s1 = sub_uuids(clean)
+    let s2 = sub_resource_ids(s1)
+    let s3 = sub_hex_hashes(s2)
+    sub_numeric_segments(s3)
+}
+
+// ---------------------------------------------------------------------------
+// Recording, bounded journal, p95, and Prometheus text rendering
+// ---------------------------------------------------------------------------
+
+priv fn encode_lat_key(method: str, path: str) -> str {
+    let ml = method.len()
+    let pl = path.len()
+    "${ml}:${method}|${pl}:${path}"
+}
+
+priv fn encode_count_key(method: str, path: str, status: str) -> str {
+    let ml = method.len()
+    let pl = path.len()
+    let sl = status.len()
+    "${ml}:${method}|${pl}:${path}|${sl}:${status}"
+}
+
+priv fn append_journal_sample(mut exp: MetricsExporter, method: str, path: str, duration_s: f64) {
+    let mk = encode_lat_key(method, path)
+    let j_opt = exp.journals.lookup_str(mk)
+    let samples: Vec<f64> = match move j_opt {
+        .Some(v) => move v,
+        .None => {
+            exp.journal_keys.push(LatKey {
+                method: method.clone(),
+                path: path.clone(),
+                map_key: mk.clone(),
+            })
+            let fresh: Vec<f64> = []
+            move fresh
+        },
+    }
+    samples.push(duration_s)
+    if samples.len() > MAX_JOURNAL_SAMPLES {
+        let drop = samples.len() - MAX_JOURNAL_SAMPLES
+        let trimmed: Vec<f64> = []
+        let i = drop
+        while i < samples.len() {
+            trimmed.push(samples[i])
+            i = i + 1
+        }
+        exp.journals.insert_str_view(mk, move trimmed)
+    } else {
+        exp.journals.insert_str_view(mk, move samples)
+    }
+}
+
+/// Port of fallback `record_request(method, path, status, duration_s)`.
+/// Preserves UB-075: appends each duration sample to the latency journal TWICE.
+pub fn MetricsExporter.record_request(
+    mut exp: MetricsExporter,
+    method: str,
+    path: str,
+    status: i64,
+    duration_s: f64,
+) {
+    let norm_path = normalize_route_path(path)
+    let status_s = "${status}"
+    let ck = encode_count_key(method, norm_path, status_s)
+    let prev_c = match exp.counts.lookup_str(ck) {
+        .Some(c) => c,
+        .None => {
+            exp.count_keys.push(CountKey {
+                method: method.clone(),
+                path: norm_path.clone(),
+                status: move status_s,
+                map_key: ck.clone(),
+            })
+            0i64
+        },
+    }
+    exp.counts.insert_str_view(ck, prev_c + 1i64)
+
+    let lk = encode_lat_key(method, norm_path)
+    let prev_sum = match exp.lat_sum.lookup_str(lk) {
+        .Some(s) => s,
+        .None => {
+            exp.lat_keys.push(LatKey {
+                method: method.clone(),
+                path: norm_path.clone(),
+                map_key: lk.clone(),
+            })
+            0.0
+        },
+    }
+    exp.lat_sum.insert_str_view(lk, prev_sum + duration_s)
+    let prev_lc = exp.lat_count.lookup_str(lk) ?? 0i64
+    exp.lat_count.insert_str_view(lk, prev_lc + 1i64)
+
+    // UB-075: fallback path calls `_record_journal_sample` inside `else:` AND again below.
+    append_journal_sample(mut exp, method, norm_path, duration_s)
+    append_journal_sample(mut exp, method, norm_path, duration_s)
+}
+
+pub fn MetricsExporter.journal_len(exp: MetricsExporter, method: str, path: str) -> u64 {
+    let norm = normalize_route_path(path)
+    let lk = encode_lat_key(method, norm)
+    match exp.journals.lookup_str(lk) {
+        .Some(v) => v.len(),
+        .None => 0u64,
+    }
+}
+
+priv fn sort_f64s(mut xs: Vec<f64>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j: u64 = i
+        while j > 0 && xs[j] < xs[j - 1] {
+            xs.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}
+
+priv fn lat_key_less(a: LatKey, b: LatKey) -> bool {
+    match std.text.cmp(a.method, b.method) {
+        .Less => true,
+        .Greater => false,
+        .Equal => std.text.cmp(a.path, b.path) is std.Ordering.Less,
+    }
+}
+
+priv fn sort_lat_keys(mut xs: Vec<LatKey>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j: u64 = i
+        while j > 0 && lat_key_less(xs[j], xs[j - 1]) {
+            xs.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}
+
+pub fn MetricsExporter.p95_gauge_values(exp: MetricsExporter) -> Vec<P95Entry> {
+    let seen: Map<str, bool> = Map.new()
+    let union_keys: Vec<LatKey> = []
+    for i in 0..exp.journal_keys.len() {
+        let mk = exp.journal_keys[i].map_key.clone()
+        if !(seen.lookup_str(mk) ?? false) {
+            seen.insert_str_view(mk, true)
+            union_keys.push(LatKey {
+                method: exp.journal_keys[i].method.clone(),
+                path: exp.journal_keys[i].path.clone(),
+                map_key: move mk,
+            })
+        }
+    }
+    for i in 0..exp.lat_keys.len() {
+        let mk = exp.lat_keys[i].map_key.clone()
+        if !(seen.lookup_str(mk) ?? false) {
+            seen.insert_str_view(mk, true)
+            union_keys.push(LatKey {
+                method: exp.lat_keys[i].method.clone(),
+                path: exp.lat_keys[i].path.clone(),
+                map_key: move mk,
+            })
+        }
+    }
+    sort_lat_keys(mut union_keys)
+
+    let out: Vec<P95Entry> = []
+    for i in 0..union_keys.len() {
+        let mk = union_keys[i].map_key.clone()
+        let j_opt = exp.journals.lookup_str(mk)
+        match move j_opt {
+            .Some(samples) => {
+                let ordered = move samples
+                if ordered.len() > 0 {
+                    sort_f64s(mut ordered)
+                    let raw_idx = (0.95 * ordered.len().to_f64()).to_i64()
+                    let idx_u = if raw_idx < 0 { 0u64 } else { raw_idx.to_u64() }
+                    let idx = if idx_u >= ordered.len() { ordered.len() - 1 } else { idx_u }
+                    out.push(P95Entry {
+                        method: union_keys[i].method.clone(),
+                        path: union_keys[i].path.clone(),
+                        p95: ordered[idx],
+                    })
+                }
+            },
+            .None => {},
+        }
+    }
+    out
+}
+
+/// Formats finite `f64` to 6 decimal places using exact binary64 half-to-even rounding (`'%.6f' % x`).
+pub fn format_f64_6(x: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(x, 6u64)
+}
+
+priv fn push_p95_line(mut out: str, m: str, p: str, v: str) {
+    out.push("gateway_http_request_duration_p95_seconds{method=\"${m}\",path=\"${p}\"} ${v}\n")
+}
+
+priv fn push_count_line(mut out: str, m: str, p: str, st: str, cnt: i64) {
+    out.push("gateway_http_requests_total{method=\"${m}\",path=\"${p}\",status=\"${st}\"} ${cnt}\n")
+}
+
+priv fn push_lat_lines(mut out: str, m: str, p: str, s_val: str, c_val: i64) {
+    out.push("gateway_http_request_duration_seconds_sum{method=\"${m}\",path=\"${p}\"} ${s_val}\n")
+    out.push("gateway_http_request_duration_seconds_count{method=\"${m}\",path=\"${p}\"} ${c_val}\n")
+}
+
+/// Port of fallback `render_metrics()` (Prometheus text exposition format).
+/// Preserves UB-076: unescaped label interpolation.
+pub fn MetricsExporter.render_metrics(exp: MetricsExporter) -> str {
+    let out = "# HELP gateway_http_request_duration_p95_seconds p95 latency (seconds, journal-based)\n# TYPE gateway_http_request_duration_p95_seconds gauge\n"
+    let p95s = exp.p95_gauge_values()
+    for i in 0..p95s.len() {
+        let v = format_f64_6(p95s[i].p95)
+        push_p95_line(mut out, p95s[i].method, p95s[i].path, v)
+    }
+    out.push("# HELP gateway_http_requests_total Total HTTP requests\n# TYPE gateway_http_requests_total counter\n")
+    for i in 0..exp.count_keys.len() {
+        let cnt = exp.counts.lookup_str(exp.count_keys[i].map_key) ?? 0i64
+        push_count_line(mut out, exp.count_keys[i].method, exp.count_keys[i].path, exp.count_keys[i].status, cnt)
+    }
+    out.push("# HELP gateway_http_request_duration_seconds_sum Latency sum (s)\n# TYPE gateway_http_request_duration_seconds summary\n")
+    for i in 0..exp.lat_keys.len() {
+        let s_val = format_f64_6(exp.lat_sum.lookup_str(exp.lat_keys[i].map_key) ?? 0.0)
+        let c_val = exp.lat_count.lookup_str(exp.lat_keys[i].map_key) ?? 0i64
+        push_lat_lines(mut out, exp.lat_keys[i].method, exp.lat_keys[i].path, s_val, c_val)
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// OTLP header parser, JSON payload builder & background pusher guard
+// ---------------------------------------------------------------------------
+
+priv fn mk_header(k: str, v: str) -> HeaderEntry {
+    HeaderEntry { key: k.clone(), value: v.clone() }
+}
+
+priv fn upsert_header(out: [HeaderEntry], key: str, val: str) -> Vec<HeaderEntry> {
+    let found = false
+    let rebuilt: Vec<HeaderEntry> = []
+    for i in 0..out.len() {
+        if out[i].key == key {
+            found = true
+            rebuilt.push(mk_header(out[i].key, val))
+        } else {
+            rebuilt.push(mk_header(out[i].key, out[i].value))
+        }
+    }
+    if !found {
+        rebuilt.push(mk_header(key, val))
+    }
+    rebuilt
+}
+
+/// Port of `_parse_otlp_headers(raw)`: comma-separated `Key=Value` pairs.
+pub fn parse_otlp_headers(raw: str) -> Vec<HeaderEntry> {
+    let out: Vec<HeaderEntry> = []
+    if raw.is_empty() {
+        return out
+    }
+    for part in raw.split(",") {
+        let item = std.text.trim(part)
+        let ib: [u8] = item
+        let eq_pos = ib.len()
+        let idx: u64 = 0
+        while idx < ib.len() {
+            if ib[idx] == 61u8 {
+                eq_pos = idx
+                break
+            }
+            idx = idx + 1
+        }
+        if eq_pos < ib.len() {
+            let k = std.text.trim(std.text.from_utf8_lossy(ib[0..eq_pos]))
+            if !k.is_empty() {
+                let v = std.text.trim(std.text.from_utf8_lossy(ib[(eq_pos + 1)..ib.len()]))
+                out = upsert_header(out, k, v)
+            }
+        }
+    }
+    out
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let hi = sb.len()
+    while hi > 0 && sb[hi - 1] == 47u8 {
+        hi = hi - 1
+    }
+    std.text.from_utf8_lossy(sb[0..hi])
+}
+
+priv fn write_attr(mut w: std.json.Writer, k: str, v: str) {
+    w.begin_object()
+    w.field_str("key", k)
+    w.key("value")
+    w.begin_object()
+    w.field_str("stringValue", v)
+    w.end_object()
+    w.end_object()
+}
+
+/// Port of pure OTLP HTTP/JSON request shaping inside `push_otlp_metrics_once`.
+pub fn MetricsExporter.build_otlp_request(
+    exp: MetricsExporter,
+    endpoint_env: str,
+    service_name_env: str,
+    env_name: str,
+    otlp_headers_env: str,
+    start_time_ns: str,
+    now_ns: str,
+) -> Option<OtlpPushRequest> {
+    let endpoint = rstrip_slashes(std.text.trim(endpoint_env))
+    if endpoint.is_empty() {
+        return Option.None
+    }
+    if exp.count_keys.len() == 0 && exp.lat_keys.len() == 0 {
+        return Option.None
+    }
+    let service_name = if service_name_env.is_empty() { "supremeai-api" } else { std.text.trim(service_name_env) }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("resourceMetrics")
+    w.begin_array()
+    w.begin_object()
+
+    w.key("resource")
+    w.begin_object()
+    w.key("attributes")
+    w.begin_array()
+    write_attr(mut w, "service.name", service_name)
+    write_attr(mut w, "deployment.environment", env_name)
+    w.end_array()
+    w.end_object()
+
+    w.key("scopeMetrics")
+    w.begin_array()
+    w.begin_object()
+
+    w.key("scope")
+    w.begin_object()
+    w.field_str("name", "supremeai.gateway.metrics_exporter")
+    w.field_str("version", "1.0.0")
+    w.end_object()
+
+    w.key("metrics")
+    w.begin_array()
+    if exp.count_keys.len() > 0 {
+        w.begin_object()
+        w.field_str("name", "gateway_http_requests_total")
+        w.field_str("description", "Total HTTP requests handled by the gateway")
+        w.field_str("unit", "1")
+        w.key("sum")
+        w.begin_object()
+        w.field_i64("aggregationTemporality", 2)
+        w.field_bool("isMonotonic", true)
+        w.key("dataPoints")
+        w.begin_array()
+        for i in 0..exp.count_keys.len() {
+            let cnt = exp.counts.lookup_str(exp.count_keys[i].map_key) ?? 0i64
+            w.begin_object()
+            w.key("attributes")
+            w.begin_array()
+            write_attr(mut w, "method", exp.count_keys[i].method)
+            write_attr(mut w, "path", exp.count_keys[i].path)
+            write_attr(mut w, "status", exp.count_keys[i].status)
+            w.end_array()
+            w.field_str("startTimeUnixNano", start_time_ns)
+            w.field_str("timeUnixNano", now_ns)
+            w.field_str("asInt", "${cnt}")
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        w.end_object()
+    }
+    if exp.lat_keys.len() > 0 {
+        w.begin_object()
+        w.field_str("name", "gateway_http_request_duration_seconds_sum")
+        w.field_str("description", "HTTP request latency sum in seconds")
+        w.field_str("unit", "s")
+        w.key("sum")
+        w.begin_object()
+        w.field_i64("aggregationTemporality", 2)
+        w.field_bool("isMonotonic", true)
+        w.key("dataPoints")
+        w.begin_array()
+        for i in 0..exp.lat_keys.len() {
+            let s_val = exp.lat_sum.lookup_str(exp.lat_keys[i].map_key) ?? 0.0
+            w.begin_object()
+            w.key("attributes")
+            w.begin_array()
+            write_attr(mut w, "method", exp.lat_keys[i].method)
+            write_attr(mut w, "path", exp.lat_keys[i].path)
+            w.end_array()
+            w.field_str("startTimeUnixNano", start_time_ns)
+            w.field_str("timeUnixNano", now_ns)
+            w.field_f64("asDouble", s_val)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        w.end_object()
+
+        w.begin_object()
+        w.field_str("name", "gateway_http_request_duration_seconds_count")
+        w.field_str("description", "HTTP request latency observation count")
+        w.field_str("unit", "1")
+        w.key("sum")
+        w.begin_object()
+        w.field_i64("aggregationTemporality", 2)
+        w.field_bool("isMonotonic", true)
+        w.key("dataPoints")
+        w.begin_array()
+        for i in 0..exp.lat_keys.len() {
+            let c_val = exp.lat_count.lookup_str(exp.lat_keys[i].map_key) ?? 0i64
+            w.begin_object()
+            w.key("attributes")
+            w.begin_array()
+            write_attr(mut w, "method", exp.lat_keys[i].method)
+            write_attr(mut w, "path", exp.lat_keys[i].path)
+            w.end_array()
+            w.field_str("startTimeUnixNano", start_time_ns)
+            w.field_str("timeUnixNano", now_ns)
+            w.field_str("asInt", "${c_val}")
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        w.end_object()
+    }
+    w.end_array()
+
+    w.end_object()
+    w.end_array()
+
+    w.end_object()
+    w.end_array()
+    w.end_object()
+
+    let headers: Vec<HeaderEntry> = [HeaderEntry { key: "Content-Type", value: "application/json" }]
+    let parsed = parse_otlp_headers(otlp_headers_env)
+    for i in 0..parsed.len() {
+        headers = upsert_header(headers, parsed[i].key, parsed[i].value)
+    }
+
+    let target = if endpoint.ends_with("/v1/metrics") {
+        endpoint.clone()
+    } else {
+        "${endpoint}/v1/metrics"
+    }
+
+    Option.Some(OtlpPushRequest {
+        target_url: move target,
+        headers: move headers,
+        body_json: w.finish(),
+    })
+}
+
+/// Port of guard logic in `start_otlp_metrics_background_pusher`.
+pub fn should_start_background_pusher(
+    pytest_current_test: str,
+    otlp_endpoint: str,
+    already_started: bool,
+) -> bool {
+    if !pytest_current_test.is_empty() || std.text.trim(otlp_endpoint).is_empty() {
+        return false
+    }
+    if already_started {
+        return true
+    }
+    true
+}

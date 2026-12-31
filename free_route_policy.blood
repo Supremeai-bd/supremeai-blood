@@ -1,0 +1,883 @@
+/// Port of `apps/gateway/service/free_route_policy.py` (with `WEB_ENGINES_BY_PROVIDER`
+/// from `apps/gateway/service/providers/web_engines.py`, supremeai @ 9d5065c):
+/// HMAC-SHA256 credential fingerprinting, HTTPS base URL validation, ISO-8601 aware
+/// timestamp parsing, policy structural validation, web-slot session evidence checks,
+/// and time-bounded `approved_route` evaluation.
+///
+/// Leaves `os.getenv`, wall-clock `time.time()`, and `@lru_cache` outside (`hmac_key_hex`,
+/// `raw_policy`, and `now_epoch` are explicit arguments). Uses Blood v0.0.28 native
+/// `std.crypto.hmac_sha256`.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-106:
+///   (a) `_https_base` accepts uppercase schemes (`HTTPS://...`) via `urlsplit` lowercasing
+///       but returns `url.rstrip("/")` verbatim without normalizing scheme/host case.
+///   (b) `approved_route` uses `now >= expiry` (rejecting exact boundary) yet
+///       `age > EVIDENCE_MAX_AGE_S` (accepting exact `21600.0s`), and `RouteApprovalEvidence.age_s`
+///       clamps negative age via `max(0.0, now - observed_at)` so future-dated `observed_at`
+///       stamps stay permanently fresh (`age_s == 0.0`).
+///   (c) `_policy` checks `identity in policy` before `_parse_evidence`, so a web-slot entry
+///       dropped for stale/bad evidence does not trigger duplicate rejection if a second entry
+///       with the same identity follows.
+namespace free_route_policy
+
+pub const EVIDENCE_MAX_AGE_S: f64 = 21600.0
+
+pub struct RouteIdentity {
+    pub provider: str,
+    pub base_url: str,
+    pub key_hmac_sha256: str,
+}
+
+pub struct RouteApprovalEvidence {
+    pub engine: str,
+    pub state: str,
+    pub observed_at: f64,
+}
+
+pub struct ApprovedRoute {
+    pub identity: RouteIdentity,
+    pub models: Vec<str>,
+    pub evidence: Option<RouteApprovalEvidence>,
+}
+
+priv struct PolicyEntry {
+    identity: RouteIdentity,
+    expiry: f64,
+    models: Vec<str>,
+    vision_models: Vec<str>,
+    evidence: Option<RouteApprovalEvidence>,
+}
+
+// ---------------------------------------------------------------------------
+// Small pure helpers
+// ---------------------------------------------------------------------------
+
+priv fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_lower_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+priv fn is_any_hex(b: u8) -> bool {
+    is_lower_hex(b) || (b >= 65u8 && b <= 70u8)
+}
+
+priv fn hex_val(b: u8) -> u8 {
+    if b >= 48u8 && b <= 57u8 {
+        b - 48u8
+    } else if b >= 97u8 && b <= 102u8 {
+        b - 87u8
+    } else {
+        b - 55u8
+    }
+}
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+priv fn bytes32_to_hex(digest: [u8; 32]) -> str {
+    let out: Vec<u8> = []
+    for i in 0..32 {
+        let b = digest[i]
+        out.push(hex_char(b >> 4u8))
+        out.push(hex_char(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn decode_hex_32(hex: str) -> Option<Vec<u8>> {
+    let hb: [u8] = hex
+    if hb.len() != 64 {
+        return Option.None
+    }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < 64 {
+        let hi = hb[i]
+        let lo = hb[i + 1]
+        if !is_any_hex(hi) || !is_any_hex(lo) {
+            return Option.None
+        }
+        out.push((hex_val(hi) << 4u8) | hex_val(lo))
+        i = i + 2
+    }
+    Option.Some(move out)
+}
+
+priv fn is_valid_provider_name(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return false
+    }
+    for i in 0..sb.len() {
+        let b = sb[i]
+        let ok = (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_lower_hex_64(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 64 {
+        return false
+    }
+    for i in 0..64 {
+        if !is_lower_hex(sb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn web_engine_for(provider: str) -> Option<str> {
+    if provider == "claude_web" || provider == "chatgpt_web" {
+        Option.Some("duck")
+    } else if provider == "gemini_v0_web" || provider == "ghost_gemini" || provider == "web_session" {
+        Option.Some("gemini-web")
+    } else {
+        Option.None
+    }
+}
+
+priv fn is_vision_provider(provider: str) -> bool {
+    provider == "gemini" || provider == "openai" || provider == "openrouter"
+}
+
+priv fn is_catalog_required(provider: str) -> bool {
+    provider == "openrouter" || provider == "kilo"
+}
+
+priv fn is_excluded_model(model: str) -> bool {
+    let low = model.lower()
+    low == "auto"
+        || low == "default"
+        || low == "kilo-auto/free"
+        || low == "kilo-auto/efficient"
+        || low == "openrouter/free"
+}
+
+priv fn is_evidence_state(state: str) -> bool {
+    state == "OK" || state == "EXPIRED" || state == "CHALLENGED" || state == "UNKNOWN"
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let hi = sb.len()
+    while hi > 0 && sb[hi - 1] == 47u8 {
+        hi = hi - 1
+    }
+    std.text.from_utf8_lossy(sb[0..hi])
+}
+
+// ---------------------------------------------------------------------------
+// 1. HTTPS base URL validation (`_https_base`)
+// ---------------------------------------------------------------------------
+
+/// Port of `_https_base(url)`.
+/// Preserves UB-106(a): accepts case-insensitive `https://`, ignores non-numeric ports
+/// (because upstream only checks `target.hostname` without touching `target.port`),
+/// ignores empty `?`/`#` suffixes, and returns `url.rstrip("/")` verbatim.
+pub fn https_base(url: str) -> Option<str> {
+    let ub: [u8] = url
+    let n = ub.len()
+    // Must start with case-insensitive "https://"
+    if n < 9 {
+        return Option.None
+    }
+    let prefix = std.text.from_utf8_lossy(ub[0..8]).lower()
+    if prefix != "https://" {
+        return Option.None
+    }
+    // Split optional `#fragment` and `?query` matching `urllib.parse.urlsplit`:
+    // non-empty query or non-empty fragment fails (`target.query or target.fragment`).
+    let frag_pos = n
+    for i in 8..n {
+        if ub[i] == 35u8 {
+            frag_pos = i
+            break
+        }
+    }
+    if frag_pos < n && frag_pos + 1 < n {
+        return Option.None
+    }
+    let query_pos = frag_pos
+    for i in 8..frag_pos {
+        if ub[i] == 63u8 {
+            query_pos = i
+            break
+        }
+    }
+    if query_pos < frag_pos && query_pos + 1 < frag_pos {
+        return Option.None
+    }
+    // Authority ends at first `/`, `?`, or `#` after `https://`
+    let auth_end = query_pos
+    let idx: u64 = 8
+    while idx < query_pos {
+        if ub[idx] == 47u8 {
+            auth_end = idx
+            break
+        }
+        idx = idx + 1
+    }
+    if auth_end == 8 {
+        return Option.None
+    }
+    // Reject userinfo (`@` in authority -> `target.username is not None`)
+    for i in 8..auth_end {
+        if ub[i] == 64u8 {
+            return Option.None
+        }
+    }
+    let auth = std.text.from_utf8_lossy(ub[8..auth_end])
+    let ab: [u8] = auth
+    // Handle bracketed IPv6 `[...]` or regular `host[:port]` (port itself is NOT validated by `target.hostname`)
+    if ab[0] == 91u8 {
+        let close: u64 = 0
+        for i in 1..ab.len() {
+            if ab[i] == 93u8 {
+                close = i
+                break
+            }
+        }
+        if close <= 1 {
+            return Option.None
+        }
+        if close + 1 < ab.len() && ab[close + 1] != 58u8 {
+            return Option.None
+        }
+    } else {
+        // Hostname before optional `:` must be non-empty; unmatched `[` or `]` fails IPv6 check
+        let colon = ab.len()
+        for i in 0..ab.len() {
+            if ab[i] == 91u8 || ab[i] == 93u8 {
+                return Option.None
+            }
+            if ab[i] == 58u8 && colon == ab.len() {
+                colon = i
+            }
+        }
+        if colon == 0 {
+            return Option.None
+        }
+    }
+    Option.Some(rstrip_slashes(url))
+}
+
+// ---------------------------------------------------------------------------
+// 2. Credential identity (`credential_identity`) using native HMAC-SHA256
+// ---------------------------------------------------------------------------
+
+/// JSON-encodes a string matching Python's `json.dumps(..., ensure_ascii=True)`.
+priv fn json_encode_ascii_str(s: str) -> str {
+    let w = std.json.Writer.new()
+    w.str(s)
+    let raw = w.finish()
+    let rb: [u8] = raw
+    let has_non_ascii = false
+    for i in 0..rb.len() {
+        if rb[i] >= 128u8 {
+            has_non_ascii = true
+            break
+        }
+    }
+    if !has_non_ascii {
+        return raw
+    }
+    // Escape non-ASCII UTF-8 scalars as lowercase `\uXXXX` (and surrogate pairs for > U+FFFF).
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let n = rb.len()
+    while i < n {
+        let b0 = rb[i]
+        if b0 < 128u8 {
+            out.push(b0)
+            i = i + 1
+        } else {
+            let cp: u32 = if b0 < 0xE0u8 && i + 1 < n {
+                let c = ((b0 & 0x1Fu8).to_u32() << 6u32) | (rb[i + 1] & 0x3Fu8).to_u32()
+                i = i + 2
+                c
+            } else if b0 < 0xF0u8 && i + 2 < n {
+                let c = ((b0 & 0x0Fu8).to_u32() << 12u32)
+                    | ((rb[i + 1] & 0x3Fu8).to_u32() << 6u32)
+                    | (rb[i + 2] & 0x3Fu8).to_u32()
+                i = i + 3
+                c
+            } else if i + 3 < n {
+                let c = ((b0 & 0x07u8).to_u32() << 18u32)
+                    | ((rb[i + 1] & 0x3Fu8).to_u32() << 12u32)
+                    | ((rb[i + 2] & 0x3Fu8).to_u32() << 6u32)
+                    | (rb[i + 3] & 0x3Fu8).to_u32()
+                i = i + 4
+                c
+            } else {
+                i = i + 1
+                0xFFFDu32
+            }
+            if cp <= 0xFFFFu32 {
+                out.push(92u8)  // \
+                out.push(117u8) // u
+                out.push(hex_char(((cp >> 12u32) & 15u32).to_u8()))
+                out.push(hex_char(((cp >> 8u32) & 15u32).to_u8()))
+                out.push(hex_char(((cp >> 4u32) & 15u32).to_u8()))
+                out.push(hex_char((cp & 15u32).to_u8()))
+            } else {
+                let u = cp - 0x10000u32
+                let hi_s = 0xD800u32 + (u >> 10u32)
+                let lo_s = 0xDC00u32 + (u & 0x3FFu32)
+                out.push(92u8)
+                out.push(117u8)
+                out.push(hex_char(((hi_s >> 12u32) & 15u32).to_u8()))
+                out.push(hex_char(((hi_s >> 8u32) & 15u32).to_u8()))
+                out.push(hex_char(((hi_s >> 4u32) & 15u32).to_u8()))
+                out.push(hex_char((hi_s & 15u32).to_u8()))
+                out.push(92u8)
+                out.push(117u8)
+                out.push(hex_char(((lo_s >> 12u32) & 15u32).to_u8()))
+                out.push(hex_char(((lo_s >> 8u32) & 15u32).to_u8()))
+                out.push(hex_char(((lo_s >> 4u32) & 15u32).to_u8()))
+                out.push(hex_char((lo_s & 15u32).to_u8()))
+            }
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Port of `credential_identity(provider, base_url, api_key)` with explicit `hmac_key_hex`.
+pub fn credential_identity(
+    provider: str,
+    base_url: str,
+    api_key: str,
+    hmac_key_hex: str,
+) -> Option<RouteIdentity> {
+    if api_key.is_empty() {
+        return Option.None
+    }
+    let key_opt = decode_hex_32(hmac_key_hex)
+    let key_bytes = match move key_opt {
+        .Some(kb) => move kb,
+        .None => return Option.None,
+    }
+    let base_opt = https_base(base_url)
+    let norm_base = match move base_opt {
+        .Some(b) => move b,
+        .None => return Option.None,
+    }
+    let ep = json_encode_ascii_str(provider)
+    let eb = json_encode_ascii_str(norm_base)
+    let ek = json_encode_ascii_str(api_key)
+    let payload = "[${ep},${eb},${ek}]"
+    let msg: Vec<u8> = []
+    let prefix: [u8] = "supremeai:free-route:v1"
+    for i in 0..prefix.len() {
+        msg.push(prefix[i])
+    }
+    msg.push(0u8)
+    let pb: [u8] = payload
+    for i in 0..pb.len() {
+        msg.push(pb[i])
+    }
+    let digest = std.crypto.hmac_sha256(key_bytes, msg)
+    let tag_hex = bytes32_to_hex(digest)
+    Option.Some(RouteIdentity {
+        provider: provider.clone(),
+        base_url: move norm_base,
+        key_hmac_sha256: move tag_hex,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 3. Aware ISO-8601 timestamp parser (`datetime.fromisoformat` + tzinfo check)
+// ---------------------------------------------------------------------------
+
+priv fn is_leap_year(y: i64) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+}
+
+priv fn days_in_month(y: i64, m: i64) -> i64 {
+    if m == 2 {
+        if is_leap_year(y) { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 {
+        30
+    } else {
+        31
+    }
+}
+
+/// Exact civil date `(y, m, d)` to days since 1970-01-01 (Howard Hinnant algorithm).
+priv fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let yr = if m <= 2 { y - 1 } else { y }
+    let era = if yr >= 0 { yr / 400 } else { (yr - 399) / 400 }
+    let yoe = yr - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+priv fn parse_fixed_digits(sb: [u8], pos: u64, count: u64) -> Option<i64> {
+    if pos + count > sb.len() {
+        return Option.None
+    }
+    let acc: i64 = 0
+    for i in 0..count {
+        let b = sb[pos + i]
+        if !is_ascii_digit(b) {
+            return Option.None
+        }
+        acc = acc * 10 + (b - 48u8).to_i64()
+    }
+    Option.Some(acc)
+}
+
+/// Parses timezone-aware ISO-8601 datetime (`YYYY-MM-DD[T| ]HH:MM[:SS[.ffffff]](Z|+HH:MM|-HH:MM|+HHMM|-HHMM)`)
+/// into UTC epoch seconds (`f64`), rejecting naive timestamps (`tzinfo is None`).
+pub fn parse_iso8601_aware_utc(s: str) -> Option<f64> {
+    let sb: [u8] = s
+    let n = sb.len()
+    if n < 17 {
+        return Option.None
+    }
+    let year = match parse_fixed_digits(sb, 0, 4) {
+        .Some(v) => v,
+        .None => return Option.None,
+    }
+    if sb[4] != 45u8 {
+        return Option.None
+    }
+    let month = match parse_fixed_digits(sb, 5, 2) {
+        .Some(v) => v,
+        .None => return Option.None,
+    }
+    if sb[7] != 45u8 {
+        return Option.None
+    }
+    let day = match parse_fixed_digits(sb, 8, 2) {
+        .Some(v) => v,
+        .None => return Option.None,
+    }
+    if year < 1 || month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) {
+        return Option.None
+    }
+    let sep = sb[10]
+    if sep != 84u8 && sep != 116u8 && sep != 32u8 {
+        return Option.None
+    }
+    let hour = match parse_fixed_digits(sb, 11, 2) {
+        .Some(v) => v,
+        .None => return Option.None,
+    }
+    if sb[13] != 58u8 {
+        return Option.None
+    }
+    let minute = match parse_fixed_digits(sb, 14, 2) {
+        .Some(v) => v,
+        .None => return Option.None,
+    }
+    if hour > 23 || minute > 59 {
+        return Option.None
+    }
+    let pos: u64 = 16
+    let second: i64 = 0
+    let micros: i64 = 0
+    if pos < n && sb[pos] == 58u8 {
+        pos = pos + 1
+        second = match parse_fixed_digits(sb, pos, 2) {
+            .Some(v) => v,
+            .None => return Option.None,
+        }
+        if second > 59 {
+            return Option.None
+        }
+        pos = pos + 2
+        if pos < n && (sb[pos] == 46u8 || sb[pos] == 44u8) {
+            pos = pos + 1
+            let fstart = pos
+            let frac: i64 = 0
+            let digits: u64 = 0
+            while pos < n && is_ascii_digit(sb[pos]) {
+                if digits < 6 {
+                    frac = frac * 10 + (sb[pos] - 48u8).to_i64()
+                }
+                digits = digits + 1
+                pos = pos + 1
+            }
+            if pos == fstart {
+                return Option.None
+            }
+            while digits < 6 {
+                frac = frac * 10
+                digits = digits + 1
+            }
+            micros = frac
+        }
+    }
+    // Timezone suffix is REQUIRED (naive timestamps rejected)
+    if pos >= n {
+        return Option.None
+    }
+    let tz_offset_s: i64 = if sb[pos] == 90u8 || sb[pos] == 122u8 {
+        if pos + 1 != n {
+            return Option.None
+        }
+        0i64
+    } else if sb[pos] == 43u8 || sb[pos] == 45u8 {
+        let sign: i64 = if sb[pos] == 45u8 { -1 } else { 1 }
+        pos = pos + 1
+        let tzh = match parse_fixed_digits(sb, pos, 2) {
+            .Some(v) => v,
+            .None => return Option.None,
+        }
+        pos = pos + 2
+        if pos < n && sb[pos] == 58u8 {
+            pos = pos + 1
+        }
+        let tzm = match parse_fixed_digits(sb, pos, 2) {
+            .Some(v) => v,
+            .None => return Option.None,
+        }
+        pos = pos + 2
+        let tzs: i64 = 0
+        if pos < n && sb[pos] == 58u8 {
+            pos = pos + 1
+            tzs = match parse_fixed_digits(sb, pos, 2) {
+                .Some(v) => v,
+                .None => return Option.None,
+            }
+            pos = pos + 2
+        }
+        if pos != n || tzh > 23 || tzm > 59 || tzs > 59 {
+            return Option.None
+        }
+        sign * (tzh * 3600 + tzm * 60 + tzs)
+    } else {
+        return Option.None
+    }
+
+    let days = days_from_civil(year, month, day)
+    let whole_s = days * 86400 + hour * 3600 + minute * 60 + second - tz_offset_s
+    Option.Some(whole_s.to_f64() + (micros.to_f64() / 1000000.0))
+}
+
+// ---------------------------------------------------------------------------
+// 4. Policy parsing & `approved_route`
+// ---------------------------------------------------------------------------
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn has_str(xs: [str], needle: str) -> bool {
+    for x in xs {
+        if x == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn dedup_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        if !has_str(out, x) {
+            out.push(x.clone())
+        }
+    }
+    out
+}
+
+priv fn same_identity(a: RouteIdentity, b: RouteIdentity) -> bool {
+    a.provider == b.provider && a.base_url == b.base_url && a.key_hmac_sha256 == b.key_hmac_sha256
+}
+
+priv fn obj_get_str(obj: std.json.Value, key: str) -> Option<str> {
+    let opt = obj_get(obj, key)
+    match move opt {
+        .Some(v) => v.as_str(),
+        .None => Option.None,
+    }
+}
+
+priv fn parse_evidence(provider: str, move ev_opt: Option<std.json.Value>) -> (bool, Option<RouteApprovalEvidence>) {
+    let exp_opt = web_engine_for(provider)
+    let expected = match move exp_opt {
+        .Some(e) => move e,
+        .None => return (true, Option.None),
+    }
+    let ev = match move ev_opt {
+        .Some(v) => if v.is_object() { move v } else { return (false, Option.None) },
+        .None => return (false, Option.None),
+    }
+    let eng_opt = obj_get_str(ev, "engine")
+    let engine = match move eng_opt {
+        .Some(s) => move s,
+        .None => return (false, Option.None),
+    }
+    if engine != expected {
+        return (false, Option.None)
+    }
+    let st_opt = obj_get_str(ev, "state")
+    let state = match move st_opt {
+        .Some(s) => move s,
+        .None => return (false, Option.None),
+    }
+    if !is_evidence_state(state) || state != "OK" {
+        return (false, Option.None)
+    }
+    let obs_opt = obj_get_str(ev, "observed_at")
+    let obs_str = match move obs_opt {
+        .Some(s) => move s,
+        .None => return (false, Option.None),
+    }
+    let obs_ts = match parse_iso8601_aware_utc(obs_str) {
+        .Some(t) => t,
+        .None => return (false, Option.None),
+    }
+    (
+        true,
+        Option.Some(RouteApprovalEvidence {
+            engine: move engine,
+            state: move state,
+            observed_at: obs_ts,
+        }),
+    )
+}
+
+priv enum EntryOutcome {
+    Accept { entry: PolicyEntry },
+    Drop,
+    RejectAll,
+}
+
+priv fn parse_one_entry(entry: std.json.Value, existing: [PolicyEntry]) -> EntryOutcome {
+    if !entry.is_object() {
+        return EntryOutcome.RejectAll
+    }
+    let prov_opt = obj_get_str(entry, "provider")
+    let provider = match move prov_opt {
+        .Some(s) => move s,
+        .None => return EntryOutcome.RejectAll,
+    }
+    let dig_opt = obj_get_str(entry, "key_hmac_sha256")
+    let digest = match move dig_opt {
+        .Some(s) => move s,
+        .None => return EntryOutcome.RejectAll,
+    }
+    if !is_valid_provider_name(provider) || !is_lower_hex_64(digest) {
+        return EntryOutcome.RejectAll
+    }
+    let rb_opt = obj_get_str(entry, "base_url")
+    let raw_base = match move rb_opt {
+        .Some(s) => move s,
+        .None => return EntryOutcome.RejectAll,
+    }
+    let base_opt = https_base(raw_base)
+    let norm_base = match move base_opt {
+        .Some(b) => move b,
+        .None => return EntryOutcome.RejectAll,
+    }
+    let ident = RouteIdentity {
+        provider: provider.clone(),
+        base_url: move norm_base,
+        key_hmac_sha256: move digest,
+    }
+    let exp_opt = obj_get_str(entry, "expires_at")
+    let exp_raw = match move exp_opt {
+        .Some(s) => move s,
+        .None => return EntryOutcome.RejectAll,
+    }
+    let expiry = match parse_iso8601_aware_utc(exp_raw) {
+        .Some(ts) => ts,
+        .None => return EntryOutcome.RejectAll,
+    }
+    // Duplicate identity check (before evidence parsing — UB-106(c))
+    for k in 0..existing.len() {
+        if same_identity(existing[k].identity, ident) {
+            return EntryOutcome.RejectAll
+        }
+    }
+    let models_raw: Vec<str> = []
+    match obj_get(entry, "models") {
+        .Some(mv) => match mv {
+            .List { items: mitems } => {
+                if mitems.len() == 0 {
+                    return EntryOutcome.RejectAll
+                }
+                let mi: u64 = 0
+                while mi < mitems.len() {
+                    let s_opt = mitems.get(mi).as_str()
+                    match move s_opt {
+                        .Some(value) => {
+                            if value.is_empty()
+                                || value != std.text.trim(value)
+                                || is_excluded_model(value)
+                                || (is_catalog_required(provider) && !value.ends_with(":free"))
+                            {
+                                return EntryOutcome.RejectAll
+                            }
+                            models_raw.push(move value)
+                        },
+                        .None => return EntryOutcome.RejectAll,
+                    }
+                    mi = mi + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return EntryOutcome.RejectAll,
+        },
+        .None => return EntryOutcome.RejectAll,
+    }
+    let vision_raw: Vec<str> = []
+    match obj_get(entry, "vision_models") {
+        .Some(vv) => match vv {
+            .List { items: vitems } => {
+                let vi: u64 = 0
+                while vi < vitems.len() {
+                    let s_opt = vitems.get(vi).as_str()
+                    match move s_opt {
+                        .Some(value) => {
+                            if !has_str(models_raw, value) {
+                                return EntryOutcome.RejectAll
+                            }
+                            vision_raw.push(move value)
+                        },
+                        .None => return EntryOutcome.RejectAll,
+                    }
+                    vi = vi + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return EntryOutcome.RejectAll,
+        },
+        .None => {},
+    }
+    if vision_raw.len() > 0 && !is_vision_provider(provider) {
+        return EntryOutcome.RejectAll
+    }
+    let ev_in = obj_get(entry, "evidence")
+    let (usable, ev_res) = parse_evidence(provider, move ev_in)
+    if !usable {
+        return EntryOutcome.Drop
+    }
+    EntryOutcome.Accept {
+        entry: PolicyEntry {
+            identity: move ident,
+            expiry: expiry,
+            models: dedup_strs(models_raw),
+            vision_models: dedup_strs(vision_raw),
+            evidence: move ev_res,
+        },
+    }
+}
+
+priv fn parse_policy(raw: str) -> Vec<PolicyEntry> {
+    let empty: Vec<PolicyEntry> = []
+    let parsed_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let root = match move parsed_opt {
+        .Some(v) => move v,
+        .None => return empty,
+    }
+    let out: Vec<PolicyEntry> = []
+    match root {
+        .List { items } => {
+            let i: u64 = 0
+            while i < items.len() {
+                let outcome = parse_one_entry(items.get(i), out)
+                match move outcome {
+                    .Accept { entry } => out.push(move entry),
+                    .Drop => {},
+                    .RejectAll => return empty,
+                }
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return empty,
+    }
+    out
+}
+
+pub fn count_policy_entries(raw: str) -> u64 {
+    parse_policy(raw).len()
+}
+
+/// Port of `approved_route(provider, base_url, api_key, *, vision=False)` with explicit
+/// `raw_policy`, `hmac_key_hex`, and `now_epoch`.
+pub fn approved_route(
+    raw_policy: str,
+    hmac_key_hex: str,
+    now_epoch: f64,
+    provider: str,
+    base_url: str,
+    api_key: str,
+    vision: bool,
+) -> Option<ApprovedRoute> {
+    if raw_policy.is_empty() {
+        return Option.None
+    }
+    let id_opt = credential_identity(provider, base_url, api_key, hmac_key_hex)
+    let ident = match move id_opt {
+        .Some(id) => move id,
+        .None => return Option.None,
+    }
+    let entries = parse_policy(raw_policy)
+    for i in 0..entries.len() {
+        if same_identity(entries[i].identity, ident) {
+            let allowed: Vec<str> = []
+            if vision {
+                for m in entries[i].vision_models {
+                    allowed.push(m.clone())
+                }
+            } else {
+                for m in entries[i].models {
+                    allowed.push(m.clone())
+                }
+            }
+            if allowed.len() == 0 || now_epoch >= entries[i].expiry {
+                return Option.None
+            }
+            let ev_copy: Option<RouteApprovalEvidence> = match entries[i].evidence {
+                .Some(e) => {
+                    let age = std.f64.max(0.0, now_epoch - e.observed_at)
+                    if age > EVIDENCE_MAX_AGE_S {
+                        return Option.None
+                    }
+                    Option.Some(RouteApprovalEvidence {
+                        engine: e.engine.clone(),
+                        state: e.state.clone(),
+                        observed_at: e.observed_at,
+                    })
+                },
+                .None => Option.None,
+            }
+            return Option.Some(ApprovedRoute {
+                identity: move ident,
+                models: move allowed,
+                evidence: move ev_copy,
+            })
+        }
+    }
+    Option.None
+}

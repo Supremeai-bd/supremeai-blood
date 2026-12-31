@@ -1,0 +1,476 @@
+/// Port of `apps/gateway/service/tool_schema_gate.py` (supremeai @ 9d5065c):
+/// fail-closed, bounded draft-07-subset JSON-Schema validator for server & MCP tool arguments.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-109: `_check_bounds` checks `isinstance(bound, (int, float))` without excluding `bool`,
+///   so `minimum: true` / `maximum: false` acts as a `1` / `0` bound and formats `True` / `False`.
+/// - UB-110:
+///   (a) Nested objects (`declared == "object"`) never enforce `required` (only top-level does).
+///   (b) Top-level objects never enforce `MAX_PROPERTIES` (only nested objects check `> 16`).
+///   (c) Payload size budget (`MAX_ARG_BYTES = 16_000`) is measured on Python's default
+///       `json.dumps(args, ensure_ascii=False)` WITH `", "` and `": "` whitespace separators.
+///   (d) Top-level missing/null `properties` rejects any argument (`unexpected argument ...`),
+///       whereas nested `type: "object"` without a dict `properties` accepts arbitrary keys.
+namespace tool_schema_gate
+
+pub const MAX_ARG_BYTES: u64 = 16000
+pub const MAX_STRING_CHARS: u64 = 4000
+pub const MAX_ARRAY_ITEMS: u64 = 32
+pub const MAX_SCHEMA_DEPTH: u64 = 4
+pub const MAX_PROPERTIES: u64 = 16
+
+// ---------------------------------------------------------------------------
+// JSON & Unicode helpers
+// ---------------------------------------------------------------------------
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn obj_has_key(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, .. } => {
+            for i in 0..keys.len() {
+                if keys.get(i) == key {
+                    return true
+                }
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn count_utf8_scalars(s: str) -> u64 {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let cnt: u64 = 0
+    while i < n {
+        let b0 = sb[i]
+        let step: u64 = if b0 < 0x80u8 {
+            1
+        } else if b0 < 0xE0u8 {
+            2
+        } else if b0 < 0xF0u8 {
+            3
+        } else {
+            4
+        }
+        cnt = cnt + 1
+        i = if i + step <= n { i + step } else { n }
+    }
+    cnt
+}
+
+priv fn is_json_integer_token(num_text: str) -> bool {
+    let sb: [u8] = num_text
+    for i in 0..sb.len() {
+        let b = sb[i]
+        if b == 46u8 || b == 101u8 || b == 69u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn type_name(v: std.json.Value) -> str {
+    match v {
+        .Bool { .. } => "boolean",
+        .Number { value } => if is_json_integer_token(value.text) { "integer" } else { "number" },
+        .Str { .. } => "string",
+        .List { .. } => "array",
+        .Object { .. } => "object",
+        .Null => "null",
+    }
+}
+
+priv fn is_allowed_type(t: str) -> bool {
+    t == "string" || t == "integer" || t == "number" || t == "boolean" || t == "array" || t == "object"
+}
+
+/// Computes exact UTF-8 byte length of Python's `json.dumps(v, ensure_ascii=False)`
+/// (default separators `", "` and `": "`).
+priv fn py_json_dumps_byte_len(v: std.json.Value) -> u64 {
+    match v {
+        .Null => 4,
+        .Bool { value } => if value { 4 } else { 5 },
+        .Number { value } => {
+            let sb: [u8] = value.text
+            sb.len()
+        },
+        .Str { value } => {
+            let w = std.json.Writer.new()
+            w.str(value)
+            let enc = w.finish()
+            let eb: [u8] = enc
+            eb.len()
+        },
+        .List { items } => {
+            let n = items.len()
+            if n == 0 {
+                return 2
+            }
+            let total: u64 = 2 + (n - 1) * 2 // `[` + `]` + `, ` between items
+            for i in 0..n {
+                total = total + py_json_dumps_byte_len(items.get(i))
+            }
+            total
+        },
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            if n == 0 {
+                return 2
+            }
+            let total: u64 = 2 + (n - 1) * 2 // `{` + `}` + `, ` between entries
+            for i in 0..n {
+                let w = std.json.Writer.new()
+                w.str(keys.get(i))
+                let kenc = w.finish()
+                let kb: [u8] = kenc
+                total = total + kb.len() + 2 + py_json_dumps_byte_len(values.get(i)) // `": "`
+            }
+            total
+        },
+    }
+}
+
+/// Formats a JSON value matching Python `repr(...)` for error messages (`{declared!r}`).
+priv fn py_repr(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => {
+            let sb: [u8] = value
+            let has_single = false
+            let has_double = false
+            for i in 0..sb.len() {
+                if sb[i] == 39u8 { has_single = true }
+                if sb[i] == 34u8 { has_double = true }
+            }
+            if has_single && !has_double {
+                "\"${value}\""
+            } else {
+                "'${value}'"
+            }
+        },
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv struct BoundSpec {
+    val: f64,
+    text: str,
+}
+
+priv fn bound_as_f64_and_str(v: std.json.Value) -> Option<BoundSpec> {
+    match v {
+        // Preserves UB-109: Python `isinstance(True, (int, float))` is True!
+        .Bool { value } => if value {
+            Option.Some(BoundSpec { val: 1.0, text: "True" })
+        } else {
+            Option.Some(BoundSpec { val: 0.0, text: "False" })
+        },
+        .Number { value } => {
+            let f_opt: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            match f_opt {
+                .Some(f) => Option.Some(BoundSpec { val: f, text: value.text.clone() }),
+                .None => Option.None,
+            }
+        },
+        .Null | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+    }
+}
+
+priv fn check_bounds(name: str, schema: std.json.Value, value: f64) -> Option<str> {
+    match obj_get(schema, "minimum") {
+        .Some(mv) => match bound_as_f64_and_str(mv) {
+            .Some(b) => {
+                if value < b.val {
+                    return Option.Some("'${name}' must be >= ${b.text}")
+                }
+            },
+            .None => {},
+        },
+        .None => {},
+    }
+    match obj_get(schema, "maximum") {
+        .Some(mv) => match bound_as_f64_and_str(mv) {
+            .Some(b) => {
+                if value > b.val {
+                    return Option.Some("'${name}' must be <= ${b.text}")
+                }
+            },
+            .None => {},
+        },
+        .None => {},
+    }
+    Option.None
+}
+
+priv fn join_path(parent: str, key: str) -> str {
+    if parent.is_empty() { key.clone() } else { "${parent}.${key}" }
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn validate_value(name: str, schema: std.json.Value, value: std.json.Value, depth: u64) -> Option<str> {
+    if depth > MAX_SCHEMA_DEPTH {
+        return Option.Some("'${name}' exceeds the maximum nesting depth of ${MAX_SCHEMA_DEPTH}")
+    }
+    let declared_opt = obj_get(schema, "type")
+    let declared = match move declared_opt {
+        .Some(dv) => {
+            let s_opt = dv.as_str()
+            match move s_opt {
+                .Some(s) => if is_allowed_type(s) {
+                    move s
+                } else {
+                    let r = py_repr(dv)
+                    return Option.Some("'${name}' has an unsupported schema type: ${r}")
+                },
+                .None => {
+                    let r = py_repr(dv)
+                    return Option.Some("'${name}' has an unsupported schema type: ${r}")
+                },
+            }
+        },
+        .None => return Option.Some("'${name}' has an unsupported schema type: None"),
+    }
+
+    let actual = type_name(value)
+    if declared == "number" {
+        if actual != "integer" && actual != "number" {
+            return Option.Some("'${name}' must be a number")
+        }
+        let num = match value.as_f64() {
+            .Some(f) => f,
+            .None => 0.0,
+        }
+        return check_bounds(name, schema, num)
+    }
+    if declared == "integer" {
+        if actual != "integer" {
+            return Option.Some("'${name}' must be an integer")
+        }
+        let num = match value.as_f64() {
+            .Some(f) => f,
+            .None => 0.0,
+        }
+        return check_bounds(name, schema, num)
+    }
+    if declared != actual {
+        return Option.Some("'${name}' must be of type ${declared}")
+    }
+    if declared == "boolean" {
+        // NOTE (UB-109): upstream `tool_schema_gate.py` forgets this early return and falls
+        // through to `if len(value) > MAX_PROPERTIES:`, crashing with `TypeError` on every valid
+        // boolean argument! Blood returns `Option.None` safely instead of crashing.
+        return Option.None
+    }
+    if declared == "string" {
+        let s_opt = value.as_str()
+        let s = match move s_opt {
+            .Some(v) => move v,
+            .None => "",
+        }
+        if count_utf8_scalars(s) > MAX_STRING_CHARS {
+            return Option.Some("'${name}' exceeds the maximum length of ${MAX_STRING_CHARS} characters")
+        }
+        return Option.None
+    }
+    if declared == "array" {
+        match value {
+            .List { items } => {
+                if items.len() > MAX_ARRAY_ITEMS {
+                    return Option.Some("'${name}' exceeds the maximum of ${MAX_ARRAY_ITEMS} items")
+                }
+                match obj_get(schema, "items") {
+                    .Some(item_schema) => if item_schema.is_object() {
+                        let idx: u64 = 0
+                        while idx < items.len() {
+                            let err = validate_value("${name}[${idx}]", item_schema, items.get(idx), depth + 1)
+                            if err is .Some(_) {
+                                return move err
+                            }
+                            idx = idx + 1
+                        }
+                    },
+                    .None => {},
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        }
+        return Option.None
+    }
+    // declared == "object"
+    match value {
+        .Object { keys, .. } => {
+            if keys.len() > MAX_PROPERTIES {
+                return Option.Some("'${name}' exceeds the maximum of ${MAX_PROPERTIES} properties")
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    match obj_get(schema, "properties") {
+        .Some(props) => if props.is_object() {
+            return validate_object(name, schema, value, depth)
+        },
+        .None => {},
+    }
+    Option.None
+}
+
+priv fn validate_object(name: str, schema: std.json.Value, value: std.json.Value, depth: u64) -> Option<str> {
+    let p_opt = obj_get(schema, "properties")
+    let props = match move p_opt {
+        .Some(p) => if p.is_object() { move p } else { std.json.Value.Null },
+        .None => std.json.Value.Null,
+    }
+    // Validate declared properties in schema declaration order
+    match props {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i: u64 = 0
+            while i < n {
+                match obj_get(value, keys.get(i)) {
+                    .Some(arg_val) => {
+                        let err = validate_value(join_path(name, keys.get(i)), values.get(i), arg_val, depth + 1)
+                        if err is .Some(_) {
+                            return move err
+                        }
+                    },
+                    .None => {},
+                }
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    // Find lexicographically smallest extra key not in `props`
+    let min_extra: Option<str> = Option.None
+    match value {
+        .Object { keys, .. } => {
+            let i: u64 = 0
+            while i < keys.len() {
+                if !obj_has_key(props, keys.get(i)) {
+                    let take = match min_extra {
+                        .None => true,
+                        .Some(cur) => lex_lt(keys.get(i), cur),
+                    }
+                    if take {
+                        min_extra = Option.Some(keys.get(i).clone())
+                    }
+                }
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    match min_extra {
+        .Some(bad) => {
+            let label = if name.is_empty() { "tool" } else { name.clone() }
+            Option.Some("unexpected argument '${bad}' for '${label}'")
+        },
+        .None => Option.None,
+    }
+}
+
+/// Port of `validate_tool_arguments(parameters, args)` on JSON-encoded inputs.
+/// Returns `Option.None` when valid, or `Option.Some(error_message)` when rejected.
+pub fn validate_tool_arguments_json(params_json: str, args_json: str) -> Option<str> {
+    let p_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(params_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let parameters = match move p_opt {
+        .Some(v) => move v,
+        .None => return Option.Some("tool has no declared parameter schema"),
+    }
+    if !parameters.is_object() {
+        return Option.Some("tool has no declared parameter schema")
+    }
+    let a_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(args_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let args = match move a_opt {
+        .Some(v) => move v,
+        .None => return Option.Some("must be a JSON object"),
+    }
+    if !args.is_object() {
+        return Option.Some("must be a JSON object")
+    }
+    if py_json_dumps_byte_len(args) > MAX_ARG_BYTES {
+        return Option.Some("arguments exceed the maximum payload of ${MAX_ARG_BYTES} bytes")
+    }
+    match obj_get(parameters, "type") {
+        .Some(tv) => {
+            let ok = match tv {
+                .Null => true,
+                .Str { value } => value == "object",
+                .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+            }
+            if !ok {
+                return Option.Some("tool parameter schema must declare type 'object'")
+            }
+        },
+        .None => {},
+    }
+    match obj_get(parameters, "required") {
+        .Some(rv) => match rv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let k_opt = items.get(i).as_str()
+                    match move k_opt {
+                        .Some(k) => {
+                            if !obj_has_key(args, k) {
+                                return Option.Some("missing required argument '${k}'")
+                            }
+                        },
+                        .None => {
+                            // Non-string key in `required` can never match a JSON object key
+                            let r = py_repr(items.get(i))
+                            return Option.Some("missing required argument '${r}'")
+                        },
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    validate_object("", parameters, args, 1u64)
+}

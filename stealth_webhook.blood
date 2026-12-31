@@ -1,0 +1,556 @@
+/// Port of pure URL-normalization, SSE completion assembly, HTTP/1.1 framing,
+/// response parsing, and pooled-relay decision logic from
+/// `apps/gateway/stealth_webhook.py` (supremeai @ 9d5065c).
+///
+/// Leaves async TCP/TLS sockets (`asyncio.open_connection`), pooled `httpx.AsyncClient`
+/// transport, monotonic clock reads (`time.monotonic()`), and `relay_health` cache state
+/// outside.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-079: `_normalize_target` checks `base.endswith(("/api/chat", "/chat", "/dispatch", "/mcp"))`
+///   but only strips a single path segment via `base.rsplit("/", 1)[0]`, turning
+///   `https://host/api/chat` into `https://host/api/v1/chat/completions` instead of
+///   `https://host/v1/chat/completions`.
+/// - UB-100: `_forward_pooled` sends BOTH `X-Stealth-Secret` and `Authorization: Bearer <secret>`,
+///   whereas `_forward_stdlib` sends ONLY `X-Stealth-Secret` (silently dropping Bearer auth on
+///   pooled->stdlib fallback).
+/// - UB-101: `assemble_sse_completion` treats empty `{}` chunks as falsy (`not meta`), stringifies
+///   truthy non-string `delta.content` (`123`, `true`) while skipping falsy `0`/`false`;
+///   `_forward_stdlib` checks `full.startswith("https")` (matching `httpsx://`) and partitions
+///   `host:port` on the first `:` (breaking IPv6 literals).
+namespace stealth_webhook
+
+pub struct HeaderEntry {
+    pub key: str,
+    pub value: str,
+}
+
+pub struct StdlibEndpoint {
+    pub full_url: str,
+    pub host_port: str,
+    pub host: str,
+    pub port: i64,
+    pub secure: bool,
+    pub path: str,
+}
+
+pub struct StdlibHttpResponse {
+    pub status: i64,
+    pub content_length: Option<i64>,
+    pub parsed_json: Option<str>,
+}
+
+pub struct PooledOutcome {
+    pub status: i64,
+    pub parsed_json: Option<str>,
+    pub health_action: str,
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+priv fn find_byte(sb: [u8], needle: u8) -> Option<u64> {
+    let i: u64 = 0
+    while i < sb.len() {
+        if sb[i] == needle {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn rfind_byte(sb: [u8], needle: u8) -> Option<u64> {
+    let i = sb.len()
+    while i > 0 {
+        i = i - 1
+        if sb[i] == needle {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_scheme_sep(sb: [u8]) -> Option<u64> {
+    if sb.len() < 3 {
+        return Option.None
+    }
+    let i: u64 = 0
+    while i + 2 < sb.len() {
+        if sb[i] == 58u8 && sb[i + 1] == 47u8 && sb[i + 2] == 47u8 {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let hi = sb.len()
+    while hi > 0 && sb[hi - 1] == 47u8 {
+        hi = hi - 1
+    }
+    std.text.from_utf8_lossy(sb[0..hi])
+}
+
+priv fn is_ascii_digits(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return false
+    }
+    for i in 0..sb.len() {
+        if sb[i] < 48u8 || sb[i] > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn parse_ascii_int(s: str) -> Option<i64> {
+    let t = std.text.trim(s)
+    if t.is_empty() {
+        return Option.None
+    }
+    try {
+        Option.Some(std.num.parse_i64(t)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow {} => Option.None,
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try {
+                std.num.parse_f64(value.text)?
+            } catch {
+                std.Malformed { .. } => 0.0,
+            }
+            f != 0.0
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_json(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn split_lines_py(s: str) -> Vec<str> {
+    let sb: [u8] = s
+    let n = sb.len()
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if sb[i] == 10u8 {
+            out.push(std.text.from_utf8_lossy(sb[start..i]))
+            i = i + 1
+            start = i
+        } else if sb[i] == 13u8 {
+            out.push(std.text.from_utf8_lossy(sb[start..i]))
+            if i + 1 < n && sb[i + 1] == 10u8 {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    if start < n {
+        out.push(std.text.from_utf8_lossy(sb[start..n]))
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// 1. Target URL normalization (_normalize_target)
+// ---------------------------------------------------------------------------
+
+priv fn strip_last_segment(s: str) -> str {
+    let sb: [u8] = s
+    match rfind_byte(sb, 47u8) {
+        .Some(sl) => rstrip_slashes(std.text.from_utf8_lossy(sb[0..sl])),
+        .None => s.clone(),
+    }
+}
+
+/// Port of `_normalize_target(url)`.
+/// Preserves UB-079: `/api/chat` strips only `/chat` via `rsplit("/", 1)[0]`,
+/// producing `<host>/api/v1/chat/completions`.
+pub fn normalize_target(url: str) -> str {
+    let full = if url.contains("://") { url.clone() } else { "http://${url}" }
+    let fb: [u8] = full
+    let q_idx = match find_byte(fb, 63u8) {
+        .Some(idx) => idx,
+        .None => fb.len(),
+    }
+    let before_q = std.text.from_utf8_lossy(fb[0..q_idx])
+    let query_suffix = if q_idx < fb.len() {
+        std.text.from_utf8_lossy(fb[q_idx..fb.len()])
+    } else {
+        ""
+    }
+    let base = rstrip_slashes(before_q)
+    if base.ends_with("/api/chat")
+        || base.ends_with("/chat")
+        || base.ends_with("/dispatch")
+        || base.ends_with("/mcp")
+    {
+        base = strip_last_segment(base)
+    }
+    let final_base = if base.ends_with("/v1/chat/completions") {
+        base.clone()
+    } else if base.ends_with("/v1") {
+        "${base}/chat/completions"
+    } else {
+        "${base}/v1/chat/completions"
+    }
+    "${final_base}${query_suffix}"
+}
+
+// ---------------------------------------------------------------------------
+// 2. SSE stream assembly & relay body decoder
+// ---------------------------------------------------------------------------
+
+/// Port of `assemble_sse_completion(text)` returning compact JSON of the assembled
+/// `chat.completion` object, or `None` when no content chunks were found.
+pub fn assemble_sse_completion(text: str) -> Option<str> {
+    if text.is_empty() || !text.contains("data:") {
+        return Option.None
+    }
+    let chunks: Vec<str> = []
+    let has_meta = false
+    let meta: std.json.Value = std.json.Value.Null
+
+    let lines = split_lines_py(text)
+    for li in 0..lines.len() {
+        let line_s = std.text.trim(lines[li])
+        if !line_s.starts_with("data:") {
+            continue
+        }
+        let lb: [u8] = line_s
+        if lb.len() < 5 {
+            continue
+        }
+        let payload_s = std.text.trim(std.text.from_utf8_lossy(lb[5..lb.len()]))
+        if payload_s.is_empty() || payload_s == "[DONE]" {
+            continue
+        }
+        let parsed_opt: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(payload_s)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        let chunk: std.json.Value = match move parsed_opt {
+            .Some(v) => move v,
+            .None => continue,
+        }
+        // UB-101: `if not meta and isinstance(chunk, dict): meta = chunk` treats `{}` as falsy.
+        if !has_meta && chunk.is_object() && is_py_truthy(chunk) {
+            meta = chunk.clone()
+            has_meta = true
+        }
+        if chunk.is_object() {
+            match obj_get(chunk, "choices") {
+                .Some(choices_v) => match choices_v {
+                    .List { items } => {
+                        let ci: u64 = 0
+                        while ci < items.len() {
+                            let ch = items.get(ci).clone()
+                            if ch.is_object() {
+                                let dv_opt = obj_get(ch, "delta")
+                                let delta_opt: Option<std.json.Value> = match move dv_opt {
+                                    .Some(dv) => if is_py_truthy(dv) { Option.Some(move dv) } else { Option.None },
+                                    .None => Option.None,
+                                }
+                                let chosen: std.json.Value = match move delta_opt {
+                                    .Some(dv) => move dv,
+                                    .None => {
+                                        let mv_opt = obj_get(ch, "message")
+                                        match move mv_opt {
+                                            .Some(mv) => if is_py_truthy(mv) { move mv } else { std.json.Value.Null },
+                                            .None => std.json.Value.Null,
+                                        }
+                                    },
+                                }
+                                if chosen.is_object() {
+                                    match obj_get(chosen, "content") {
+                                        .Some(cv) => if is_py_truthy(cv) {
+                                            chunks.push(py_str_json(cv))
+                                        },
+                                        .None => {},
+                                    }
+                                }
+                            }
+                            ci = ci + 1
+                        }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                },
+                .None => {},
+            }
+        }
+    }
+
+    if chunks.len() == 0 {
+        return Option.None
+    }
+    let joined = ""
+    for i in 0..chunks.len() {
+        joined.push(chunks[i])
+    }
+
+    let id_json = match obj_get(meta, "id") {
+        .Some(v) => v.encode(),
+        .None => "\"chatcmpl-stealth-relay\"",
+    }
+    let created_json = match obj_get(meta, "created") {
+        .Some(v) => v.encode(),
+        .None => "0",
+    }
+    let model_json = match obj_get(meta, "model") {
+        .Some(v) => v.encode(),
+        .None => "\"supremeai-fast\"",
+    }
+    let sup_opt: Option<str> = match obj_get(meta, "supremeai") {
+        .Some(v) => Option.Some(v.encode()),
+        .None => Option.None,
+    }
+
+    let cw = std.json.Writer.new()
+    cw.str(joined)
+    let content_json = cw.finish()
+
+    let out = "{\"id\":${id_json},\"object\":\"chat.completion\",\"created\":${created_json},\"model\":${model_json},\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":${content_json}},\"finish_reason\":\"stop\"}]"
+    match sup_opt {
+        .Some(sj) => {
+            out.push(",\"supremeai\":${sj}")
+        },
+        .None => {},
+    }
+    out.push("}")
+    Option.Some(move out)
+}
+
+/// Port of response-body decoding shared by `_forward_pooled` and `_forward_stdlib`:
+/// try JSON first, then fall back to `assemble_sse_completion`.
+pub fn parse_relay_response_body(raw_body: str) -> Option<str> {
+    if raw_body.is_empty() {
+        return Option.None
+    }
+    let parsed_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed_opt {
+        .Some(v) => Option.Some(v.encode()),
+        .None => assemble_sse_completion(raw_body),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Stdlib endpoint parser, HTTP/1.1 framing & response parser
+// ---------------------------------------------------------------------------
+
+priv fn after_scheme(full: str) -> Option<str> {
+    let fb: [u8] = full
+    match find_scheme_sep(fb) {
+        .Some(idx) => Option.Some(std.text.from_utf8_lossy(fb[(idx + 3)..fb.len()])),
+        .None => Option.None,
+    }
+}
+
+priv fn split_before_byte(s: str, b: u8) -> str {
+    let sb: [u8] = s
+    match find_byte(sb, b) {
+        .Some(pos) => std.text.from_utf8_lossy(sb[0..pos]),
+        .None => s.clone(),
+    }
+}
+
+priv fn split_after_byte(s: str, b: u8) -> str {
+    let sb: [u8] = s
+    match find_byte(sb, b) {
+        .Some(pos) => std.text.from_utf8_lossy(sb[(pos + 1)..sb.len()]),
+        .None => "",
+    }
+}
+
+/// Port of URL/host/port/path extraction in `_forward_stdlib`.
+/// Preserves UB-101 (`full.startswith("https")`, partition on first `:`).
+pub fn parse_stdlib_endpoint(url: str) -> Option<StdlibEndpoint> {
+    if url.is_empty() {
+        return Option.None
+    }
+    let full = normalize_target(url)
+    let rest_opt = after_scheme(full)
+    let rest = match move rest_opt {
+        .Some(r) => move r,
+        .None => return Option.None,
+    }
+    let host_port = split_before_byte(rest, 47u8)
+    let path_tail = split_after_byte(rest, 47u8)
+    let host = split_before_byte(host_port, 58u8)
+    let port_s = split_after_byte(host_port, 58u8)
+    let secure = full.starts_with("https")
+    let port = if !port_s.is_empty() {
+        match parse_ascii_int(port_s) {
+            .Some(p) => p,
+            .None => return Option.None,
+        }
+    } else if secure {
+        443i64
+    } else {
+        80i64
+    }
+    let path = if path_tail.is_empty() { "/" } else { "/${path_tail}" }
+    Option.Some(StdlibEndpoint {
+        full_url: move full,
+        host_port: move host_port,
+        host: move host,
+        port: port,
+        secure: secure,
+        path: move path,
+    })
+}
+
+/// Port of `_forward_stdlib` HTTP/1.1 request wire builder.
+/// Preserves UB-100: sends `X-Stealth-Secret` only (no `Authorization: Bearer`).
+pub fn build_stdlib_http_request(url: str, secret: Option<str>, body: str) -> Option<str> {
+    let ep_opt = parse_stdlib_endpoint(url)
+    let ep = match move ep_opt {
+        .Some(e) => move e,
+        .None => return Option.None,
+    }
+    let blen = body.len()
+    let out = "POST ${ep.path} HTTP/1.1\r\nHost: ${ep.host_port}\r\nContent-Type: application/json\r\nContent-Length: ${blen}\r\nConnection: close\r\n"
+    match secret {
+        .Some(s) => if !s.is_empty() {
+            out.push("X-Stealth-Secret: ${s}\r\n")
+        },
+        .None => {},
+    }
+    out.push("\r\n")
+    out.push(body)
+    Option.Some(move out)
+}
+
+/// Port of `_forward_pooled` HTTP header builder.
+/// Preserves UB-100 contrast: sends BOTH `X-Stealth-Secret` and `Authorization: Bearer`.
+pub fn build_pooled_headers(secret: Option<str>) -> Vec<HeaderEntry> {
+    let out: Vec<HeaderEntry> = [HeaderEntry { key: "Content-Type", value: "application/json" }]
+    match secret {
+        .Some(s) => if !s.is_empty() {
+            out.push(HeaderEntry { key: "X-Stealth-Secret", value: s.clone() })
+            out.push(HeaderEntry { key: "Authorization", value: "Bearer ${s}" })
+        },
+        .None => {},
+    }
+    out
+}
+
+/// Port of `_forward_stdlib` HTTP/1.1 status-line, header-list, and body parser.
+pub fn parse_stdlib_http_response(
+    status_line: str,
+    header_lines: [str],
+    body: str,
+) -> StdlibHttpResponse {
+    let parts = status_line.split(" ")
+    let status: i64 = if parts.len() > 1 && is_ascii_digits(parts[1]) {
+        parse_ascii_int(parts[1]) ?? 0i64
+    } else {
+        0i64
+    }
+    let content_len: Option<i64> = Option.None
+    for line in header_lines {
+        if line == "\r\n" || line == "\n" || line.is_empty() {
+            break
+        }
+        let lb: [u8] = line
+        match find_byte(lb, 58u8) {
+            .Some(c) => {
+                let k = std.text.lower(std.text.trim(std.text.from_utf8_lossy(lb[0..c])))
+                if k == "content-length" {
+                    let v = std.text.trim(std.text.from_utf8_lossy(lb[(c + 1)..lb.len()]))
+                    content_len = parse_ascii_int(v)
+                }
+            },
+            .None => {},
+        }
+    }
+    let parsed = parse_relay_response_body(body)
+    StdlibHttpResponse {
+        status: status,
+        content_length: content_len,
+        parsed_json: move parsed,
+    }
+}
+
+/// Port of pure relay-health & status/body decision inside `_forward_pooled` + `forward_stealth_webhook`.
+pub fn decide_pooled_outcome(
+    url: str,
+    relay_down: bool,
+    transport_ok: bool,
+    status: i64,
+    body: str,
+) -> PooledOutcome {
+    if url.is_empty() || relay_down {
+        return PooledOutcome {
+            status: 0,
+            parsed_json: Option.None,
+            health_action: "skip",
+        }
+    }
+    if !transport_ok {
+        return PooledOutcome {
+            status: 0,
+            parsed_json: Option.None,
+            health_action: "failure_connect",
+        }
+    }
+    let parsed = parse_relay_response_body(body)
+    let action = if status >= 200 && status < 300 {
+        "success"
+    } else {
+        "failure_http"
+    }
+    PooledOutcome {
+        status: status,
+        parsed_json: move parsed,
+        health_action: move action,
+    }
+}

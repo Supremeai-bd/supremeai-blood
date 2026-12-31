@@ -1,0 +1,363 @@
+/// Port of `apps/gateway/tool_pruner.py` (supremeai @ 9d5065c): TF-IDF tool schema pruner
+/// with SHA-256 response cache (ChronoFact Pillar 4 pattern).
+///
+/// Precision & math:
+/// - Uses Blood v0.0.28 native IEEE-754 `f64`, `std.f64.ln`, `std.f64.sqrt`, Neumaier
+///   compensated summation (`CompSum`, matching CPython 3.12 `sum()`), and `std.crypto.sha256`.
+/// - `clamp_threshold` uses `std.f64.max(0.0, std.f64.min(1.0, threshold))` matching Python's
+///   `max(0.0, min(1.0, float(threshold)))`.
+/// - `format_fixed_6` implements half-to-even rounding for `[0.0, 1.0]` matching Python's
+///   `f"{threshold:.6f}"` in `_cache_key`.
+/// - Explicit `ToolPruner` struct owns the cache (`Map<str, Vec<str>>`) instead of module-global
+///   `_CACHE`, keeping the port re-entrant and lock-free while matching Python semantics identically.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-072: `_cache_key` hashes only `(query, sorted(names), threshold:.6f)` — ignoring tool
+///   `description` and `tokens`, and storing `retained_names` as a set (poisoning duplicate names
+///   or updated descriptions on cache hit).
+/// - UB-073: `_CACHE` has no size bound or eviction policy, and `:.6f` formatting aliases
+///   thresholds within `5e-7`.
+/// - UB-074: Same TF-IDF batch non-monotonicity, `threshold=1.0` IEEE-754 self-rejection, and
+///   ASCII-only `_TOKEN_RE` as `memory_gate.py`; negative `tokens` are not validated.
+namespace tool_pruner
+
+pub const DEFAULT_THRESHOLD: f64 = 0.45
+
+pub struct ToolSchema {
+    pub name: str,
+    pub description: str,
+    pub tokens: i64,
+}
+
+pub struct PruneResult {
+    pub retained: Vec<ToolSchema>,
+    pub pruned: Vec<ToolSchema>,
+    pub threshold: f64,
+    pub query_tokens: u64,
+    pub retained_tokens: i64,
+    pub original_tokens: i64,
+}
+
+pub fn PruneResult.reduction_pct(r: PruneResult) -> f64 {
+    if r.original_tokens <= 0 {
+        return 0.0
+    }
+    (1.0 - (r.retained_tokens.to_f64() / r.original_tokens.to_f64())) * 100.0
+}
+
+pub struct ToolPruner {
+    priv cache: Map<str, Vec<str>>,
+}
+
+pub fn ToolPruner.new() -> ToolPruner {
+    let m: Map<str, Vec<str>> = Map.new()
+    ToolPruner { cache: move m }
+}
+
+pub fn ToolPruner.clear_cache(mut p: ToolPruner) {
+    let m: Map<str, Vec<str>> = Map.new()
+    p.cache = move m
+}
+
+pub fn ToolPruner.cache_len(p: ToolPruner) -> u64 {
+    p.cache.len()
+}
+
+priv fn is_token_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+/// Port of `_unigrams`: lowercase and extract maximal `[a-z0-9_]+` spans.
+pub fn unigrams(text: str) -> Vec<str> {
+    let lowered = text.lower()
+    let sb: [u8] = lowered
+    let out: Vec<str> = []
+    let n: u64 = sb.len()
+    let i: u64 = 0
+    while i < n {
+        if is_token_byte(sb[i]) {
+            let start = i
+            while i < n && is_token_byte(sb[i]) {
+                i += 1
+            }
+            out.push(std.text.from_utf8_lossy(sb[start..i]))
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn compute_idf(docs: [Vec<str>]) -> Map<str, f64> {
+    let n = docs.len()
+    let df: Map<str, u64> = Map.new()
+    let seen: Map<str, u64> = Map.new()
+    let stamp: u64 = 0
+    for doc in docs {
+        stamp += 1
+        for t in doc {
+            let already = match seen.lookup_str(t) {
+                .Some(prev) => prev == stamp,
+                .None => false,
+            }
+            if !already {
+                seen.insert_str_view(t, stamp)
+                let prev_df = df.lookup_str(t) ?? 0u64
+                df.insert_str_view(t, prev_df + 1u64)
+            }
+        }
+    }
+    let idf: Map<str, f64> = Map.new()
+    let n_plus_1 = (n + 1).to_f64()
+    let keys = df.keys_view()
+    let vals = df.values_view()
+    for k_idx in 0..keys.len() {
+        let f = vals[k_idx]
+        let w = std.f64.ln(n_plus_1 / (f + 1).to_f64()) + 1.0
+        idf.insert_str_view(keys[k_idx], w)
+    }
+    idf
+}
+
+priv fn compute_vector(tokens: [str], idf: Map<str, f64>) -> Map<str, f64> {
+    let tf: Map<str, u64> = Map.new()
+    for t in tokens {
+        let prev = tf.lookup_str(t) ?? 0u64
+        tf.insert_str_view(t, prev + 1u64)
+    }
+    let vec: Map<str, f64> = Map.new()
+    let keys = tf.keys_view()
+    let counts = tf.values_view()
+    for i in 0..keys.len() {
+        let k = keys[i]
+        let w = idf.lookup_str(k) ?? 0.0
+        vec.insert_str_view(k, counts[i].to_f64() * w)
+    }
+    vec
+}
+
+priv fn fabs(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+@derive(Copy)
+priv struct CompSum {
+    s: f64,
+    c: f64,
+}
+
+priv fn CompSum.add(mut acc: CompSum, x: f64) {
+    let t = acc.s + x
+    if fabs(acc.s) >= fabs(x) {
+        acc.c += (acc.s - t) + x
+    } else {
+        acc.c += (x - t) + acc.s
+    }
+    acc.s = t
+}
+
+priv fn CompSum.total(acc: CompSum) -> f64 {
+    acc.s + acc.c
+}
+
+priv fn cosine(a: Map<str, f64>, b: Map<str, f64>) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0
+    }
+    let dot = CompSum { s: 0.0, c: 0.0 }
+    let a_keys = a.keys_view()
+    let a_vals = a.values_view()
+    for i in 0..a_keys.len() {
+        match b.lookup_str(a_keys[i]) {
+            .Some(bv) => dot.add(a_vals[i] * bv),
+            .None => {},
+        }
+    }
+    let sum_a = CompSum { s: 0.0, c: 0.0 }
+    for v in a_vals {
+        sum_a.add(v * v)
+    }
+    let sum_b = CompSum { s: 0.0, c: 0.0 }
+    for v in b.values_view() {
+        sum_b.add(v * v)
+    }
+    let na = std.f64.sqrt(sum_a.total())
+    let nb = std.f64.sqrt(sum_b.total())
+    if na == 0.0 || nb == 0.0 {
+        return 0.0
+    }
+    dot.total() / (na * nb)
+}
+
+priv fn sort_strs(mut xs: Vec<str>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j: u64 = i
+        while j > 0 && (std.text.cmp(xs[j], xs[j - 1]) is std.Ordering.Less) {
+            xs.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}
+
+priv fn has_str(xs: [str], needle: str) -> bool {
+    for x in xs {
+        if x == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+priv fn bytes32_to_hex(digest: [u8; 32]) -> str {
+    let out: Vec<u8> = []
+    for i in 0..32 {
+        let b = digest[i]
+        out.push(hex_char(b >> 4u8))
+        out.push(hex_char(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Formats a clamped `[0.0, 1.0]` threshold matching Python's `f"{threshold:.6f}"`.
+priv fn format_fixed_6(threshold: f64) -> str {
+    let clamped = std.f64.max(0.0, std.f64.min(1.0, threshold))
+    std.text.fmt_f64_fixed_ties_even(clamped, 6u64)
+}
+
+pub fn clamp_threshold(threshold: f64) -> f64 {
+    std.f64.max(0.0, std.f64.min(1.0, threshold))
+}
+
+/// Port of `_cache_key`: SHA-256 hex digest of `f"{query}|{','.join(sorted(names))}|{threshold:.6f}"`.
+pub fn cache_key(query: str, tools: [ToolSchema], threshold: f64) -> str {
+    let names: Vec<str> = []
+    for i in 0..tools.len() {
+        names.push(tools[i].name.clone())
+    }
+    sort_strs(mut names)
+    let joined = ""
+    for i in 0..names.len() {
+        if i > 0 {
+            joined.push(",")
+        }
+        joined.push(names[i])
+    }
+    let thresh_s = format_fixed_6(threshold)
+    let raw = "${query}|${joined}|${thresh_s}"
+    let rb: [u8] = raw
+    let digest = std.crypto.sha256(rb)
+    bytes32_to_hex(digest)
+}
+
+priv fn clone_tool(t: ToolSchema) -> ToolSchema {
+    ToolSchema {
+        name: t.name.clone(),
+        description: t.description.clone(),
+        tokens: t.tokens,
+    }
+}
+
+priv fn build_result(
+    query: str,
+    tools: [ToolSchema],
+    move retained: Vec<ToolSchema>,
+    move pruned: Vec<ToolSchema>,
+    threshold: f64,
+) -> PruneResult {
+    let q_toks = unigrams(query).len()
+    let ret_tokens: i64 = 0
+    for i in 0..retained.len() {
+        ret_tokens += retained[i].tokens
+    }
+    let orig_tokens: i64 = 0
+    for i in 0..tools.len() {
+        orig_tokens += tools[i].tokens
+    }
+    PruneResult {
+        retained: move retained,
+        pruned: move pruned,
+        threshold: threshold,
+        query_tokens: q_toks,
+        retained_tokens: ret_tokens,
+        original_tokens: orig_tokens,
+    }
+}
+
+/// Port of `route_tools`: prune `tools` to those relevant to `query` via TF-IDF cosine similarity.
+pub fn ToolPruner.route_tools(
+    mut p: ToolPruner,
+    query: str,
+    tools: [ToolSchema],
+    threshold: f64,
+    use_cache: bool,
+) -> PruneResult {
+    let clamped = clamp_threshold(threshold)
+    let key = cache_key(query, tools, clamped)
+
+    if use_cache {
+        match p.cache.lookup_str(key) {
+            .Some(retained_names) => {
+                let retained: Vec<ToolSchema> = []
+                let pruned: Vec<ToolSchema> = []
+                for i in 0..tools.len() {
+                    if has_str(retained_names, tools[i].name) {
+                        retained.push(clone_tool(tools[i]))
+                    } else {
+                        pruned.push(clone_tool(tools[i]))
+                    }
+                }
+                return build_result(query, tools, move retained, move pruned, clamped)
+            },
+            .None => {},
+        }
+    }
+
+    let q_tokens = unigrams(query)
+    if q_tokens.len() == 0 {
+        let retained: Vec<ToolSchema> = []
+        let pruned: Vec<ToolSchema> = []
+        for i in 0..tools.len() {
+            pruned.push(clone_tool(tools[i]))
+        }
+        if use_cache {
+            let empty_names: Vec<str> = []
+            p.cache.insert_str_view(key, move empty_names)
+        }
+        return build_result(query, tools, move retained, move pruned, clamped)
+    }
+
+    let docs: Vec<Vec<str>> = []
+    docs.push(move q_tokens)
+    for i in 0..tools.len() {
+        let combined = "${tools[i].name} ${tools[i].description}"
+        docs.push(unigrams(combined))
+    }
+    let idf = compute_idf(docs)
+    let q_vec = compute_vector(docs[0], idf)
+
+    let retained: Vec<ToolSchema> = []
+    let pruned: Vec<ToolSchema> = []
+    let ret_names: Vec<str> = []
+    for i in 0..tools.len() {
+        let doc_vec = compute_vector(docs[i + 1], idf)
+        let sim = cosine(q_vec, doc_vec)
+        if sim >= clamped {
+            ret_names.push(tools[i].name.clone())
+            retained.push(clone_tool(tools[i]))
+        } else {
+            pruned.push(clone_tool(tools[i]))
+        }
+    }
+
+    if use_cache {
+        p.cache.insert_str_view(key, move ret_names)
+    }
+
+    build_result(query, tools, move retained, move pruned, clamped)
+}

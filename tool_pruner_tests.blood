@@ -1,0 +1,118 @@
+/// Unit tests for `tool_pruner.blood`, pinning TF-IDF pruning, SHA-256 caching,
+/// `reduction_pct`, and UB-072..UB-074 parity.
+namespace tool_pruner_tests
+
+priv fn mk_tool(name: str, desc: str, tokens: i64) -> tool_pruner.ToolSchema {
+    tool_pruner.ToolSchema { name: name.clone(), description: desc.clone(), tokens: tokens }
+}
+
+test "unigrams extracts lowercase ascii word tokens only (UB-074)" {
+    let a = tool_pruner.unigrams("Search_SQL Weather! 2026")
+    assert a.len() == 3
+    assert a[0] == "search_sql"
+    assert a[1] == "weather"
+    assert a[2] == "2026"
+    let bn = tool_pruner.unigrams("বাংলা টুল খোঁজো")
+    assert bn.len() == 0
+}
+
+test "empty query retains nothing fail-closed and caches empty tuple" {
+    let p = tool_pruner.ToolPruner.new()
+    let tools: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("weather", "get weather forecast", 100),
+        mk_tool("sql", "query database", 200),
+    ]
+    let r = p.route_tools("", tools, 0.45, true)
+    assert r.retained.len() == 0
+    assert r.pruned.len() == 2
+    assert r.query_tokens == 0
+    assert r.retained_tokens == 0
+    assert r.original_tokens == 300
+    assert r.reduction_pct() == 100.0
+    assert p.cache_len() == 1
+}
+
+test "relevant tool retained and irrelevant pruned with reduction_pct" {
+    let p = tool_pruner.ToolPruner.new()
+    let tools: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("weather_forecast", "weather temperature rain forecast", 100),
+        mk_tool("sql_query", "execute postgres database table select", 300),
+    ]
+    let r = p.route_tools("weather forecast temperature", tools, 0.3, false)
+    assert r.retained.len() == 1
+    assert r.retained[0].name == "weather_forecast"
+    assert r.pruned.len() == 1
+    assert r.pruned[0].name == "sql_query"
+    assert r.retained_tokens == 100
+    assert r.original_tokens == 400
+    assert r.reduction_pct() == 75.0
+}
+
+test "cache_key is order-independent over tool names and uses sha256" {
+    let t1: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("b_tool", "desc one", 10),
+        mk_tool("a_tool", "desc two", 20),
+    ]
+    let t2: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("a_tool", "completely different description", 999),
+        mk_tool("b_tool", "another description", 1),
+    ]
+    let k1 = tool_pruner.cache_key("find weather", t1, 0.45)
+    let k2 = tool_pruner.cache_key("find weather", t2, 0.45)
+    assert k1 == k2
+    assert k1.len() == 64
+}
+
+test "UB-072 stale description cache hit and duplicate-name fanout" {
+    let p = tool_pruner.ToolPruner.new()
+    let first: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("search", "weather forecast rain", 50),
+        mk_tool("calc", "arithmetic calculator", 50),
+    ]
+    let r1 = p.route_tools("weather forecast", first, 0.3, true)
+    assert r1.retained.len() == 1
+    assert r1.retained[0].name == "search"
+
+    // Description changed completely to unrelated content, yet cache key matches!
+    let stale: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("search", "postgres database vacuum", 50),
+        mk_tool("calc", "arithmetic calculator", 50),
+    ]
+    let r2 = p.route_tools("weather forecast", stale, 0.3, true)
+    assert r2.retained.len() == 1
+    assert r2.retained[0].name == "search"
+
+    // Clearing cache exposes the true uncached result.
+    p.clear_cache()
+    assert p.cache_len() == 0
+    let r3 = p.route_tools("weather forecast", stale, 0.3, true)
+    assert r3.retained.len() == 0
+
+    // Duplicate names: on cache miss only 1 of 2 "dup" tools matches; on cache hit BOTH retain!
+    p.clear_cache()
+    let dups: Vec<tool_pruner.ToolSchema> = [
+        mk_tool("dup", "weather forecast rain", 40),
+        mk_tool("dup", "postgres sql vacuum", 60),
+    ]
+    let d1 = p.route_tools("weather forecast", dups, 0.3, true)
+    assert d1.retained.len() == 1
+    let d2 = p.route_tools("weather forecast", dups, 0.3, true)
+    assert d2.retained.len() == 2
+}
+
+test "UB-073 threshold clamping and 6-decimal cache collision" {
+    assert tool_pruner.clamp_threshold(-0.5) == 0.0
+    assert tool_pruner.clamp_threshold(2.5) == 1.0
+    let tools: Vec<tool_pruner.ToolSchema> = [mk_tool("t", "alpha beta", 10)]
+    let k1 = tool_pruner.cache_key("alpha", tools, 0.4500001)
+    let k2 = tool_pruner.cache_key("alpha", tools, 0.4500004)
+    assert k1 == k2
+}
+
+test "UB-074 exact match threshold=1.0 self-rejection and zero-token reduction_pct" {
+    let p = tool_pruner.ToolPruner.new()
+    let tools: Vec<tool_pruner.ToolSchema> = [mk_tool("w0", "w1", 0)]
+    let r = p.route_tools("w0 w1", tools, 1.0, false)
+    assert r.retained.len() == 0
+    assert r.reduction_pct() == 0.0
+}

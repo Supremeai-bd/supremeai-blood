@@ -1,0 +1,152 @@
+/// Differential parity harness for `response_guard.blood` vs
+/// `reference/python/gateway_pkg/response_guard.py`.
+namespace response_guard_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => Option.Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_i64(),
+        .None => Option.None,
+    }
+}
+
+priv fn put_opt_str(mut w: std.json.Writer, key: str, val: Option<str>) {
+    match val {
+        .Some(s) => w.field_str(key, s),
+        .None => w.field_null(key),
+    }
+}
+
+priv fn dispatch(g: response_guard.ResponseGuard, line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req: std.json.Value = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "purge_identity_bleed" {
+        let txt = get_opt_str(req, "text")
+        let out = match txt {
+            .Some(s) => g.purge_identity_bleed(s),
+            .None => "",
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", out)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_stub_content" {
+        let txt = get_opt_str(req, "text")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("stub", response_guard.is_stub_content(txt))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_degenerate_repetition" {
+        let txt = get_opt_str(req, "text")
+        let tc = get_opt_i64(req, "tail_chars")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("degen", response_guard.is_degenerate_repetition(txt, tc))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "repair_markdown" {
+        let txt = get_opt_str(req, "text")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", response_guard.repair_markdown(txt))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sanitize_response" {
+        let raw = get_str(req, "value_json", "null")
+        let res = response_guard.sanitize_response(raw)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str(mut w, "out_json", res)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let g = response_guard.ResponseGuard.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(g, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        let out = run(text)?
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

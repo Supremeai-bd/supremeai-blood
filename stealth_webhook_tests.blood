@@ -1,0 +1,76 @@
+/// Unit tests for `stealth_webhook.blood`, pinning `_normalize_target` (UB-079),
+/// pooled-vs-stdlib auth header drift (UB-100), and SSE/endpoint quirks (UB-101).
+namespace stealth_webhook_tests
+
+test "UB-079 normalize_target strips only last segment of /api/chat leaving /api" {
+    assert stealth_webhook.normalize_target("https://relay.example.com") == "https://relay.example.com/v1/chat/completions"
+    assert stealth_webhook.normalize_target("https://relay.example.com/v1") == "https://relay.example.com/v1/chat/completions"
+    assert stealth_webhook.normalize_target("https://relay.example.com/chat") == "https://relay.example.com/v1/chat/completions"
+    assert stealth_webhook.normalize_target("https://relay.example.com/api/chat") == "https://relay.example.com/api/v1/chat/completions"
+    assert stealth_webhook.normalize_target("relay.local:8080/dispatch?k=1") == "http://relay.local:8080/v1/chat/completions?k=1"
+}
+
+test "assemble_sse_completion joins delta/message chunks and UB-101 quirks" {
+    let sse = "data: {}\n\ndata: {\"id\":\"cmpl-1\",\"created\":99,\"model\":\"m1\",\"supremeai\":{\"via\":\"relay\"},\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":123}}]}\ndata: {\"choices\":[{\"delta\":{\"content\":0}}]}\ndata: {\"choices\":[{\"message\":{\"content\":\"!\"}}]}\ndata: [DONE]\n"
+    let assembled = stealth_webhook.assemble_sse_completion(sse)
+    let matched = match assembled {
+        .Some(s) => s == "{\"id\":\"cmpl-1\",\"object\":\"chat.completion\",\"created\":99,\"model\":\"m1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hello 123!\"},\"finish_reason\":\"stop\"}],\"supremeai\":{\"via\":\"relay\"}}",
+        .None => false,
+    }
+    assert matched
+    assert stealth_webhook.assemble_sse_completion("plain text no data prefix") is .None
+    assert stealth_webhook.assemble_sse_completion("data: [DONE]\n") is .None
+}
+
+test "UB-100 pooled sends Authorization Bearer while stdlib sends X-Stealth-Secret only" {
+    let pooled = stealth_webhook.build_pooled_headers(Option.Some("sec-123"))
+    assert pooled.len() == 3
+    assert pooled[1].key == "X-Stealth-Secret"
+    assert pooled[2].key == "Authorization"
+    assert pooled[2].value == "Bearer sec-123"
+
+    let wire = stealth_webhook.build_stdlib_http_request("https://relay.example", Option.Some("sec-123"), "{}")
+    let stdlib_ok = match wire {
+        .Some(w) => w.contains("X-Stealth-Secret: sec-123\r\n") && !w.contains("Authorization:"),
+        .None => false,
+    }
+    assert stdlib_ok
+}
+
+test "UB-101 parse_stdlib_endpoint https prefix & IPv6 colon split" {
+    let ep1 = stealth_webhook.parse_stdlib_endpoint("httpsx://relay.test/chat")
+    let sec_match = match ep1 {
+        .Some(e) => e.secure && e.port == 443 && e.host == "relay.test",
+        .None => false,
+    }
+    assert sec_match
+
+    let ep_v6 = stealth_webhook.parse_stdlib_endpoint("http://[::1]:8080/chat")
+    assert ep_v6 is .None
+}
+
+test "parse_stdlib_http_response and decide_pooled_outcome" {
+    let hdrs: Vec<str> = ["Content-Type: text/event-stream\r\n", "Content-Length: 42\r\n", "\r\n"]
+    let resp = stealth_webhook.parse_stdlib_http_response("HTTP/1.1 200 OK\r\n", hdrs, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n")
+    assert resp.status == 200
+    assert resp.content_length is .Some(cl) && cl == 42
+    assert resp.parsed_json is .Some(_)
+
+    let skip = stealth_webhook.decide_pooled_outcome("https://r.test", true, true, 200, "{}")
+    assert skip.status == 0
+    assert skip.health_action == "skip"
+
+    let fail_c = stealth_webhook.decide_pooled_outcome("https://r.test", false, false, 0, "")
+    assert fail_c.status == 0
+    assert fail_c.health_action == "failure_connect"
+
+    let fail_h = stealth_webhook.decide_pooled_outcome("https://r.test", false, true, 502, "bad gateway")
+    assert fail_h.status == 502
+    assert fail_h.health_action == "failure_http"
+    assert fail_h.parsed_json is .None
+
+    let ok = stealth_webhook.decide_pooled_outcome("https://r.test", false, true, 200, "{\"ok\":true}")
+    assert ok.status == 200
+    assert ok.health_action == "success"
+    assert ok.parsed_json is .Some(_)
+}

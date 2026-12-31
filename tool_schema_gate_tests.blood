@@ -1,0 +1,28 @@
+/// Unit tests for `tool_schema_gate.blood`, pinning fail-closed schema validation,
+/// depth/size/item budgets, and UB-109 / UB-110 upstream parity.
+namespace tool_schema_gate_tests
+
+test "fail-closed non-dict schema/args and required/extra keys" {
+    assert tool_schema_gate.validate_tool_arguments_json("null", "{}") is .Some(e) && e == "tool has no declared parameter schema"
+    assert tool_schema_gate.validate_tool_arguments_json("{}", "[]") is .Some(e) && e == "must be a JSON object"
+    let schema = "{\"type\":\"object\",\"required\":[\"q\"],\"properties\":{\"q\":{\"type\":\"string\"}}}"
+    assert tool_schema_gate.validate_tool_arguments_json(schema, "{\"q\":\"ok\"}") is .None
+    assert tool_schema_gate.validate_tool_arguments_json(schema, "{}") is .Some(e) && e == "missing required argument 'q'"
+    assert tool_schema_gate.validate_tool_arguments_json(schema, "{\"q\":\"ok\",\"z\":1,\"a\":2}") is .Some(e) && e == "unexpected argument 'a' for 'tool'"
+}
+
+test "bool rejected for integer/number, and UB-109 bool bound parity" {
+    let s1 = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}}}"
+    assert tool_schema_gate.validate_tool_arguments_json(s1, "{\"n\":true}") is .Some(e) && e == "'n' must be an integer"
+    assert tool_schema_gate.validate_tool_arguments_json(s1, "{\"n\":1.0}") is .Some(e) && e == "'n' must be an integer"
+    assert tool_schema_gate.validate_tool_arguments_json(s1, "{\"n\":0}") is .Some(e) && e == "'n' must be >= 1"
+    let s_bool_bound = "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"minimum\":true}}}"
+    assert tool_schema_gate.validate_tool_arguments_json(s_bool_bound, "{\"x\":0}") is .Some(e) && e == "'x' must be >= True"
+}
+
+test "UB-110 nested object skips required and enforces depth 4" {
+    let s_nested = "{\"type\":\"object\",\"properties\":{\"obj\":{\"type\":\"object\",\"required\":[\"a\"],\"properties\":{\"a\":{\"type\":\"string\"}}}}}"
+    assert tool_schema_gate.validate_tool_arguments_json(s_nested, "{\"obj\":{}}") is .None
+    let s_deep = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"object\",\"properties\":{\"c\":{\"type\":\"object\",\"properties\":{\"d\":{\"type\":\"string\"}}}}}}}}}"
+    assert tool_schema_gate.validate_tool_arguments_json(s_deep, "{\"a\":{\"b\":{\"c\":{\"d\":\"x\"}}}}") is .Some(e) && e == "'a.b.c.d' exceeds the maximum nesting depth of 4"
+}

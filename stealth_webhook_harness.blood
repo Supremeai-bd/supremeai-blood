@@ -1,0 +1,247 @@
+/// Differential parity harness for `stealth_webhook.blood` vs
+/// `reference/python/gateway_pkg/stealth_webhook.py`.
+namespace stealth_webhook_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Str { value } => Option.Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let it = items.get(i).clone()
+                    match it {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn put_opt_str(mut w: std.json.Writer, key: str, val: Option<str>) {
+    match val {
+        .Some(s) => w.field_str(key, s),
+        .None => w.field_null(key),
+    }
+}
+
+priv fn dispatch(line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req: std.json.Value = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "normalize_target" {
+        let u = get_str(req, "url", "")
+        let res = stealth_webhook.normalize_target(u)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("url", res)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "assemble_sse_completion" {
+        let txt = get_str(req, "text", "")
+        let res = stealth_webhook.assemble_sse_completion(txt)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str(mut w, "json", res)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "parse_relay_response_body" {
+        let body = get_str(req, "body", "")
+        let res = stealth_webhook.parse_relay_response_body(body)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str(mut w, "json", res)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "parse_stdlib_endpoint" {
+        let u = get_str(req, "url", "")
+        let res = stealth_webhook.parse_stdlib_endpoint(u)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .None => w.field_bool("ok", false),
+            .Some(ep) => {
+                w.field_bool("ok", true)
+                w.field_str("full_url", ep.full_url)
+                w.field_str("host_port", ep.host_port)
+                w.field_str("host", ep.host)
+                w.field_i64("port", ep.port)
+                w.field_bool("secure", ep.secure)
+                w.field_str("path", ep.path)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_stdlib_http_request" {
+        let u = get_str(req, "url", "")
+        let sec = get_opt_str(req, "secret")
+        let body = get_str(req, "body", "")
+        let res = stealth_webhook.build_stdlib_http_request(u, sec, body)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        put_opt_str(mut w, "wire", res)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_pooled_headers" {
+        let sec = get_opt_str(req, "secret")
+        let hdrs = stealth_webhook.build_pooled_headers(sec)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("headers")
+        w.begin_array()
+        for i in 0..hdrs.len() {
+            w.begin_array()
+            w.str(hdrs[i].key)
+            w.str(hdrs[i].value)
+            w.end_array()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "parse_stdlib_http_response" {
+        let sl = get_str(req, "status_line", "")
+        let hl = get_str_list(req, "header_lines")
+        let body = get_str(req, "body", "")
+        let res = stealth_webhook.parse_stdlib_http_response(sl, hl, body)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("status", res.status)
+        match res.content_length {
+            .Some(cl) => w.field_i64("content_length", cl),
+            .None => w.field_null("content_length"),
+        }
+        put_opt_str(mut w, "parsed_json", res.parsed_json)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "decide_pooled_outcome" {
+        let u = get_str(req, "url", "")
+        let down = get_bool(req, "relay_down", false)
+        let ok = get_bool(req, "transport_ok", true)
+        let st = get_i64(req, "status", 200)
+        let body = get_str(req, "body", "")
+        let res = stealth_webhook.decide_pooled_outcome(u, down, ok, st, body)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("status", res.status)
+        put_opt_str(mut w, "parsed_json", res.parsed_json)
+        w.field_str("health_action", res.health_action)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
