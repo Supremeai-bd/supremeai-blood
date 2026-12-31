@@ -40,26 +40,6 @@ jobs:
           set -o pipefail
           blood lint 2>&1 | tee build/blood-lint.log
 
-      # TEMP debug: publish check and lint logs as annotations (readable via the REST API). Remove before merge.
-      - name: TEMP publish check and lint logs
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os, subprocess
-          info = subprocess.run(["bash", "-c", "ls -la build; pwd; git status --short | head -5"], capture_output=True, text=True).stdout
-          msgs = ["DIAG " + info]
-          for p in ["build/blood-check.log", "build/blood-lint.log"]:
-              if os.path.exists(p):
-                  txt = open(p, encoding="utf-8", errors="replace").read()
-                  keep = [l for l in txt.split("\n") if "advice" not in l and l.strip() != ""]
-                  msgs.append(p + " non-advice lines=" + str(len(keep)) + "\n" + "\n".join(keep)[:6000])
-              else:
-                  msgs.append(p + " MISSING")
-          for m in msgs:
-              esc = m.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print("::error title=debug::" + esc)
-          PY
-
       - name: Unit tests
         run: |
           set -o pipefail
