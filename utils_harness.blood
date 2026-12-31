@@ -98,7 +98,7 @@ priv fn feat_text(fs: Vec<platform_detect.Feature>) -> str {
 }
 
 priv fn info_line(p: platform_detect.PlatformInfo) -> str {
-    let region = match p.region.clone() {
+    let loc = match p.location.clone() {
         .Some(r) => r,
         .None => "-",
     }
@@ -109,7 +109,7 @@ priv fn info_line(p: platform_detect.PlatformInfo) -> str {
     let feats = feat_text(p.features.clone())
     let prod = plain_bool(p.is_production)
     let ext = plain_bool(p.has_external_url)
-    "plat=${p.platform}|prod=${prod}|host=${p.hostname}|region=${region}|ext=${ext}|url=${url}|feat=${feats}"
+    "plat=${p.platform}|prod=${prod}|host=${p.hostname}|region=${loc}|ext=${ext}|url=${url}|feat=${feats}"
 }
 
 priv fn bool_text(b: bool) -> str {
