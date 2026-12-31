@@ -1,0 +1,179 @@
+/// Port of `apps/gateway/service/auth_identity.py` (supremeai @ 9d5065c),
+/// composing `keygen.blood`:
+/// unified caller-identity resolution from HMAC-signed tokens (`Authorization: Bearer`,
+/// `X-SupremeAI-Key`, or `supremeai_guest_session` cookie).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-121 (`auth_identity.py:21-98`):
+///   (a) `resolve_user_id()` calls `verified_guest_claims()` on the guest cookie and then
+///       immediately delegates to `resolve_user_id_from_token()`, which calls `verify_key()`
+///       and `verified_guest_claims()` again (redundant triple HMAC/DB verification).
+///   (b) `extract_token()` calls `.strip()` before checking `startswith("bearer ")`,
+///       so `"Authorization: Bearer   "` strips to `"Bearer"` and falls back to
+///       `X-SupremeAI-Key`, and RFC-allowed tab-separated `"Bearer\t<tok>"` also falls back.
+///   (c) `is_registered_user_id()` accepts only lowercase UUIDs (`[a-f0-9]`), while
+///       `resolve_user_id_from_token()` accepts mixed-case `usr-<UUID>` and lowercases it;
+///       admin clients (`"admin"`, `"studio-admin"`, `"usr-admin-primary"`) bypass the
+///       32-hex entropy check.
+namespace auth_identity
+
+pub struct ResolveResult {
+    pub ok: bool,
+    pub user_id: str,
+    pub status: i64,
+    pub detail: str,
+}
+
+priv fn slice_bytes_str(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < sb.len() {
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Port of `is_registered_user_id(user_id)` — strictly lowercase UUID/hex (UB-121c).
+pub fn is_registered_user_id(user_id: str) -> bool {
+    if user_id == "usr-admin-primary" {
+        return true
+    }
+    let n = std.text.len(user_id)
+    if n == 16 && user_id.starts_with("usr-") {
+        return keygen.is_lower_hex_n(slice_bytes_str(user_id, 4, 16), 12)
+    }
+    keygen.is_uuid_36(user_id, false)
+}
+
+/// Port of `extract_token(request)` — reproduces UB-121(b).
+pub fn extract_token(auth_header: str, x_supremeai_key: str) -> str {
+    let auth = std.text.trim(auth_header)
+    if std.text.ascii_lower_str(auth).starts_with("bearer ") {
+        return std.text.trim(slice_bytes_str(auth, 7, std.text.len(auth)))
+    }
+    std.text.trim(x_supremeai_key)
+}
+
+/// Port of `verified_guest_claims(token)` — composes `keygen.verify_key`.
+pub fn verified_guest_claims(
+    token: str,
+    env: Vec<keygen.EnvPair>,
+    now_s: i64,
+    server_state: keygen.ServerState,
+) -> Option<keygen.VerifiedKey> {
+    let v_opt = keygen.verify_key(token, env, now_s, true, server_state)
+    let v = match move v_opt {
+        .Some(x) => move x,
+        .None => return Option.None,
+    }
+    let has_nonempty_exp = match v.exp {
+        .Some(e) => !e.is_empty(),
+        .None => false,
+    }
+    if v.client != "guest"
+        || v.quota != "guest"
+        || !has_nonempty_exp
+        || !keygen.is_lower_hex_n(v.entropy, 32)
+    {
+        return Option.None
+    }
+    Option.Some(move v)
+}
+
+priv fn ok_uid(move uid: str) -> ResolveResult {
+    ResolveResult { ok: true, user_id: move uid, status: 200, detail: "" }
+}
+
+priv fn err_401(detail: str) -> ResolveResult {
+    ResolveResult { ok: false, user_id: "", status: 401, detail: detail.clone() }
+}
+
+/// Port of `resolve_user_id_from_token(token, require_registered=False)`.
+pub fn resolve_user_id_from_token(
+    token: str,
+    require_registered: bool,
+    env: Vec<keygen.EnvPair>,
+    now_s: i64,
+    server_state: keygen.ServerState,
+) -> ResolveResult {
+    let v_opt = keygen.verify_key(token, env, now_s, true, server_state)
+    let client = ""
+    let entropy = ""
+    match move v_opt {
+        .Some(v) => {
+            client = std.text.trim(v.client)
+            entropy = move v.entropy
+        },
+        .None => {},
+    }
+
+    if client == "guest" {
+        let g_opt = verified_guest_claims(token, env, now_s, server_state)
+        match move g_opt {
+            .Some(g) => {
+                if !require_registered {
+                    let digest = keygen.sha256_hex("supremeai-guest-v1:${g.entropy}")
+                    return ok_uid("usr-guest-${digest}")
+                }
+            },
+            .None => {},
+        }
+        return err_401("A valid guest session or registered account is required.")
+    }
+
+    if client == "studio-admin" || client == "admin" || client == "usr-admin-primary" {
+        return ok_uid("usr-admin-primary")
+    }
+    if client == "api-key" {
+        return err_401("API keys cannot be used as user identities for private data.")
+    }
+
+    let n = std.text.len(client)
+    if n == 20 && client.starts_with("usr-usr-") {
+        let hex12 = slice_bytes_str(client, 8, 20)
+        if keygen.is_lower_hex_n(hex12, 12) {
+            return ok_uid(slice_bytes_str(client, 4, 20))
+        }
+    }
+    if n == 40 && client.starts_with("usr-") {
+        let uuid_part = slice_bytes_str(client, 4, 40)
+        if keygen.is_uuid_36(uuid_part, true) {
+            return ok_uid(std.text.ascii_lower_str(uuid_part))
+        }
+    }
+
+    if require_registered {
+        return err_401("Sign in with a registered Studio account.")
+    }
+    if client.is_empty()
+        || client == "usr-anonymous"
+        || client == "usr-guest"
+        || !keygen.is_lower_hex_n(entropy, 32)
+    {
+        return err_401("A verified user or guest session is required for private data.")
+    }
+    let digest = keygen.sha256_hex("supremeai-client-v1:${client}:${entropy}")
+    ok_uid("usr-client-${digest}")
+}
+
+/// Port of `resolve_user_id(request, require_registered=False)`.
+pub fn resolve_user_id(
+    auth_header: str,
+    x_supremeai_key: str,
+    guest_cookie: str,
+    require_registered: bool,
+    env: Vec<keygen.EnvPair>,
+    now_s: i64,
+    server_state: keygen.ServerState,
+) -> ResolveResult {
+    let token = extract_token(auth_header, x_supremeai_key)
+    if token.is_empty() {
+        token = std.text.trim(guest_cookie)
+        if verified_guest_claims(token, env, now_s, server_state) is .None {
+            return err_401("A verified user or guest session is required for private data.")
+        }
+    }
+    resolve_user_id_from_token(token, require_registered, env, now_s, server_state)
+}

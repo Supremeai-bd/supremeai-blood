@@ -1,0 +1,645 @@
+/// Port of `apps/gateway/service/{cache,ttl_cache,image_cache}.py` (supremeai @ 9d5065c):
+/// - `cache.py`: `MultiTierResponseCache` L1 LRU, `is_cacheable`, `build_key` (SHA-256 over
+///   sorted canonical JSON), Upstash Redis cluster discovery, and `stats`.
+/// - `ttl_cache.py`: `cache_get` / `cache_put` bounded wall-clock TTL store.
+/// - `image_cache.py`: `cache_enabled`, `cache_key`, and `PromptImageCache` bounded LRU.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-124 (`cache.py:48-76`):
+///   (a) `is_cacheable()` calls `float(temp)` directly — accepts `temperature: False`
+///       (`float(False) == 0.0`) as cacheable and raises unhandled `ValueError`/`TypeError`
+///       on non-numeric strings/lists/objects.
+///   (b) `is_cacheable()` looks up `"cache-control"` case-sensitively, so capitalized
+///       `"Cache-Control: no-store"` / `"no-cache"` headers are silently ignored!
+///   (c) `build_key()` hashes only `{messages, model, temperature: 0.0}` — omitting `tools`,
+///       `response_format`, `max_tokens`, `seed`, `top_p`, `stop`, and tenant identity.
+///   (d) `_active_redis_clusters()` accepts `"httpX://..."` (`url.startswith("http")`).
+/// - UB-125 (`ttl_cache.py:29-34`, `image_cache.py:32-35`):
+///   (a) `ttl_cache.cache_put()` evicts the oldest entry whenever `len(store) >= max_entries`
+///       BEFORE checking whether `key` already exists (updating an existing key at capacity
+///       evicts another entry), and crashes with `ValueError` when `max_entries <= 0` on empty store.
+///   (b) `image_cache.cache_key()` joins `f"{model}|{count}|{prompt}"` without escaping `|`,
+///       causing hash collisions such as `cache_key("2|x", "a", 1) == cache_key("x", "a|1", 2)`.
+namespace gateway_caches
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct HeaderPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct CacheableResult {
+    pub ok: bool,
+    pub exc: str,
+    pub cacheable: bool,
+}
+
+pub struct L1Entry {
+    pub key: str,
+    pub expires_at: f64,
+    pub value: str,
+}
+
+pub struct ResponseCache {
+    pub max_l1_size: i64,
+    pub ttl_seconds: f64,
+    pub entries: Vec<L1Entry>,
+    pub hits: i64,
+    pub misses: i64,
+}
+
+pub struct TtlEntry {
+    pub key: str,
+    pub stored_at: f64,
+    pub value: str,
+}
+
+pub struct TtlStore {
+    pub entries: Vec<TtlEntry>,
+}
+
+pub struct ImageEntry {
+    pub key: str,
+    pub images: Vec<str>,
+}
+
+pub struct PromptImageCache {
+    pub max_entries: i64,
+    pub entries: Vec<ImageEntry>,
+    pub hits: i64,
+    pub misses: i64,
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers (hex, sha256, sorting, Python JSON dumps)
+// ---------------------------------------------------------------------------
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+priv fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let digest = std.crypto.sha256(sb)
+    let out: Vec<u8> = []
+    for i in 0..32 {
+        let b = digest[i]
+        out.push(hex_char(b >> 4u8))
+        out.push(hex_char(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn env_get(env: Vec<EnvPair>, name: str) -> str {
+    for i in 0u64..env.len() {
+        if env[i].name == name {
+            return env[i].value.clone()
+        }
+    }
+    ""
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let end = sb.len()
+    while end > 0 && sb[end - 1] == '/' {
+        end = end - 1
+    }
+    let out: Vec<u8> = []
+    for i in 0u64..end {
+        out.push(sb[i])
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn str_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+/// Encodes a JSON string matching Python `json.dumps(s, ensure_ascii=False)`.
+priv fn py_json_str(s: str) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    out.push('"')
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        if b == '"' {
+            out.push('\\')
+            out.push('"')
+        } else if b == '\\' {
+            out.push('\\')
+            out.push('\\')
+        } else if b == 8u8 {
+            out.push('\\')
+            out.push('b')
+        } else if b == 12u8 {
+            out.push('\\')
+            out.push('f')
+        } else if b == 10u8 {
+            out.push('\\')
+            out.push('n')
+        } else if b == 13u8 {
+            out.push('\\')
+            out.push('r')
+        } else if b == 9u8 {
+            out.push('\\')
+            out.push('t')
+        } else if b < 32u8 {
+            out.push('\\')
+            out.push('u')
+            out.push('0')
+            out.push('0')
+            out.push(hex_char(b >> 4u8))
+            out.push(hex_char(b & 15u8))
+        } else {
+            out.push(b)
+        }
+    }
+    out.push('"')
+    std.text.from_utf8_lossy(out)
+}
+
+/// Serializes `std.json.Value` matching Python `json.dumps(v, sort_keys=True, ensure_ascii=False)`.
+pub fn py_json_dumps_sorted(v: std.json.Value) -> str {
+    match v {
+        .Null => "null",
+        .Bool { value } => if value { "true" } else { "false" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => py_json_str(value),
+        .List { items } => {
+            let out = "["
+            for i in 0u64..items.len() {
+                if i > 0 {
+                    out.push(", ")
+                }
+                out.push(py_json_dumps_sorted(items.get(i)))
+            }
+            out.push("]")
+            move out
+        },
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            // Deduplicate preserving last value per key, then sort keys ascending
+            let idx_order: Vec<u64> = []
+            for i in 0u64..n {
+                let replaced = false
+                for j in 0u64..idx_order.len() {
+                    if keys.get(idx_order[j]) == keys.get(i) {
+                        idx_order[j] = i
+                        replaced = true
+                        break
+                    }
+                }
+                if !replaced {
+                    idx_order.push(i)
+                }
+            }
+            let m = idx_order.len()
+            let p: u64 = 1
+            while p < m {
+                let q = p
+                while q > 0 && str_lt(keys.get(idx_order[q]), keys.get(idx_order[q - 1])) {
+                    let tmp = idx_order[q - 1]
+                    idx_order[q - 1] = idx_order[q]
+                    idx_order[q] = tmp
+                    q = q - 1
+                }
+                p = p + 1
+            }
+            let out = "{"
+            for j in 0u64..m {
+                if j > 0 {
+                    out.push(", ")
+                }
+                let orig = idx_order[j]
+                out.push(py_json_str(keys.get(orig)))
+                out.push(": ")
+                out.push(py_json_dumps_sorted(values.get(orig)))
+            }
+            out.push("}")
+            move out
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. MultiTierResponseCache (`cache.py`)
+// ---------------------------------------------------------------------------
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            try {
+                std.num.parse_f64(value.text)? != 0.0
+            } catch {
+                std.Malformed { .. } => true,
+            }
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+/// Port of `MultiTierResponseCache.is_cacheable(body, headers)` — reproduces UB-124(a/b).
+pub fn response_is_cacheable(body: std.json.Value, headers: Vec<HeaderPair>) -> CacheableResult {
+    match obj_get(body, "stream") {
+        .Some(sv) => {
+            if is_py_truthy(sv) {
+                return CacheableResult { ok: true, exc: "", cacheable: false }
+            }
+        },
+        .None => {},
+    }
+    let temp_opt = obj_get(body, "temperature")
+    match move temp_opt {
+        .None => return CacheableResult { ok: true, exc: "", cacheable: false },
+        .Some(tv) => match tv {
+            .Null => return CacheableResult { ok: true, exc: "", cacheable: false },
+            // UB-124(a): float(False) == 0.0 -> cacheable!
+            .Bool { value } => {
+                if value {
+                    return CacheableResult { ok: true, exc: "", cacheable: false }
+                }
+            },
+            .Number { value } => {
+                let f = try {
+                    std.num.parse_f64(value.text)?
+                } catch {
+                    std.Malformed { .. } => return CacheableResult { ok: false, exc: "ValueError", cacheable: false },
+                }
+                if f != 0.0 {
+                    return CacheableResult { ok: true, exc: "", cacheable: false }
+                }
+            },
+            .Str { value } => {
+                let t = std.text.trim(value)
+                if t.is_empty() {
+                    return CacheableResult { ok: false, exc: "ValueError", cacheable: false }
+                }
+                let f = try {
+                    std.num.parse_f64(t)?
+                } catch {
+                    std.Malformed { .. } => return CacheableResult { ok: false, exc: "ValueError", cacheable: false },
+                }
+                if f != 0.0 {
+                    return CacheableResult { ok: true, exc: "", cacheable: false }
+                }
+            },
+            .List { .. } | .Object { .. } => {
+                return CacheableResult { ok: false, exc: "TypeError", cacheable: false }
+            },
+        },
+    }
+    // UB-124(b): exact case-sensitive lookup for `"cache-control"`!
+    for h in headers {
+        if h.name == "cache-control" {
+            let low = std.text.ascii_lower_str(h.value)
+            if std.text.contains(low, "no-cache") || std.text.contains(low, "no-store") {
+                return CacheableResult { ok: true, exc: "", cacheable: false }
+            }
+        }
+    }
+    CacheableResult { ok: true, exc: "", cacheable: true }
+}
+
+/// Port of `MultiTierResponseCache.build_key(body)` — reproduces UB-124(c).
+pub fn response_build_key(body: std.json.Value) -> str {
+    let msgs_json = match obj_get(body, "messages") {
+        .Some(mv) => py_json_dumps_sorted(mv),
+        .None => "[]",
+    }
+    let model_json = match obj_get(body, "model") {
+        .Some(mv) => py_json_dumps_sorted(mv),
+        .None => "\"auto\"",
+    }
+    let canonical = "{\"messages\": ${msgs_json}, \"model\": ${model_json}, \"temperature\": 0.0}"
+    let digest = sha256_hex(canonical)
+    "supremeai:resp:${digest}"
+}
+
+priv fn check_redis_tier(env: Vec<EnvPair>, url_key: str, tok_key: str) -> bool {
+    let url = rstrip_slashes(std.text.trim(env_get(env, url_key)))
+    let tok = std.text.trim(env_get(env, tok_key))
+    // UB-124(d): `url.startswith("http")`
+    url.starts_with("http") && std.text.len(tok) >= 8
+}
+
+pub fn active_redis_cluster_count(env: Vec<EnvPair>) -> i64 {
+    let count: i64 = 0
+    if check_redis_tier(env, "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN") {
+        count = count + 1
+    }
+    if check_redis_tier(env, "UPSTASH_REDIS_SECONDARY_REST_URL", "UPSTASH_REDIS_SECONDARY_REST_TOKEN") {
+        count = count + 1
+    }
+    if check_redis_tier(env, "UPSTASH_REDIS_TERTIARY_REST_URL", "UPSTASH_REDIS_TERTIARY_REST_TOKEN") {
+        count = count + 1
+    }
+    if check_redis_tier(env, "UPSTASH_REDIS_QUATERNARY_REST_URL", "UPSTASH_REDIS_QUATERNARY_REST_TOKEN") {
+        count = count + 1
+    }
+    if check_redis_tier(env, "UPSTASH_REDIS_QUINARY_REST_URL", "UPSTASH_REDIS_QUINARY_REST_TOKEN") {
+        count = count + 1
+    }
+    count
+}
+
+pub fn ResponseCache.new(max_l1_size: i64, ttl_seconds: f64) -> ResponseCache {
+    ResponseCache {
+        max_l1_size: max_l1_size,
+        ttl_seconds: ttl_seconds,
+        entries: [],
+        hits: 0,
+        misses: 0,
+    }
+}
+
+priv fn remove_l1_at(mut rc: ResponseCache, idx: u64) -> L1Entry {
+    let removed = L1Entry {
+        key: rc.entries[idx].key.clone(),
+        expires_at: rc.entries[idx].expires_at,
+        value: rc.entries[idx].value.clone(),
+    }
+    let kept: Vec<L1Entry> = []
+    for i in 0u64..rc.entries.len() {
+        if i != idx {
+            kept.push(L1Entry {
+                key: rc.entries[i].key.clone(),
+                expires_at: rc.entries[i].expires_at,
+                value: rc.entries[i].value.clone(),
+            })
+        }
+    }
+    rc.entries = move kept
+    move removed
+}
+
+pub fn ResponseCache.get_l1(mut rc: ResponseCache, key: str, now: f64) -> Option<str> {
+    let found: Option<u64> = Option.None
+    for i in 0u64..rc.entries.len() {
+        if rc.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            let entry = remove_l1_at(mut rc, idx)
+            if entry.expires_at > now {
+                let val = entry.value.clone()
+                rc.entries.push(move entry)
+                rc.hits = rc.hits + 1
+                return Option.Some(move val)
+            }
+            rc.misses = rc.misses + 1
+            Option.None
+        },
+        .None => {
+            rc.misses = rc.misses + 1
+            Option.None
+        },
+    }
+}
+
+pub fn ResponseCache.set_l1(mut rc: ResponseCache, key: str, value: str, has_ttl: bool, ttl_s: f64, now: f64) {
+    let eff_ttl = if has_ttl { ttl_s } else { rc.ttl_seconds }
+    let found: Option<u64> = Option.None
+    for i in 0u64..rc.entries.len() {
+        if rc.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            let _ = remove_l1_at(mut rc, idx)
+        },
+        .None => {},
+    }
+    rc.entries.push(L1Entry {
+        key: key.clone(),
+        expires_at: now + eff_ttl,
+        value: value.clone(),
+    })
+    let cap: u64 = if rc.max_l1_size <= 0 { 0u64 } else { rc.max_l1_size.to_u64() }
+    while rc.entries.len() > cap {
+        let _ = remove_l1_at(mut rc, 0)
+    }
+}
+
+pub fn ResponseCache.hit_ratio_str(rc: ResponseCache) -> str {
+    let total = rc.hits + rc.misses
+    if total <= 0 {
+        return "0.0000"
+    }
+    let ratio = rc.hits.to_f64() / total.to_f64()
+    std.text.fmt_f64_fixed_ties_even(ratio, 4u64)
+}
+
+// ---------------------------------------------------------------------------
+// 2. ttl_cache (`ttl_cache.py`)
+// ---------------------------------------------------------------------------
+
+pub fn TtlStore.new() -> TtlStore {
+    TtlStore { entries: [] }
+}
+
+priv fn remove_ttl_at(mut ts: TtlStore, idx: u64) {
+    let kept: Vec<TtlEntry> = []
+    for i in 0u64..ts.entries.len() {
+        if i != idx {
+            kept.push(TtlEntry {
+                key: ts.entries[i].key.clone(),
+                stored_at: ts.entries[i].stored_at,
+                value: ts.entries[i].value.clone(),
+            })
+        }
+    }
+    ts.entries = move kept
+}
+
+pub fn TtlStore.get(mut ts: TtlStore, ttl_seconds: f64, key: str, now: f64) -> Option<str> {
+    let found: Option<u64> = Option.None
+    for i in 0u64..ts.entries.len() {
+        if ts.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            if now - ts.entries[idx].stored_at > ttl_seconds {
+                remove_ttl_at(mut ts, idx)
+                return Option.None
+            }
+            Option.Some(ts.entries[idx].value.clone())
+        },
+        .None => Option.None,
+    }
+}
+
+/// Port of `ttl_cache.cache_put()` — reproduces UB-125(a): evicts BEFORE checking if `key`
+/// already exists, and signals `false` (`ValueError`) when `max_entries <= 0` on empty store.
+pub fn TtlStore.put(mut ts: TtlStore, max_entries: i64, key: str, value: str, now: f64) -> bool {
+    let cap: u64 = if max_entries <= 0 { 0u64 } else { max_entries.to_u64() }
+    if max_entries <= 0 || ts.entries.len() >= cap {
+        if ts.entries.is_empty() {
+            return false
+        }
+        let oldest_idx: u64 = 0
+        for i in 1u64..ts.entries.len() {
+            if ts.entries[i].stored_at < ts.entries[oldest_idx].stored_at {
+                oldest_idx = i
+            }
+        }
+        remove_ttl_at(mut ts, oldest_idx)
+    }
+    let found: Option<u64> = Option.None
+    for i in 0u64..ts.entries.len() {
+        if ts.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            ts.entries[idx].stored_at = now
+            ts.entries[idx].value = value.clone()
+        },
+        .None => {
+            ts.entries.push(TtlEntry { key: key.clone(), stored_at: now, value: value.clone() })
+        },
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// 3. image_cache (`image_cache.py`)
+// ---------------------------------------------------------------------------
+
+pub fn image_cache_enabled(env: Vec<EnvPair>) -> bool {
+    let v = std.text.ascii_lower_str(std.text.trim(env_get(env, "SUPREMEAI_IMAGE_CACHE_ENABLED")))
+    v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+/// Port of `image_cache.cache_key(prompt, model, count)` — reproduces UB-125(b).
+pub fn image_cache_key(prompt: str, model: str, count: i64) -> str {
+    sha256_hex("${model}|${count}|${prompt}")
+}
+
+pub fn PromptImageCache.new(max_entries: i64) -> PromptImageCache {
+    let eff = if max_entries < 1 { 1 } else { max_entries }
+    PromptImageCache { max_entries: eff, entries: [], hits: 0, misses: 0 }
+}
+
+priv fn clone_str_vec(xs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in xs {
+        out.push(s.clone())
+    }
+    move out
+}
+
+priv fn remove_img_at(mut ic: PromptImageCache, idx: u64) -> ImageEntry {
+    let removed = ImageEntry {
+        key: ic.entries[idx].key.clone(),
+        images: clone_str_vec(ic.entries[idx].images),
+    }
+    let kept: Vec<ImageEntry> = []
+    for i in 0u64..ic.entries.len() {
+        if i != idx {
+            kept.push(ImageEntry {
+                key: ic.entries[i].key.clone(),
+                images: clone_str_vec(ic.entries[i].images),
+            })
+        }
+    }
+    ic.entries = move kept
+    move removed
+}
+
+pub fn PromptImageCache.get(mut ic: PromptImageCache, key: str) -> Option<Vec<str>> {
+    let found: Option<u64> = Option.None
+    for i in 0u64..ic.entries.len() {
+        if ic.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            let entry = remove_img_at(mut ic, idx)
+            let imgs = clone_str_vec(entry.images)
+            ic.entries.push(move entry)
+            ic.hits = ic.hits + 1
+            Option.Some(move imgs)
+        },
+        .None => {
+            ic.misses = ic.misses + 1
+            Option.None
+        },
+    }
+}
+
+pub fn PromptImageCache.put(mut ic: PromptImageCache, key: str, images: Vec<str>) {
+    if images.is_empty() {
+        return
+    }
+    let found: Option<u64> = Option.None
+    for i in 0u64..ic.entries.len() {
+        if ic.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    match found {
+        .Some(idx) => {
+            let _ = remove_img_at(mut ic, idx)
+        },
+        .None => {},
+    }
+    ic.entries.push(ImageEntry { key: key.clone(), images: clone_str_vec(images) })
+    let cap = ic.max_entries.to_u64()
+    while ic.entries.len() > cap {
+        let _ = remove_img_at(mut ic, 0)
+    }
+}
+
+pub fn PromptImageCache.clear(mut ic: PromptImageCache) {
+    let empty: Vec<ImageEntry> = []
+    ic.entries = move empty
+    ic.hits = 0
+    ic.misses = 0
+}

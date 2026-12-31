@@ -1,0 +1,447 @@
+/// Port of `apps/gateway/service/keygen.py` (supremeai @ 9d5065c):
+/// Sovereign HMAC-SHA256 API-key & session-token generator and verifier using
+/// native `std.crypto.hmac_sha256`.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-120 (`keygen.py:24-35, 48-55, 84-156`):
+///   (a) `get_signing_secret()` checks `os.getenv("SUPREMEAI_MASTER_KEY") or ...`
+///       without `.strip()`, so whitespace-only `"   "` is accepted as the HMAC
+///       key and shadows `API_KEY_SIGNING_SECRET`.
+///   (b) `verify_key()` accepts `check_server_state=True` session tokens without
+///       an `.exp` claim whenever not in production/staging (bypassing durable
+///       session revocation in dev/local), and parses `exp_claim` via Python
+///       `int()` (accepting leading `+`, whitespace, and `_` separators).
+///   (c) `generate_key()` filters client/quota with Unicode `c.isalnum()` and
+///       `verify_key()` never validates `random_entropy` hex shape.
+namespace keygen
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct ServerState {
+    pub db_error: bool,
+    pub active_session: bool,
+    pub has_api_key_auth: bool,
+    pub api_key_type: str,
+}
+
+pub struct KeyGenResult {
+    pub ok: bool,
+    pub key: str,
+    pub err_kind: str,
+}
+
+pub struct VerifiedKey {
+    pub valid: bool,
+    pub client: str,
+    pub quota: str,
+    pub entropy: str,
+    pub key: str,
+    pub exp: Option<str>,
+    pub has_api_key_auth: bool,
+    pub api_key_type: str,
+}
+
+// ---------------------------------------------------------------------------
+// Hex & HMAC-SHA256 helpers
+// ---------------------------------------------------------------------------
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+priv fn bytes32_to_hex(digest: [u8; 32]) -> str {
+    let out: Vec<u8> = []
+    for i in 0..32 {
+        let b = digest[i]
+        out.push(hex_char(b >> 4u8))
+        out.push(hex_char(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+pub fn hmac_sha256_hex(secret: str, payload: str) -> str {
+    let kb: [u8] = secret
+    let mb: [u8] = payload
+    bytes32_to_hex(std.crypto.hmac_sha256(kb, mb))
+}
+
+pub fn sha256_hex(payload: str) -> str {
+    let mb: [u8] = payload
+    bytes32_to_hex(std.crypto.sha256(mb))
+}
+
+priv fn ct_eq_str(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    if ab.len() != bb.len() {
+        return false
+    }
+    let diff: u8 = 0u8
+    for i in 0u64..ab.len() {
+        diff = diff | (ab[i] ^ bb[i])
+    }
+    diff == 0u8
+}
+
+// ---------------------------------------------------------------------------
+// Environment helpers
+// ---------------------------------------------------------------------------
+
+priv fn env_get(env: Vec<EnvPair>, name: str) -> str {
+    for i in 0u64..env.len() {
+        if env[i].name == name {
+            return env[i].value.clone()
+        }
+    }
+    ""
+}
+
+/// Port of `get_signing_secret()` — reproduces UB-120(a) (no `.strip()`).
+pub fn get_signing_secret(env: Vec<EnvPair>) -> Option<str> {
+    let s1 = env_get(env, "SUPREMEAI_MASTER_KEY")
+    if !s1.is_empty() {
+        return Option.Some(move s1)
+    }
+    let s2 = env_get(env, "API_KEY_SIGNING_SECRET")
+    if !s2.is_empty() {
+        return Option.Some(move s2)
+    }
+    let s3 = env_get(env, "JWT_SECRET")
+    if !s3.is_empty() {
+        return Option.Some(move s3)
+    }
+    Option.None
+}
+
+priv fn is_prod_val(v: str) -> bool {
+    let low = std.text.ascii_lower_str(std.text.trim(v))
+    low == "production" || low == "prod" || low == "staging"
+}
+
+pub fn is_production_environment(env: Vec<EnvPair>) -> bool {
+    is_prod_val(env_get(env, "ENV"))
+        || is_prod_val(env_get(env, "ENVIRONMENT"))
+        || is_prod_val(env_get(env, "SUPREMEAI_ENV"))
+        || is_prod_val(env_get(env, "APP_ENV"))
+}
+
+pub fn requires_server_record(client_name: str) -> str {
+    if client_name == "api-key" {
+        return "api-key"
+    }
+    if client_name == "admin"
+        || client_name == "studio-admin"
+        || client_name == "usr-admin-primary"
+        || client_name.starts_with("usr-")
+    {
+        return "session"
+    }
+    ""
+}
+
+// ---------------------------------------------------------------------------
+// Pattern & sanitization helpers
+// ---------------------------------------------------------------------------
+
+priv fn is_hex_byte(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+priv fn is_lower_hex_byte(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+}
+
+pub fn is_lower_hex_n(s: str, expected_len: u64) -> bool {
+    let sb: [u8] = s
+    if sb.len() != expected_len {
+        return false
+    }
+    for i in 0u64..expected_len {
+        if !is_lower_hex_byte(sb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn is_uuid_36(s: str, allow_upper: bool) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 36 {
+        return false
+    }
+    for i in 0u64..36 {
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if sb[i] != '-' {
+                return false
+            }
+        } else {
+            let ok = if allow_upper { is_hex_byte(sb[i]) } else { is_lower_hex_byte(sb[i]) }
+            if !ok {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn is_usr_uuid(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 40 {
+        return false
+    }
+    if sb[0] != 'u' || sb[1] != 's' || sb[2] != 'r' || sb[3] != '-' {
+        return false
+    }
+    let tail: Vec<u8> = []
+    for i in 4u64..40 {
+        tail.push(sb[i])
+    }
+    is_uuid_36(std.text.from_utf8_lossy(tail), true)
+}
+
+priv fn is_py_alnum(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    if cp < 128u32 {
+        let b = cp.to_u8()
+        return std.text.is_ascii_alnum(b)
+    }
+    if (cp >= 0x09BEu32 && cp <= 0x09CCu32) || cp == 0x0981u32 || cp == 0x0982u32 || cp == 0x0983u32 || cp == 0x09CDu32 || cp == 0x09D7u32 {
+        return false
+    }
+    if cp >= 0x0300u32 && cp <= 0x036Fu32 {
+        return false
+    }
+    std.text.is_alphanumeric(ch)
+}
+
+priv fn clean_ident(s: str, max_chars: u64, fallback: str) -> str {
+    let out = ""
+    let count: u64 = 0
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        if count >= max_chars {
+            break
+        }
+        let cp: u32 = ch
+        if is_py_alnum(ch) || cp == 45u32 || cp == 95u32 {
+            std.text.push_char(mut out, ch)
+            count = count + 1
+        }
+    }
+    if out.is_empty() {
+        return fallback.clone()
+    }
+    move out
+}
+
+// ---------------------------------------------------------------------------
+// generate_key
+// ---------------------------------------------------------------------------
+
+pub fn generate_key(
+    client_name: str,
+    quota: str,
+    has_ttl: bool,
+    ttl_is_valid_int: bool,
+    ttl_seconds: i64,
+    entropy_hex: str,
+    now_s: i64,
+    env: Vec<EnvPair>,
+) -> KeyGenResult {
+    let limit: u64 = if is_usr_uuid(client_name) { 40 } else { 20 }
+    let clean_name = clean_ident(client_name, limit, "client")
+    let clean_quota = clean_ident(quota, 15, "standard")
+    let payload = "${clean_name}.${clean_quota}.${entropy_hex}"
+    if has_ttl {
+        if !ttl_is_valid_int || ttl_seconds <= 0 {
+            return KeyGenResult { ok: false, key: "", err_kind: "ValueError" }
+        }
+        let exp = now_s + ttl_seconds
+        payload = "${payload}.${exp}"
+    }
+    let sec_opt = get_signing_secret(env)
+    let secret = match move sec_opt {
+        .Some(s) => move s,
+        .None => return KeyGenResult { ok: false, key: "", err_kind: "RuntimeError" },
+    }
+    let sig = hmac_sha256_hex(secret, payload)
+    KeyGenResult {
+        ok: true,
+        key: "sk-supreme-${payload}-${sig}",
+        err_kind: "",
+    }
+}
+
+// ---------------------------------------------------------------------------
+// verify_key
+// ---------------------------------------------------------------------------
+
+priv fn slice_bytes_str(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < sb.len() {
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn find_last_dash(s: str) -> Option<u64> {
+    let sb: [u8] = s
+    let i = sb.len()
+    while i > 0 {
+        i = i - 1
+        if sb[i] == '-' {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+/// Parses Python `int(s)` for base-10 ASCII strings (trim, optional sign, single `_` separators).
+priv fn parse_py_int(raw: str) -> Option<i64> {
+    let s = std.text.trim(raw)
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return Option.None
+    }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    if sb[0] == '+' || sb[0] == '-' {
+        out.push(sb[0])
+        i = 1
+    }
+    if i >= sb.len() {
+        return Option.None
+    }
+    let prev_us = false
+    let digit_count: u64 = 0
+    while i < sb.len() {
+        let b = sb[i]
+        if std.text.is_ascii_digit(b) {
+            out.push(b)
+            prev_us = false
+            digit_count = digit_count + 1
+        } else if b == '_' {
+            if digit_count == 0 || prev_us || i + 1 >= sb.len() {
+                return Option.None
+            }
+            prev_us = true
+        } else {
+            return Option.None
+        }
+        i = i + 1
+    }
+    if digit_count == 0 || prev_us {
+        return Option.None
+    }
+    let cleaned = std.text.from_utf8_lossy(out)
+    try {
+        Option.Some(std.text.parse_i64(cleaned)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+pub fn verify_key(
+    key: str,
+    env: Vec<EnvPair>,
+    now_s: i64,
+    check_server_state: bool,
+    server_state: ServerState,
+) -> Option<VerifiedKey> {
+    if key.is_empty() || !key.starts_with("sk-supreme-") {
+        return Option.None
+    }
+    let raw = slice_bytes_str(key, 11, std.text.len(key))
+    let dash_opt = find_last_dash(raw)
+    let dash = match dash_opt {
+        .Some(pos) => pos,
+        .None => return Option.None,
+    }
+    let payload = slice_bytes_str(raw, 0, dash)
+    let provided_sig = slice_bytes_str(raw, dash + 1, std.text.len(raw))
+
+    let parts = payload.split(".")
+    if parts.len() != 3 && parts.len() != 4 {
+        return Option.None
+    }
+    let client_name = parts[0].clone()
+    let quota = parts[1].clone()
+    let random_entropy = parts[2].clone()
+    let exp_claim: Option<str> = if parts.len() == 4 {
+        Option.Some(parts[3].clone())
+    } else {
+        Option.None
+    }
+
+    let sec_opt = get_signing_secret(env)
+    let secret = match move sec_opt {
+        .Some(s) => move s,
+        .None => return Option.None,
+    }
+    let full_sig = hmac_sha256_hex(secret, payload)
+    if !ct_eq_str(provided_sig, full_sig) {
+        return Option.None
+    }
+
+    let has_exp = match exp_claim {
+        .Some(_) => true,
+        .None => false,
+    }
+    match exp_claim {
+        .Some(ec) => {
+            match parse_py_int(ec) {
+                .Some(exp_val) => {
+                    if exp_val <= now_s {
+                        return Option.None
+                    }
+                },
+                .None => return Option.None,
+            }
+        },
+        .None => {},
+    }
+
+    let registry_kind = requires_server_record(client_name)
+    let has_api_key_auth = false
+    let api_key_type = ""
+    if check_server_state && !registry_kind.is_empty() {
+        if !has_exp {
+            if registry_kind == "api-key" || is_production_environment(env) {
+                return Option.None
+            }
+        } else {
+            if server_state.db_error {
+                return Option.None
+            }
+            if registry_kind == "api-key" {
+                if !server_state.has_api_key_auth {
+                    return Option.None
+                }
+                has_api_key_auth = true
+                api_key_type = server_state.api_key_type.clone()
+            } else {
+                if !server_state.active_session {
+                    return Option.None
+                }
+            }
+        }
+    }
+
+    Option.Some(VerifiedKey {
+        valid: true,
+        client: move client_name,
+        quota: move quota,
+        entropy: move random_entropy,
+        key: key.clone(),
+        exp: move exp_claim,
+        has_api_key_auth: has_api_key_auth,
+        api_key_type: move api_key_type,
+    })
+}

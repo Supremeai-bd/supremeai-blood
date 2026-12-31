@@ -1,0 +1,33 @@
+/// Unit tests for `key_type_policy.blood`.
+namespace key_type_policy_tests
+
+test "parse_catalog validates schema_version, unknown fields, serving/train lanes, and UB-122a" {
+    let valid_json = "{\"schema_version\":\"gateway-key-types/1\",\"types\":{\"unified\":{\"lane\":\"serving\",\"scopes\":[\"chat\",\"models\"],\"models\":[\"supreme-spark\",\" supreme-spark \"],\"rate_limit\":{\"max_requests\":60,\"window_seconds\":60}},\"train\":{\"lane\":\"train\",\"scopes\":[\"models\"],\"models\":[]}}}"
+    let cat = key_type_policy.parse_catalog(valid_json)
+    assert cat.ok
+    // UB-122(a): duplicate check happens BEFORE strip -> both kept!
+    assert cat.entries[0].models.len() == 2
+
+    // Bad schema version fails closed
+    assert !key_type_policy.parse_catalog("{\"schema_version\":\"v2\",\"types\":{}}").ok
+    // Unknown field rejected
+    assert !key_type_policy.parse_catalog("{\"schema_version\":\"gateway-key-types/1\",\"types\":{\"a\":{\"scopes\":[\"chat\"],\"models\":[\"m\"],\"extra\":1}}}").ok
+    // Bool rate_limit rejected
+    assert !key_type_policy.parse_catalog("{\"schema_version\":\"gateway-key-types/1\",\"types\":{\"a\":{\"scopes\":[\"chat\"],\"models\":[\"m\"],\"rate_limit\":{\"max_requests\":true}}}}").ok
+}
+
+test "enforce_model_permission enforces 403/503 and reproduces UB-122b/c" {
+    let json = "{\"schema_version\":\"gateway-key-types/1\",\"types\":{\"coding\":{\"lane\":\"serving\",\"scopes\":[\"chat\"],\"models\":[\"code-1\"]},\"train\":{\"lane\":\"train\",\"scopes\":[\"models\"],\"models\":[]}}}"
+    let cat = key_type_policy.parse_catalog(json)
+    assert key_type_policy.enforce_model_permission(cat, Option.Some("coding"), true, false, "code-1").allowed
+    let d1 = key_type_policy.enforce_model_permission(cat, Option.Some("coding"), true, false, "ultra-9")
+    assert !d1.allowed && d1.status == 403
+    // UB-122(b): _tool_iteration in body bypasses enforcement even for train-lane key!
+    assert key_type_policy.enforce_model_permission(cat, Option.Some("train"), true, true, "ultra-9").allowed
+    // UB-122(c): empty model passes through even for train-lane key!
+    assert key_type_policy.enforce_model_permission(cat, Option.Some("train"), true, false, "   ").allowed
+    // Corrupt catalog returns honest 503
+    let bad_cat = key_type_policy.parse_catalog("{}")
+    let d2 = key_type_policy.enforce_model_permission(bad_cat, Option.Some("coding"), true, false, "code-1")
+    assert !d2.allowed && d2.status == 503
+}

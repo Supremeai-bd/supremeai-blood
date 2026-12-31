@@ -1,0 +1,33 @@
+/// Unit tests for `gateway_helpers.blood` (`branding`, `openai_input`, `fallback_errors`, `logging_ring`).
+namespace gateway_helpers_tests
+
+test "branding and openai_input reproduce UB-126" {
+    // UB-126(a): "pro" inside "production" triggers Ultra; google-gpt matches ge before gp
+    let b = gateway_helpers.build_brand("a", "google-gpt", "llama-3.1-production", false)
+    assert b.engine == "ge"
+    assert b.tier == "Ultra"
+    assert b.label == "SupremeAI a.ge Ultra"
+
+    // UB-126(b): empty string and [""] accepted despite "non-empty string" error message
+    let r1 = gateway_helpers.normalize_text_inputs(std.json.Value.parse("\"\"")?)
+    assert r1.ok && r1.items.len() == 1 && r1.items[0] == ""
+    let r2 = gateway_helpers.normalize_text_inputs(std.json.Value.parse("[]")?)
+    assert !r2.ok
+}
+
+test "fallback_errors and logging_ring reproduce UB-127" {
+    // UB-127(a): limit=-1 drops only last; True -> "True"; 0 dropped
+    let pv = std.json.Value.parse("[\"groq\", true, 0, \"bad space\", \"gemini\"]")?
+    let kept = gateway_helpers.sanitize_tried_providers(pv, -1)
+    assert kept.len() == 2 && kept[0] == "groq" && kept[1] == "True"
+
+    // UB-127(b): get_logs(limit=0) returns ALL items; limit=-1 skips first!
+    let ring = gateway_helpers.LogRing.new(3u64)
+    ring.emit(1000, "INFO", "gw", "first", "0001")
+    ring.emit(2000, "ERROR", "gw", "second", "0002")
+    ring.emit(3000, "INFO", "auth", "third", "0003")
+    let all0 = ring.get_logs(0, "", "")
+    assert all0.len() == 3
+    let neg1 = ring.get_logs(-1, "", "")
+    assert neg1.len() == 2 && neg1[0].message == "second"
+}

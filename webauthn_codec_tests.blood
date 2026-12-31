@@ -1,0 +1,50 @@
+/// Unit tests for `webauthn_codec.blood`.
+namespace webauthn_codec_tests
+
+test "cbor_decode decodes primitives, containers, UB-123b key collision, and enforces limits" {
+    // {1: "a", true: "b"} -> UB-123b collapses into single entry {1: "b"}
+    let b1 = webauthn_codec.hex_to_bytes("a2016161f56162")
+    match move b1 {
+        .Some(raw) => {
+            let r = webauthn_codec.cbor_decode(raw, 0, 0)
+            assert r.ok && r.next_pos == 7
+            match r.value {
+                .Map { keys, .. } => assert keys.len() == 1,
+                .Null | .Bool { .. } | .UInt { .. } | .NegInt { .. } | .Bytes { .. } | .Text { .. } | .Array { .. } => assert false,
+            }
+        },
+        .None => assert false,
+    }
+
+    // Invalid UTF-8 rejected
+    let b2 = webauthn_codec.hex_to_bytes("62fffe")
+    match move b2 {
+        .Some(raw) => {
+            let r = webauthn_codec.cbor_decode(raw, 0, 0)
+            assert !r.ok && r.error == "Invalid UTF-8 in CBOR text"
+        },
+        .None => assert false,
+    }
+
+    // Indefinite array rejected
+    let b3 = webauthn_codec.hex_to_bytes("9fff")
+    match move b3 {
+        .Some(raw) => {
+            let r = webauthn_codec.cbor_decode(raw, 0, 0)
+            assert !r.ok && r.error == "Indefinite or reserved CBOR length"
+        },
+        .None => assert false,
+    }
+}
+
+test "parse_authenticator_data parses minimal assertion and attested credential with ES256 map" {
+    // 32-byte rpIdHash + flags(0x05 = UP|UV) + signCount(42 = 0x0000002a)
+    let min_hex = "0000000000000000000000000000000000000000000000000000000000000000050000002a"
+    match webauthn_codec.hex_to_bytes(min_hex) {
+        .Some(raw) => {
+            let ad = webauthn_codec.parse_authenticator_data(raw)
+            assert ad.ok && ad.sign_count == 42 && !ad.has_cred
+        },
+        .None => assert false,
+    }
+}

@@ -6,7 +6,9 @@
 # trivial_input, response_guard, free_route_policy,
 # stream_sanitizer, tool_schema_gate, adaptive_routing, route_arbiter,
 # gateway_middleware, auth_rate_limit, relay_health, request_trace,
-# web_engines, web_engine_health.
+# web_engines, web_engine_health,
+# keygen, auth_identity, key_type_policy, webauthn_codec,
+# gateway_caches, gateway_helpers.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
@@ -36,6 +38,12 @@ suite relay_health compare/corpus/relay_health.txt compare/run_relay_health_pyth
 suite request_trace compare/corpus/request_trace.txt compare/run_request_trace_python.py request_trace_harness.main
 suite web_engines compare/corpus/web_engines.txt compare/run_web_engines_python.py web_engines_harness.main
 suite web_engine_health compare/corpus/web_engine_health.txt compare/run_web_engine_health_python.py web_engine_health_harness.main
+suite keygen compare/corpus/keygen.txt compare/run_keygen_python.py keygen_harness.main
+suite auth_identity compare/corpus/auth_identity.txt compare/run_auth_identity_python.py auth_identity_harness.main
+suite key_type_policy compare/corpus/key_type_policy.txt compare/run_key_type_policy_python.py key_type_policy_harness.main
+suite webauthn_codec compare/corpus/webauthn_codec.txt compare/run_webauthn_codec_python.py webauthn_codec_harness.main
+suite gateway_caches compare/corpus/gateway_caches.txt compare/run_gateway_caches_python.py gateway_caches_harness.main
+suite gateway_helpers compare/corpus/gateway_helpers.txt compare/run_gateway_helpers_python.py gateway_helpers_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main
