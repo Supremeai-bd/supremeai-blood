@@ -33,7 +33,7 @@ pub fn Env.unset(e: Env, name: str) -> Env {
 
 /// `os.environ[name] = value`.
 pub fn Env.set(e: Env, name: str, value: str) -> Env {
-    let base = Env.unset(e, name.clone())
+    let base = utils_env.Env.unset(e, name.clone())
     base.entries.push(EnvEntry { name: name, value: value })
     base
 }
@@ -52,7 +52,7 @@ pub fn Env.get(e: Env, name: str) -> Option<str> {
 
 /// `os.environ.get(name, "")`.
 pub fn Env.get_or_empty(e: Env, name: str) -> str {
-    match Env.get(e, name) {
+    match utils_env.Env.get(e, name) {
         .Some(v) => v,
         .None => "",
     }

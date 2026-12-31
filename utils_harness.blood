@@ -59,13 +59,16 @@ priv fn pairs_text(xs: Vec<api_key_resolver.NamedValue>) -> str {
     if xs.len() == 0 {
         return "pairs=none"
     }
-    let parts: Vec<str> = []
+    let body = ""
     let i: u64 = 0
     while i < xs.len() {
-        parts.push("${xs[i].name}=${xs[i].value}")
+        let sep = if i == 0 { "" } else { "," }
+        let nm = xs[i].name.clone()
+        let vl = xs[i].value.clone()
+        body.push("${sep}${nm}=${vl}")
         i = i + 1
     }
-    "pairs=${parts.join(",")}"
+    "pairs=${body}"
 }
 
 priv fn run(text: str) -> str {
