@@ -1,0 +1,111 @@
+/// Unit tests for `gateway_config.blood` and `gateway_config_harness.blood`.
+namespace gateway_config
+
+test "canonical_fixture parses, filters credentials, and resolves chains" {
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY", value: "gsk_valid_secret_123456" },
+        EnvEntry { key: "SUPREMEAI_API_KEY_PYTEST", value: "client-secret-1" },
+    ]
+    match parse_routing_policy_json(canonical_fixture_json(), env) {
+        .Err { .. } => assert false,
+        .Ok { config } => {
+            assert config.default_chain == "auto"
+            assert config.rate_limit_window_s == 60
+            assert config.rate_limit_max_requests == 4
+            assert config.chains.len() == 1
+            assert config.chains[0].endpoints.len() == 1
+            assert config.chains[0].endpoints[0].provider == "groq"
+            assert config.skipped_endpoints.len() == 2
+            assert config.uncredentialed_chains.len() == 0
+            assert config.api_keys.len() == 1
+            assert config.api_keys[0].owner == "pytest"
+            match config.chain_for("auto") {
+                .Ok { endpoints } => assert endpoints.len() == 1 && endpoints[0].model == "llama-3.1-8b-instant",
+                .Err { .. } => assert false,
+            }
+            match config.chain_for("unknown-model") {
+                .Err { message } => assert message == "no routing chain configured for model 'unknown-model'",
+                .Ok { .. } => assert false,
+            }
+        },
+    }
+}
+
+test "provider_has_credentials handles web, named pools, wildcards, and _MONITOR exclusion" {
+    let empty_env: Vec<EnvEntry> = []
+    assert provider_has_credentials("web", empty_env)
+    assert !provider_has_credentials("groq", empty_env)
+
+    let mon_only: Vec<EnvEntry> = [
+        EnvEntry { key: "GROQ_API_KEY_DEPLOYMENT_MONITOR", value: "gsk_real_key_123456" },
+        EnvEntry { key: "GROQ_API_KEY_MODEL", value: "gsk_real_key_123456" },
+        EnvEntry { key: "GROQ_API_KEY", value: "placeholder" },
+    ]
+    assert !provider_has_credentials("groq", mon_only)
+
+    let valid_env: Vec<EnvEntry> = [
+        EnvEntry { key: "jules_api_key_backup", value: "'short', \"gem_valid_secret_99\"" },
+    ]
+    assert provider_has_credentials("gemini", valid_env)
+}
+
+test "key_type narrowing rejects scope widening and applies default budget" {
+    let policy = std.json.Value.parse(
+        "{\"schema_version\":\"gateway-routing/1\",\"chains\":{\"auto\":[{\"provider\":\"web\",\"model\":\"web-default\"}]},\"api_keys\":{\"supremeai-key-test-0000000001\":{\"owner\":\"tr\",\"scopes\":[\"chat\"],\"key_type\":\"train\"},\"supremeai-key-test-0000000002\":{\"owner\":\"tr2\",\"scopes\":[\"chat\",\"models\"],\"key_type\":\"narrow-chat\"}}}",
+    )?
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "SUPREMEAI_API_KEY_TR", value: "s1" },
+        EnvEntry { key: "SUPREMEAI_API_KEY_TR2", value: "s2" },
+    ]
+    // With default catalog, "narrow-chat" is unknown.
+    match parse_routing_policy(policy, env) {
+        .Err { message } => assert message.contains("unknown key_type 'narrow-chat'"),
+        .Ok { .. } => assert false,
+    }
+    // With custom catalog where "narrow-chat" only allows ["chat"], ["chat", "models"] is rejected.
+    let catalog = default_key_type_catalog()
+    let narrow_scopes: Vec<str> = ["chat"]
+    catalog.push(KeyTypeEntry {
+        name: "narrow-chat",
+        scopes: move narrow_scopes,
+        max_requests: .Some(15),
+        window_seconds: .Some(120),
+    })
+    match parse_routing_policy_with_catalog(policy, env, catalog) {
+        .Err { message } => assert message.contains("leave the narrow-chat type's scopes ['chat']"),
+        .Ok { .. } => assert false,
+    }
+}
+
+test "chain_for reorders bare and slashed model names and upstream quirks UB-046..UB-049" {
+    let policy = std.json.Value.parse(
+        "{\"schema_version\":\"gateway-routing/1\",\"chains\":{\"fast\":[{\"provider\":\"openrouter\",\"model\":\"meta/llama-3\"},{\"provider\":\"openai\",\"model\":\"gpt-4o-mini\"}]},\"default_chain\":\"fast\",\"api_keys\":{\"supremeai-key-test-0000000001\":{\"owner\":null,\"scopes\":[\"chat\"],\"env\":\"\"},\"supremeai-key-test-0000000002\":{\"owner\":\"tr\",\"scopes\":[\"chat\"],\"key_type\":\"train\",\"rate_limit\":{\"max_requests\":10}}}}",
+    )?
+    let env: Vec<EnvEntry> = [
+        EnvEntry { key: "SUPREMEAI_API_KEY_NONE", value: "" },
+        EnvEntry { key: "SUPREMEAI_API_KEY_TR", value: "secret" },
+    ]
+    match parse_routing_policy(policy, env) {
+        .Err { .. } => assert false,
+        .Ok { config } => {
+            // Both endpoints uncredentialed -> chain kept intact and recorded in uncredentialed_chains.
+            assert config.uncredentialed_chains.len() == 1 && config.uncredentialed_chains[0] == "fast"
+            // Bare model name resolves and moves matching endpoint to front.
+            match config.chain_for("llama-3") {
+                .Ok { endpoints } => assert endpoints.len() == 2 && endpoints[0].model == "meta/llama-3",
+                .Err { .. } => assert false,
+            }
+            match config.chain_for("gpt-4o-mini") {
+                .Ok { endpoints } => assert endpoints.len() == 2 && endpoints[0].model == "gpt-4o-mini" && endpoints[1].model == "meta/llama-3",
+                .Err { .. } => assert false,
+            }
+            // UB-046/UB-047/UB-048: owner=null + env="" + empty secret "" -> owner="None", env="SUPREMEAI_API_KEY_NONE".
+            assert config.api_keys.len() == 2
+            assert config.api_keys[0].owner == "None"
+            assert config.api_keys[0].env == .Some("SUPREMEAI_API_KEY_NONE")
+            // UB-049: partial rate_limit override drops train's 3600s default window_seconds.
+            assert config.api_keys[1].max_requests == .Some(10)
+            assert config.api_keys[1].window_seconds is .None
+        },
+    }
+}

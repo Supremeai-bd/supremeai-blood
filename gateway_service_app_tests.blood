@@ -1,0 +1,370 @@
+/// Unit tests for `gateway_service_app.blood` pinning all 9 pure decision surfaces
+/// of `apps/gateway/service/{app,status_publication,release_info,cors_guard,auth_verification}.py`
+/// plus upstream bug parity witnesses UB-067 through UB-071.
+namespace gateway_service_app_tests
+
+test "parse_cors_origins handles json array csv and fallback" {
+    let j = gateway_service_app.parse_cors_origins("[\"https://a.example\", \"  https://b.example  \", \"\"]")
+    assert j.len() == 2
+    assert j[0] == "https://a.example"
+    assert j[1] == "https://b.example"
+
+    let c = gateway_service_app.parse_cors_origins("https://x.example, ,https://y.example ")
+    assert c.len() == 2
+    assert c[0] == "https://x.example"
+    assert c[1] == "https://y.example"
+
+    let bad_j = gateway_service_app.parse_cors_origins("[not-json, https://z.example")
+    assert bad_j.len() == 0
+
+    let empty = gateway_service_app.parse_cors_origins("   ")
+    assert empty.len() == 0
+}
+
+test "build_service_cors_config pins UB-067 duplicate literal and preview ordering" {
+    // UB-067: registry_frontend_origin == "https://studio.supremeai.lat" keeps a duplicate
+    // when CORS_ORIGINS is empty, and STUDIO_FRONTEND_URL is appended after prod localhost filter.
+    let prod_no_extra = gateway_service_app.build_service_cors_config(
+        "https://studio.supremeai.lat",
+        "production",
+        "http://localhost:9999",
+        "",
+        Option.None,
+    )
+    assert prod_no_extra.allowed_origins.len() == 5
+    assert prod_no_extra.allowed_origins[0] == "https://studio.supremeai.lat"
+    assert prod_no_extra.allowed_origins[3] == "https://studio.supremeai.lat"
+    assert prod_no_extra.allowed_origins[4] == "http://localhost:9999"
+    assert prod_no_extra.allow_origin_regex is .None
+
+    // When CORS_ORIGINS is non-empty, dict.fromkeys deduplicates the duplicate studio origin.
+    let prod_extra = gateway_service_app.build_service_cors_config(
+        "https://studio.supremeai.lat",
+        "production",
+        "",
+        "https://custom.example",
+        Option.None,
+    )
+    assert prod_extra.allowed_origins.len() == 4
+    assert prod_extra.allowed_origins[0] == "https://custom.example"
+    assert prod_extra.allowed_origins[1] == "https://studio.supremeai.lat"
+
+    // Development keeps localhost defaults + default localhost regex.
+    let dev = gateway_service_app.build_service_cors_config(
+        "",
+        "development",
+        "",
+        "",
+        Option.None,
+    )
+    assert dev.allowed_origins.len() == 7
+    let rx_ok = match dev.allow_origin_regex {
+        .Some(rx) => rx == "^https?://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?$",
+        .None => false,
+    }
+    assert rx_ok
+}
+
+test "guard_cors_response_headers strips credentials and pins UB-071 Vary substring check" {
+    let hdrs1: Vec<gateway_service_app.HeaderPair> = [
+        gateway_service_app.HeaderPair { name: "content-type", value: "application/json" },
+        gateway_service_app.HeaderPair { name: "Access-Control-Allow-Credentials", value: "true" },
+    ]
+    let out1 = gateway_service_app.guard_cors_response_headers(true, hdrs1)
+    assert out1.len() == 2
+    assert out1[0].name == "content-type"
+    assert out1[1].name == "vary"
+    assert out1[1].value == "Origin"
+
+    // Explicit origin matched keeps Access-Control-Allow-Credentials intact.
+    let hdrs2: Vec<gateway_service_app.HeaderPair> = [
+        gateway_service_app.HeaderPair { name: "Access-Control-Allow-Origin", value: "https://studio.supremeai.lat" },
+        gateway_service_app.HeaderPair { name: "Access-Control-Allow-Credentials", value: "true" },
+    ]
+    let out2 = gateway_service_app.guard_cors_response_headers(true, hdrs2)
+    assert out2.len() == 2
+    assert out2[1].name == "Access-Control-Allow-Credentials"
+
+    // UB-071: `Vary: X-Origin-Id` suppresses appending `Origin` due to substring match `"origin" in v.lower()`.
+    let hdrs3: Vec<gateway_service_app.HeaderPair> = [
+        gateway_service_app.HeaderPair { name: "Vary", value: "X-Origin-Id" },
+    ]
+    let out3 = gateway_service_app.guard_cors_response_headers(true, hdrs3)
+    assert out3.len() == 1
+    assert out3[0].value == "X-Origin-Id"
+
+    // Non-origin Vary gets ", Origin" appended in place.
+    let hdrs4: Vec<gateway_service_app.HeaderPair> = [
+        gateway_service_app.HeaderPair { name: "Vary", value: "Accept-Encoding" },
+    ]
+    let out4 = gateway_service_app.guard_cors_response_headers(true, hdrs4)
+    assert out4.len() == 1
+    assert out4[0].value == "Accept-Encoding, Origin"
+}
+
+test "metrics access and CWE-209 contract_detail" {
+    assert gateway_service_app.check_metrics_access("", Option.None)
+    assert !gateway_service_app.check_metrics_access("sec-123", Option.None)
+    assert !gateway_service_app.check_metrics_access("sec-123", Option.Some("wrong"))
+    assert gateway_service_app.check_metrics_access(" sec-123 ", Option.Some("  sec-123 "))
+
+    let allowed: Vec<str> = ["Invalid email", "Password too short"]
+    assert gateway_service_app.contract_detail("Invalid email", allowed, "Request failed") == "Invalid email"
+    assert gateway_service_app.contract_detail("SQLite error: /var/db", allowed, "Request failed") == "Request failed"
+}
+
+test "stealth host masking and dns detail formatting" {
+    assert gateway_service_app.mask_short_host("localhost") == "localhost"
+    assert gateway_service_app.mask_short_host("a.b") == "a.b\u{2026}a.b"
+    assert gateway_service_app.mask_short_host("sub.relay.example.com") == "sub.\u{2026}example.com"
+
+    let r0 = gateway_service_app.stealth_dns_detail(
+        gateway_service_app.DnsProbeOutcome.Unconfigured,
+        "",
+    )
+    assert r0 == "STEALTH_WEBHOOK_URL not configured"
+
+    let r1 = gateway_service_app.stealth_dns_detail(
+        gateway_service_app.DnsProbeOutcome.Resolved { addr_count: 3u64 },
+        "sub.relay.example.com",
+    )
+    assert r1 == "resolved 3 addr(s) for sub.\u{2026}example.com"
+
+    let r2 = gateway_service_app.stealth_dns_detail(
+        gateway_service_app.DnsProbeOutcome.Timeout,
+        "sub.relay.example.com",
+    )
+    assert r2 == "DNS lookup timed out (possible resolver outage)"
+
+    let r3 = gateway_service_app.stealth_dns_detail(
+        gateway_service_app.DnsProbeOutcome.GaiError { exc_type: "gaierror" },
+        "sub.relay.example.com",
+    )
+    assert r3 == "host sub.\u{2026}example.com does not resolve (gaierror) \u{2014} fix Infisical STEALTH_WEBHOOK_URL"
+
+    let r4 = gateway_service_app.stealth_dns_detail(
+        gateway_service_app.DnsProbeOutcome.OtherError { exc_type: "OSError" },
+        "relay.local",
+    )
+    assert r4 == "DNS probe error: OSError"
+}
+
+test "status publication operator guard public root and readiness" {
+    let safe_keys: Vec<str> = ["status", "service_name", "version", "chat_ready"]
+    assert gateway_service_app.assert_no_operator_fields(safe_keys) is .Ok
+
+    let leaky: Vec<str> = ["status", "stealth_dns", "total_keys", "stealth_dns"]
+    let leaked_count: u64 = match gateway_service_app.assert_no_operator_fields(leaky) {
+        .Ok => 0u64,
+        .Leaked { fields } => fields.len(),
+    }
+    assert leaked_count == 2
+
+    let root = gateway_service_app.build_public_root(true, Option.None)
+    assert root.status == "healthy"
+    assert root.service_name == "supremeai-api"
+    assert root.version == "2.5.19"
+    assert root.chat_ready
+
+    let r_upstash = gateway_service_app.decide_readiness(
+        Option.Some(false),
+        true,
+        true,
+        Option.Some(true),
+        "2026-12-30T00:00:00+00:00",
+    )
+    assert r_upstash.http_status == 503
+    assert !r_upstash.chat_ready
+
+    let r_squad = gateway_service_app.decide_readiness(
+        Option.None,
+        true,
+        false,
+        Option.None,
+        "2026-12-30T00:00:00+00:00",
+    )
+    assert r_squad.http_status == 200
+    assert r_squad.status == "ready"
+
+    let r_dns_fail = gateway_service_app.decide_readiness(
+        Option.Some(true),
+        false,
+        true,
+        Option.Some(false),
+        "2026-12-30T00:00:00+00:00",
+    )
+    assert r_dns_fail.http_status == 503
+    assert r_dns_fail.reason is .Some(_)
+}
+
+test "release payload commit env precedence and rounding" {
+    let env: Vec<gateway_service_app.EnvPair> = [
+        gateway_service_app.EnvPair { key: "RENDER_GIT_COMMIT", value: "unknown" },
+        gateway_service_app.EnvPair { key: "GITHUB_SHA", value: "  abc1234  " },
+        gateway_service_app.EnvPair { key: "RENDER_SERVICE_NAME", value: "gw-prod" },
+        gateway_service_app.EnvPair { key: "ENV", value: "staging" },
+        gateway_service_app.EnvPair { key: "BUILD_ID", value: "dep-42" },
+    ]
+    let rel = gateway_service_app.build_release_payload(
+        env,
+        "2026-12-30T01:02:03Z",
+        Option.None,
+        Option.None,
+        12.3456,
+    )
+    assert rel.service == "gw-prod"
+    assert rel.environment == "staging"
+    assert rel.commit == "abc1234"
+    assert rel.build_id == "dep-42"
+    assert rel.uptime_seconds == 12.346
+}
+
+test "guest trial policy env admin emails and agent tools flags" {
+    let d1 = gateway_service_app.decide_guest_trial_policy("false", "3600", true, 0.0, "production")
+    assert d1 is .Disabled { .. }
+
+    let d2 = gateway_service_app.decide_guest_trial_policy("1", "3600", false, 12.9, "production")
+    let hdr2 = match move d2 {
+        .RateLimited { retry_after_header, .. } => move retry_after_header,
+        .Disabled { .. } | .Issue { .. } => "",
+    }
+    assert hdr2 == "13"
+
+    let d3 = gateway_service_app.decide_guest_trial_policy("1", "10", true, 0.0, "production")
+    let ttl3: i64 = match d3 {
+        .Issue { ttl_seconds, .. } => ttl_seconds,
+        .Disabled { .. } | .RateLimited { .. } => 0,
+    }
+    assert ttl3 == 60
+
+    let emails = gateway_service_app.env_admin_emails("Admin@Ex.com", "b@ex.com, admin@ex.com", "a@ex.com")
+    assert emails.len() == 3
+    assert emails[0] == "a@ex.com"
+    assert emails[1] == "admin@ex.com"
+    assert emails[2] == "b@ex.com"
+
+    let af = gateway_service_app.agent_tools_flags(" TRUE ", "https://core.internal")
+    assert af.flag
+    assert af.enabled_for_chat
+}
+
+test "fleet health aggregation pins UB-068 hardcoded unhealthy and unknown zeroes" {
+    let urls1 = gateway_service_app.health_candidate_urls("https://svc.onrender.com/")
+    assert urls1.len() == 4
+    assert urls1[0] == "https://svc.onrender.com/health"
+
+    let urls2 = gateway_service_app.health_candidate_urls("https://svc.onrender.com/healthz/")
+    assert urls2.len() == 1
+    assert urls2[0] == "https://svc.onrender.com/healthz"
+
+    let n1 = gateway_service_app.classify_health_node("n1", "GW", "https://gw", Option.Some(200), Option.None, 0)
+    let n2 = gateway_service_app.classify_health_node("n2", "Core", "https://core", Option.Some(404), Option.None, 40)
+    let n3 = gateway_service_app.classify_health_node("n3", "DB", "", Option.None, Option.None, 5)
+    assert n1.status == "healthy"
+    assert n1.response_time_ms == 1
+    assert n2.status == "unhealthy"
+    assert n3.status == "unknown"
+
+    // UB-068: unhealthy=0 and unknown=0 even though n2 is "unhealthy" and n3 is "unknown".
+    let nodes: Vec<gateway_service_app.NodeHealthCheck> = [move n1, move n2, move n3]
+    let agg = gateway_service_app.aggregate_fleet_health(nodes)
+    assert agg.status == "degraded"
+    assert agg.total_checks == 3
+    assert agg.healthy == 1
+    assert agg.degraded == 2
+    assert agg.unhealthy == 0
+    assert agg.unknown == 0
+}
+
+test "capability alias and ui generate pin UB-070 null capability and falsy prompt" {
+    // UB-070: {"capability": null} yields None instead of "conversation.orchestrate".
+    let d1 = gateway_service_app.decide_capability_alias(
+        "{\"capability\":null}",
+        false,
+        Option.None,
+        Option.None,
+        Option.None,
+        "exec-123",
+    )
+    let d1_cap_is_none = match d1 {
+        .Passthrough { capability, .. } => capability is .None,
+        .HttpError { .. } | .CoreResult { .. } => false,
+    }
+    assert d1_cap_is_none
+
+    // Core 403 rejection is mirrored, never bypassed into passthrough.
+    let d2 = gateway_service_app.decide_capability_alias(
+        "{\"capability\":\"browser.open\",\"prompt\":\"hi\"}",
+        true,
+        Option.Some(403),
+        Option.None,
+        Option.Some("ignored"),
+        "exec-456",
+    )
+    let d2_status: i64 = match d2 {
+        .HttpError { status, .. } => status,
+        .CoreResult { .. } | .Passthrough { .. } => 0,
+    }
+    assert d2_status == 403
+
+    // UB-070: falsy prompt (0 / "") falls back to messages[-1].content; truthy non-string stringifies.
+    let u1 = gateway_service_app.extract_ui_generate_prompt(
+        "{\"prompt\":0,\"messages\":[{\"content\":\"build button\"}]}",
+        Option.None,
+    )
+    let u1_prompt = match move u1 {
+        .Ok { prompt, .. } => move prompt,
+        .HttpError { .. } => "",
+    }
+    assert u1_prompt == "build button"
+
+    let u2 = gateway_service_app.extract_ui_generate_prompt("{\"prompt\":123}", Option.Some("v0-custom"))
+    let u2_prompt = match move u2 {
+        .Ok { prompt, .. } => move prompt,
+        .HttpError { .. } => "",
+    }
+    assert u2_prompt == "123"
+}
+
+test "auth verification client ip token scope session subject guest and operator key" {
+    assert gateway_service_app.extract_client_ip(Option.Some(" 1.1.1.1 "), Option.Some("2.2.2.2, 3.3.3.3"), Option.Some("4.4.4.4")) == "1.1.1.1"
+    assert gateway_service_app.extract_client_ip(Option.None, Option.Some("2.2.2.2, 3.3.3.3"), Option.Some("4.4.4.4")) == "3.3.3.3"
+    assert gateway_service_app.extract_client_ip(Option.None, Option.None, Option.None) == "unknown"
+
+    let t1 = gateway_service_app.extract_token(Option.None, Option.Some("Bearer   tok-99 "))
+    let t1_ok = match t1 {
+        .Some(s) => s == "tok-99",
+        .None => false,
+    }
+    assert t1_ok
+
+    let sc1 = gateway_service_app.required_api_key_scope("POST", "/v1/chat/completions/")
+    let sc1_ok = match sc1 {
+        .Some(s) => s == "chat:write",
+        .None => false,
+    }
+    assert sc1_ok
+    assert gateway_service_app.required_api_key_scope("DELETE", "/v1/chat/completions") is .None
+
+    let sub1 = gateway_service_app.session_subject_for_client("usr-usr-0123456789ab")
+    let sub1_ok = match sub1 {
+        .Some(s) => s == "usr-0123456789ab",
+        .None => false,
+    }
+    assert sub1_ok
+    assert gateway_service_app.session_subject_for_client("usr-usr-0123456789AB") is .None
+
+    let hosts: Vec<str> = ["studio.supremeai.lat"]
+    assert gateway_service_app.is_guest_cost_guard_signal(Option.None, Option.Some("https://studio.supremeai.lat"), Option.None, Option.None, hosts, false)
+    assert !gateway_service_app.is_guest_cost_guard_signal(Option.None, Option.Some("https://other.example"), Option.None, Option.None, hosts, false)
+
+    // Static auth fail-closed in production, fail-open only in dev with no keys.
+    assert !gateway_service_app.verify_client_auth_static(Option.None, false, "", "", "", "production")
+    assert gateway_service_app.verify_client_auth_static(Option.None, false, "", "", "", "development")
+    assert gateway_service_app.verify_client_auth_static(Option.Some("k2"), false, "k1", "k2, k3", "", "production")
+
+    // UB-069: operator key exact-match list.
+    let op_keys: Vec<str> = ["op-secret-1"]
+    assert gateway_service_app.require_operator_key(Option.Some("op-secret-1"), op_keys)
+    assert !gateway_service_app.require_operator_key(Option.Some("wrong"), op_keys)
+}

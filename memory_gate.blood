@@ -1,0 +1,254 @@
+/// Port of `apps/gateway/memory_gate.py` (supremeai @ 9d5065c): relevance-gated semantic memory
+/// using TF-IDF cosine similarity (ChronoFact Pillar 3 pattern).
+///
+/// Precision & math:
+/// - Blood v0.0.28's `std` provides IEEE-754 `f64`, `std.f64.ln` (within 1 ULP of libm `log`),
+///   and `std.f64.sqrt` (exact hardware IEEE-754 `f64_sqrt`), so the port uses native `f64`
+///   rather than a fixed-point approximation.
+/// - `std.Map` preserves insertion order when nothing is removed, so term-vector dot products and
+///   squared-norm sums evaluate in the same first-seen token order as Python's `Counter` / `dict`.
+/// - `cosine` uses Neumaier compensated summation (`CompSum`), matching CPython 3.12's built-in
+///   `sum()` for `float` iterables (naive left-to-right `+=` disagrees with CPython 3.12 on
+///   1-ULP `threshold=1.0` exact-match boundary cases; see UB-030).
+/// - `MemoryGate.new` clamps via `std.f64.max(0.0, std.f64.min(1.0, threshold))`, matching
+///   Python's `max(0.0, min(1.0, float(threshold)))` on finite values, `-0.0`, `±inf`, and `NaN`.
+///
+/// Differences, all deliberate:
+/// - `MemoryEntry.metadata` (free-form dict) is not ported; upstream never reads or mutates it.
+/// - `unigrams` uses Blood's `str.lower()` (Unicode simple 1-to-1 lowercasing) followed by an
+///   ASCII `[a-z0-9_]+` byte scan. This matches Python's `re.findall(r"[a-z0-9_]+", text.lower())`
+///   on all ASCII text and on non-ASCII scripts without multi-codepoint lowercase expansions
+///   (e.g., `İ` U+0130).
+/// - Upstream quirks (UB-030..UB-033: exact-match rejection at threshold=1.0, batch-dependent IDF,
+///   unused `domain` field, ASCII-only tokenization / threshold=0.0 empty-content retention) are
+///   preserved verbatim for parity.
+namespace memory_gate
+
+pub const DEFAULT_THRESHOLD: f64 = 0.72
+
+pub struct MemoryEntry {
+    pub entry_id: str,
+    pub domain: str,
+    pub content: str,
+}
+
+pub struct GateResult {
+    pub retained: Vec<MemoryEntry>,
+    pub rejected: Vec<MemoryEntry>,
+    pub threshold: f64,
+    pub leak_count: u64,
+}
+
+pub fn GateResult.leak_rate(r: GateResult) -> f64 {
+    let total = r.retained.len() + r.rejected.len()
+    if total == 0 {
+        return 0.0
+    }
+    r.leak_count.to_f64() / total.to_f64()
+}
+
+@derive(Copy)
+pub struct MemoryGate {
+    pub threshold: f64,
+}
+
+pub fn MemoryGate.new(threshold: f64) -> MemoryGate {
+    let clamped = std.f64.max(0.0, std.f64.min(1.0, threshold))
+    MemoryGate { threshold: clamped }
+}
+
+pub fn MemoryGate.with_default_threshold() -> MemoryGate {
+    MemoryGate.new(DEFAULT_THRESHOLD)
+}
+
+priv fn is_token_byte(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+}
+
+/// Port of `_unigrams`: lowercase and extract maximal `[a-z0-9_]+` spans.
+pub fn unigrams(text: str) -> Vec<str> {
+    let lowered = text.lower()
+    let sb: [u8] = lowered
+    let out: Vec<str> = []
+    let n: u64 = sb.len()
+    let i: u64 = 0
+    while i < n {
+        if is_token_byte(sb[i]) {
+            let start = i
+            while i < n && is_token_byte(sb[i]) {
+                i += 1
+            }
+            out.push(std.text.from_utf8_lossy(sb[start..i]))
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+/// Port of `_idf`: `ln((n + 1) / (df[t] + 1)) + 1.0` over unique terms per document.
+priv fn compute_idf(docs: [Vec<str>]) -> Map<str, f64> {
+    let n = docs.len()
+    let df: Map<str, u64> = Map.new()
+    let seen: Map<str, u64> = Map.new()
+    let stamp: u64 = 0
+    for doc in docs {
+        stamp += 1
+        for t in doc {
+            let already = match seen.lookup_str(t) {
+                .Some(prev) => prev == stamp,
+                .None => false,
+            }
+            if !already {
+                seen.insert_str_view(t, stamp)
+                let prev_df = df.lookup_str(t) ?? 0u64
+                df.insert_str_view(t, prev_df + 1u64)
+            }
+        }
+    }
+    let idf: Map<str, f64> = Map.new()
+    let n_plus_1 = (n + 1).to_f64()
+    let keys = df.keys_view()
+    let vals = df.values_view()
+    for k_idx in 0..keys.len() {
+        let f = vals[k_idx]
+        let w = std.f64.ln(n_plus_1 / (f + 1).to_f64()) + 1.0
+        idf.insert_str_view(keys[k_idx], w)
+    }
+    idf
+}
+
+/// Port of `_tfidf`: term frequency multiplied by IDF weight, preserving first-seen term order.
+priv fn compute_tfidf(tokens: [str], idf: Map<str, f64>) -> Map<str, f64> {
+    let tf: Map<str, u64> = Map.new()
+    for t in tokens {
+        let prev = tf.lookup_str(t) ?? 0u64
+        tf.insert_str_view(t, prev + 1u64)
+    }
+    let vec: Map<str, f64> = Map.new()
+    let keys = tf.keys_view()
+    let counts = tf.values_view()
+    for i in 0..keys.len() {
+        let k = keys[i]
+        let w = idf.lookup_str(k) ?? 0.0
+        vec.insert_str_view(k, counts[i].to_f64() * w)
+    }
+    vec
+}
+
+priv fn fabs(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+/// Neumaier compensated float accumulator, matching CPython 3.12's built-in `sum()`.
+@derive(Copy)
+priv struct CompSum {
+    s: f64,
+    c: f64,
+}
+
+priv fn CompSum.add(mut acc: CompSum, x: f64) {
+    let t = acc.s + x
+    if fabs(acc.s) >= fabs(x) {
+        acc.c += (acc.s - t) + x
+    } else {
+        acc.c += (x - t) + acc.s
+    }
+    acc.s = t
+}
+
+priv fn CompSum.total(acc: CompSum) -> f64 {
+    acc.s + acc.c
+}
+
+/// Port of `_cosine`: dot product over shared keys divided by `sqrt(sum(a^2)) * sqrt(sum(b^2))`.
+priv fn cosine(a: Map<str, f64>, b: Map<str, f64>) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0
+    }
+    let dot = CompSum { s: 0.0, c: 0.0 }
+    let a_keys = a.keys_view()
+    let a_vals = a.values_view()
+    for i in 0..a_keys.len() {
+        match b.lookup_str(a_keys[i]) {
+            .Some(bv) => {
+                dot.add(a_vals[i] * bv)
+            },
+            .None => {},
+        }
+    }
+    let sum_a = CompSum { s: 0.0, c: 0.0 }
+    for v in a_vals {
+        sum_a.add(v * v)
+    }
+    let sum_b = CompSum { s: 0.0, c: 0.0 }
+    for v in b.values_view() {
+        sum_b.add(v * v)
+    }
+    let na = std.f64.sqrt(sum_a.total())
+    let nb = std.f64.sqrt(sum_b.total())
+    if na == 0.0 || nb == 0.0 {
+        return 0.0
+    }
+    dot.total() / (na * nb)
+}
+
+/// Cosine TF-IDF similarity for a single `(query, content)` pair (`docs = [q_tokens, c_tokens]`).
+pub fn pair_similarity(query: str, content: str) -> f64 {
+    let q_tokens = unigrams(query)
+    if q_tokens.len() == 0 {
+        return 0.0
+    }
+    let c_tokens = unigrams(content)
+    let docs: Vec<Vec<str>> = []
+    docs.push(q_tokens)
+    docs.push(c_tokens)
+    let idf = compute_idf(docs)
+    let q_vec = compute_tfidf(docs[0], idf)
+    let c_vec = compute_tfidf(docs[1], idf)
+    cosine(q_vec, c_vec)
+}
+
+/// Port of `MemoryGate.gate`: retain entries with `cosine(q, entry) >= threshold`, reject the rest.
+pub fn MemoryGate.gate(g: MemoryGate, query: str, entries: [MemoryEntry]) -> GateResult {
+    if entries.len() == 0 {
+        return GateResult { retained: [], rejected: [], threshold: g.threshold, leak_count: 0 }
+    }
+    let q_tokens = unigrams(query)
+    if q_tokens.len() == 0 {
+        let rej: Vec<MemoryEntry> = []
+        for e in entries {
+            rej.push(e.clone())
+        }
+        let lc = rej.len()
+        return GateResult { retained: [], rejected: rej, threshold: g.threshold, leak_count: lc }
+    }
+    let docs: Vec<Vec<str>> = []
+    docs.push(q_tokens)
+    for e in entries {
+        docs.push(unigrams(e.content))
+    }
+    let idf = compute_idf(docs)
+    let q_vec = compute_tfidf(docs[0], idf)
+    let retained: Vec<MemoryEntry> = []
+    let rejected: Vec<MemoryEntry> = []
+    for i in 0..entries.len() {
+        let doc_vec = compute_tfidf(docs[i + 1], idf)
+        let sim = cosine(q_vec, doc_vec)
+        if sim >= g.threshold {
+            retained.push(entries[i].clone())
+        } else {
+            rejected.push(entries[i].clone())
+        }
+    }
+    let lc = rejected.len()
+    GateResult { retained, rejected, threshold: g.threshold, leak_count: lc }
+}
+
+/// Port of `MemoryGate.is_cross_domain_leak`: gates `[entry]` alone and returns whether it was rejected.
+pub fn MemoryGate.is_cross_domain_leak(g: MemoryGate, query: str, entry: MemoryEntry) -> bool {
+    let one: Vec<MemoryEntry> = []
+    one.push(entry.clone())
+    let res = g.gate(query, one)
+    res.rejected.len() > 0
+}

@@ -1,0 +1,466 @@
+score	""	""
+score	""	"hello"
+score	"hello"	""
+score	"!!!"	"???"
+score	"Hello, World!"	"world hello"
+score	"alpha beta gamma"	"alpha beta delta"
+score	"foo_bar 123"	"FOO_BAR 123 456"
+score	"a a a b"	"a b b"
+score	"one-two-three"	"one two three four"
+score	"x_1 y_2"	"x_1"
+score	"CamelCase_99"	"camelcase_99"
+score	"a"	"b"
+score	"a b c d e"	"a b c d e f"
+score	"dup dup dup"	"dup"
+score	"0 1 2 3"	"2 3 4 5"
+score	"line1\nline2\tline3"	"line2 line3 line4"
+score	"punct...word!!!"	"word"
+score	"___"	"___ _"
+score	"token"	"TOKEN_2 token"
+score	"alpha beta gamma delta epsilon"	"alpha gamma epsilon zeta eta"
+score	"session epsilon"	"qdrant config gamma alpha session"
+score	"vector epsilon gateway qdrant user"	"delta budget"
+score	"qdrant epsilon alpha"	"cache user gamma cache alpha session cache"
+score	"alpha qdrant"	"gamma config memory circuit qdrant config memory cache"
+score	"vector delta vector beta memory"	"model_v2 memory gateway retry"
+score	""	""
+score	"token_1 budget beta"	"gateway user cache circuit config session"
+score	"alpha"	"router qdrant user router beta router"
+score	"circuit"	"gamma alpha"
+score	"memory cache token_1 gamma vector"	"gamma session vector cache retry"
+score	"epsilon"	"alpha"
+score	"vector policy epsilon alpha budget"	"memory beta"
+score	"cache router cache token_1 memory circuit"	"token_1 budget cache model_v2 gamma session"
+score	"policy router memory alpha user"	"retry delta model_v2 alpha retry policy router token_1"
+score	"gamma cache"	"qdrant delta model_v2 budget session"
+score	"router qdrant model_v2"	"token_1"
+score	"policy circuit router"	""
+score	"epsilon budget alpha delta retry user"	"beta gateway circuit"
+score	"circuit policy beta config"	""
+score	"memory budget"	"cache circuit"
+score	"qdrant model_v2"	"token_1 router alpha retry config token_1 beta"
+score	"policy circuit"	""
+score	"memory circuit user circuit"	"user alpha vector delta gamma session vector"
+score	"policy vector session"	"cache gateway user user circuit circuit"
+score	""	"epsilon gateway memory alpha circuit token_1 qdrant"
+score	"router"	"gamma"
+score	"session epsilon gamma model_v2 memory"	"epsilon epsilon policy user memory memory gateway session"
+score	""	"retry beta budget policy beta gateway router token_1"
+score	"gamma config user"	"gateway epsilon"
+score	"cache alpha model_v2 gateway"	"policy circuit epsilon beta qdrant"
+score	"budget policy policy"	""
+score	"delta router"	"vector model_v2 vector"
+score	"policy token_1 budget alpha qdrant budget"	"memory user cache epsilon"
+score	"qdrant epsilon"	"router alpha qdrant budget retry beta"
+score	"memory user"	"qdrant"
+score	"token_1"	"config vector memory qdrant"
+score	"budget"	"token_1 vector"
+score	"policy circuit budget beta cache budget"	"session memory policy router retry"
+score	""	"beta qdrant token_1 cache vector policy beta retry"
+score	"qdrant model_v2 memory config token_1"	"epsilon session alpha beta token_1"
+reset
+count	null
+store	"ns1"	"a"	mem-f1	100.25	"alpha beta"	{"k":1}
+store	"ns1"	"b"	mem-f2	101.50	"alpha beta"	{}
+store	"ns2"	"a"	mem-f3	102.75	"alpha gamma"	{}
+store	"ns1"	"a"	mem-f4	103.00	"alpha beta"	{}
+store	"ns1"	""	mem-fresh-1	104.00	"gamma delta"	{}
+store	""	null	mem-fresh-2	105.00	"alpha empty_ns"	{}
+count	null
+count	"ns1"
+count	"ns2"
+count	""
+search	"alpha beta"	5	"ns1"	0.0
+search	"alpha beta"	1	"ns1"	0.0
+search	"alpha beta"	0	"ns1"	0.0
+search	"alpha beta"	-1	"ns1"	0.0
+search	"alpha beta"	-10	"ns1"	0.0
+search	"alpha beta"	5	"ns1"	0.5
+search	"alpha beta"	5	"ns1"	1.0
+search	"alpha beta"	5	""	0.0
+search	"alpha beta"	5	null	0.0
+clear	"ns2"
+count	null
+clear	""
+count	null
+reset
+count	"default"
+store	"tenant_b"	"id-4"	mem-rnd0001	1700000001.25	"vector budget"	{}
+clear	null
+count	""
+store	"tenant_a"	"id-1"	mem-rnd0002	1700000002.5	"session beta qdrant budget router alpha"	{}
+count	null
+store	"tenant_a"	"id-2"	mem-rnd0003	1700000003.75	"gamma budget epsilon gamma user policy"	{}
+clear	"tenant_a"
+search	"gamma gamma user"	0	"tenant_a"	0.1
+clear	"tenant_b"
+search	"alpha user model_v2"	-2	"default"	0.1
+search	"vector model_v2 router policy"	0	"ops"	0.0
+search	"qdrant"	-1	"ops"	1.0
+store	"tenant_b"	"id-4"	mem-rnd0004	1700000005.0	"session config vector token_1"	{}
+store	"ops"	"id-2"	mem-rnd0005	1700000006.25	"policy delta circuit circuit"	{}
+search	"beta budget retry"	-2	""	0.5
+store	"tenant_b"	"id-2"	mem-rnd0006	1700000007.5	"token_1 router cache circuit"	{}
+search	"beta model_v2"	10	"tenant_b"	0.5
+search	"gamma"	-1	null	1.0
+search	"retry"	-2	""	0.5
+store	""	"id-5"	mem-rnd0007	1700000008.75	"cache memory budget vector router"	{}
+search	"alpha memory budget"	1	null	0.1
+store	"tenant_b"	"id-2"	mem-rnd0008	1700000010.0	"session epsilon qdrant"	{}
+store	""	null	mem-rnd0009	1700000011.25	"alpha model_v2 beta router epsilon beta"	{}
+store	"ops"	""	mem-rnd0010	1700000012.5	"epsilon user router budget beta"	{}
+store	"tenant_a"	null	mem-rnd0011	1700000013.75	"router cache retry gateway config qdrant"	{}
+store	"tenant_a"	"id-5"	mem-rnd0012	1700000015.0	"gateway session vector token_1 model_v2 beta"	{}
+store	"tenant_b"	"id-4"	mem-rnd0013	1700000016.25	"user alpha"	{}
+clear	"default"
+store	"default"	"id-1"	mem-rnd0014	1700000017.5	"policy policy"	{}
+search	"token_1 beta user beta"	0	null	0.5
+search	"circuit retry"	0	null	0.25
+store	"tenant_a"	null	mem-rnd0015	1700000018.75	"user"	{}
+store	"tenant_b"	"id-2"	mem-rnd0016	1700000020.0	"epsilon"	{}
+search	"session budget epsilon beta"	-1	"default"	0.1
+search	""	3	"tenant_a"	1.0
+clear	"default"
+store	"tenant_b"	"id-3"	mem-rnd0017	1700000021.25	"alpha gateway beta"	{}
+store	"tenant_a"	"id-2"	mem-rnd0018	1700000022.5	"router vector gamma"	{}
+store	"default"	"id-1"	mem-rnd0019	1700000023.75	"session session"	{}
+store	""	"id-4"	mem-rnd0020	1700000025.0	"config vector alpha policy retry"	{}
+store	""	null	mem-rnd0021	1700000026.25	"policy budget budget"	{}
+store	"tenant_a"	"id-5"	mem-rnd0022	1700000027.5	"gateway gamma epsilon retry"	{}
+clear	null
+store	"tenant_a"	null	mem-rnd0023	1700000028.75	"cache delta gamma beta cache"	{}
+store	"default"	"id-3"	mem-rnd0024	1700000030.0	"router"	{}
+search	""	0	""	0.75
+store	""	"id-2"	mem-rnd0025	1700000031.25	"config user"	{}
+store	"ops"	""	mem-rnd0026	1700000032.5	"memory"	{}
+store	"ops"	"id-4"	mem-rnd0027	1700000033.75	"retry gamma beta session policy gamma"	{}
+reset
+store	"tenant_b"	"id-4"	mem-rnd0028	1700000035.0	"epsilon qdrant model_v2 gamma"	{}
+store	"default"	"id-5"	mem-rnd0029	1700000036.25	"model_v2 user policy gamma epsilon alpha"	{}
+search	"config qdrant alpha token_1"	-1	"default"	0.75
+search	"model_v2 model_v2 retry"	3	"ops"	0.25
+store	"tenant_b"	"id-4"	mem-rnd0030	1700000037.5	"cache"	{}
+store	"ops"	""	mem-rnd0031	1700000038.75	"qdrant"	{}
+store	"ops"	"id-2"	mem-rnd0032	1700000040.0	"token_1 circuit router"	{}
+store	""	"id-2"	mem-rnd0033	1700000041.25	"gateway retry user"	{}
+count	"ops"
+clear	null
+search	""	10	""	0.0
+store	""	"id-1"	mem-rnd0034	1700000042.5	"circuit session"	{}
+store	"tenant_b"	null	mem-rnd0035	1700000043.75	"cache beta model_v2"	{}
+clear	""
+store	""	"id-4"	mem-rnd0036	1700000045.0	"delta token_1 cache gamma config"	{}
+store	""	"id-3"	mem-rnd0037	1700000046.25	"circuit"	{}
+store	"default"	null	mem-rnd0038	1700000047.5	"qdrant qdrant"	{}
+store	""	"id-1"	mem-rnd0039	1700000048.75	"budget"	{}
+search	"cache beta qdrant"	1	"default"	0.1
+search	"cache"	1	"default"	1.0
+count	"tenant_b"
+search	"gateway session config"	0	"ops"	0.25
+store	""	"id-2"	mem-rnd0040	1700000050.0	"retry retry"	{}
+search	"memory gateway"	3	"tenant_b"	0.25
+count	null
+store	"default"	"id-2"	mem-rnd0041	1700000051.25	"router beta beta"	{}
+search	"alpha"	-1	"tenant_b"	0.5
+search	"token_1"	-2	"ops"	0.1
+store	"tenant_b"	"id-2"	mem-rnd0042	1700000052.5	"cache"	{}
+clear	null
+store	"ops"	"id-5"	mem-rnd0043	1700000053.75	"qdrant"	{}
+count	"tenant_b"
+search	"circuit user"	-2	null	0.5
+search	"circuit"	-1	""	0.5
+store	"default"	"id-5"	mem-rnd0044	1700000055.0	"gamma"	{}
+store	"ops"	"id-1"	mem-rnd0045	1700000056.25	"memory budget"	{}
+store	"default"	"id-5"	mem-rnd0046	1700000057.5	"beta cache budget router gamma budget"	{}
+store	"ops"	"id-3"	mem-rnd0047	1700000058.75	"user user gateway circuit"	{}
+search	"model_v2"	5	"ops"	0.75
+store	"tenant_a"	""	mem-rnd0048	1700000060.0	"gateway config"	{}
+search	"policy token_1"	1	null	0.1
+search	"epsilon qdrant"	10	null	0.5
+store	"tenant_a"	"id-5"	mem-rnd0049	1700000061.25	"config"	{}
+store	"tenant_a"	"id-4"	mem-rnd0050	1700000062.5	"session"	{}
+store	"ops"	"id-1"	mem-rnd0051	1700000063.75	"gamma delta"	{}
+store	""	"id-3"	mem-rnd0052	1700000065.0	"user"	{}
+store	""	"id-4"	mem-rnd0053	1700000066.25	"epsilon token_1 router"	{}
+search	""	5	"default"	0.25
+search	"gamma cache alpha cache"	-1	"tenant_b"	0.5
+search	"model_v2"	-2	"default"	0.5
+reset
+search	"gamma policy"	0	""	1.0
+store	"tenant_a"	null	mem-rnd0054	1700000067.5	"session beta epsilon"	{}
+search	"beta cache beta"	1	"ops"	0.5
+store	""	"id-1"	mem-rnd0055	1700000068.75	"retry policy vector"	{}
+search	"policy"	-2	""	0.5
+store	"default"	"id-5"	mem-rnd0056	1700000070.0	"epsilon session cache"	{}
+store	"tenant_b"	"id-4"	mem-rnd0057	1700000071.25	"qdrant alpha alpha model_v2"	{}
+search	"memory session gateway budget"	0	""	0.5
+search	"router delta router circuit"	-1	"ops"	0.1
+search	"memory user"	-1	""	0.25
+search	""	3	"tenant_a"	0.5
+clear	""
+store	"default"	""	mem-rnd0058	1700000072.5	"memory memory"	{}
+store	""	"id-4"	mem-rnd0059	1700000073.75	"model_v2 alpha delta"	{}
+store	""	null	mem-rnd0060	1700000075.0	"retry alpha policy"	{}
+search	"alpha"	-1	"tenant_a"	0.75
+store	""	"id-3"	mem-rnd0061	1700000076.25	"delta memory gamma"	{}
+count	"ops"
+count	null
+store	""	"id-5"	mem-rnd0062	1700000077.5	"gamma"	{}
+store	"tenant_a"	"id-2"	mem-rnd0063	1700000078.75	"beta gateway budget epsilon config"	{}
+search	""	-2	"tenant_a"	0.25
+store	""	"id-1"	mem-rnd0064	1700000080.0	"budget"	{}
+store	"ops"	""	mem-rnd0065	1700000081.25	"model_v2 retry memory gamma beta memory"	{}
+store	""	null	mem-rnd0066	1700000082.5	"session session"	{}
+clear	"default"
+store	""	"id-2"	mem-rnd0067	1700000083.75	"policy router memory memory"	{}
+search	"config"	3	"ops"	1.0
+store	"default"	"id-3"	mem-rnd0068	1700000085.0	"router budget cache session vector session"	{}
+count	null
+count	"ops"
+clear	null
+store	"tenant_b"	"id-4"	mem-rnd0069	1700000086.25	"model_v2 model_v2 budget beta cache config"	{}
+store	"tenant_a"	"id-3"	mem-rnd0070	1700000087.5	"user retry vector router retry"	{}
+search	"user config"	-2	"ops"	0.5
+search	"user"	-1	"ops"	0.1
+search	""	10	"tenant_b"	0.75
+count	"tenant_a"
+store	""	"id-2"	mem-rnd0071	1700000088.75	"token_1 circuit beta"	{}
+search	"cache"	-1	null	0.1
+search	"cache token_1 memory"	5	"tenant_a"	0.75
+store	"tenant_a"	"id-3"	mem-rnd0072	1700000090.0	"epsilon vector gateway"	{}
+search	"memory policy"	1	"tenant_b"	1.0
+store	"ops"	"id-1"	mem-rnd0073	1700000091.25	"beta"	{}
+store	""	"id-3"	mem-rnd0074	1700000092.5	"gateway beta"	{}
+store	"ops"	null	mem-rnd0075	1700000093.75	"model_v2 budget config retry delta gateway"	{}
+search	"alpha token_1 gamma qdrant"	5	""	0.0
+clear	""
+store	""	"id-1"	mem-rnd0076	1700000095.0	"delta memory gateway router vector"	{}
+clear	"default"
+reset
+store	""	"id-4"	mem-rnd0077	1700000096.25	"session gateway budget beta"	{}
+store	"default"	"id-1"	mem-rnd0078	1700000097.5	"router user circuit policy"	{}
+store	""	"id-5"	mem-rnd0079	1700000098.75	"budget user token_1 model_v2 vector user"	{}
+search	"retry gamma router epsilon"	5	""	0.1
+store	"default"	""	mem-rnd0080	1700000100.0	"memory alpha beta qdrant model_v2"	{}
+search	"retry"	1	""	0.25
+count	null
+search	"delta qdrant circuit"	0	"default"	0.25
+count	"tenant_b"
+search	"config vector config"	3	"default"	0.5
+search	""	0	"tenant_a"	1.0
+search	"config"	1	"ops"	1.0
+search	"gateway qdrant budget"	1	"tenant_b"	1.0
+store	"ops"	"id-4"	mem-rnd0081	1700000101.25	"cache router delta policy circuit"	{}
+search	""	10	null	0.75
+search	"gateway circuit cache"	-2	"tenant_b"	0.1
+clear	""
+store	"tenant_a"	"id-5"	mem-rnd0082	1700000102.5	"beta"	{}
+search	"memory retry cache"	3	"tenant_a"	0.1
+store	"tenant_b"	""	mem-rnd0083	1700000103.75	"memory router user vector vector gamma"	{}
+search	"circuit delta user"	1	"tenant_a"	0.75
+store	"tenant_a"	"id-3"	mem-rnd0084	1700000105.0	"model_v2 model_v2 policy token_1 gamma"	{}
+store	"ops"	"id-5"	mem-rnd0085	1700000106.25	"gamma epsilon config circuit epsilon"	{}
+store	"tenant_a"	null	mem-rnd0086	1700000107.5	"memory qdrant memory session memory"	{}
+search	""	1	""	0.75
+search	"router policy config budget"	5	null	0.1
+search	""	5	""	0.1
+search	""	-1	null	1.0
+search	"vector"	0	"tenant_a"	0.5
+store	"tenant_a"	"id-4"	mem-rnd0087	1700000108.75	"cache user alpha qdrant session"	{}
+search	"model_v2 router gamma retry"	5	""	0.5
+store	"tenant_a"	"id-5"	mem-rnd0088	1700000110.0	"token_1 config qdrant alpha"	{}
+store	"default"	"id-5"	mem-rnd0089	1700000111.25	"policy alpha circuit"	{}
+search	""	0	"default"	0.25
+search	"gamma"	3	null	0.5
+clear	""
+search	"qdrant"	10	null	0.5
+store	""	"id-1"	mem-rnd0090	1700000112.5	"vector memory vector"	{}
+store	"tenant_b"	"id-3"	mem-rnd0091	1700000113.75	"memory token_1"	{}
+store	"tenant_b"	"id-5"	mem-rnd0092	1700000115.0	"circuit epsilon router alpha circuit"	{}
+store	"tenant_b"	null	mem-rnd0093	1700000116.25	"model_v2 alpha"	{}
+store	"tenant_a"	"id-2"	mem-rnd0094	1700000117.5	"cache policy gateway policy"	{}
+search	"policy epsilon delta"	-2	null	1.0
+store	"ops"	"id-3"	mem-rnd0095	1700000118.75	"policy gamma beta"	{}
+search	"delta retry delta cache"	10	"tenant_a"	0.25
+store	"ops"	"id-3"	mem-rnd0096	1700000120.0	"config memory gamma session gateway user"	{}
+store	""	""	mem-rnd0097	1700000121.25	"memory config circuit"	{}
+search	"vector"	-1	null	0.1
+search	"delta"	3	null	0.1
+search	"vector"	-2	"tenant_b"	0.25
+reset
+clear	"tenant_b"
+store	"ops"	"id-3"	mem-rnd0098	1700000122.5	"config token_1 gamma retry"	{}
+search	"model_v2 budget budget retry"	-2	null	0.5
+count	"default"
+count	"default"
+clear	"tenant_a"
+count	null
+store	"default"	""	mem-rnd0099	1700000123.75	"memory circuit"	{}
+count	null
+store	"default"	null	mem-rnd0100	1700000125.0	"policy policy config cache circuit"	{}
+clear	"ops"
+search	"model_v2 vector memory session"	-1	"tenant_b"	0.5
+search	""	3	null	0.5
+search	"router memory budget"	3	"ops"	0.25
+search	"retry delta"	3	"tenant_a"	0.0
+search	"circuit alpha retry vector"	3	"tenant_b"	1.0
+search	"cache memory qdrant qdrant"	-1	null	0.75
+store	"default"	"id-2"	mem-rnd0101	1700000126.25	"vector user gateway vector user router"	{}
+clear	"ops"
+clear	"tenant_b"
+store	"ops"	"id-2"	mem-rnd0102	1700000127.5	"model_v2"	{}
+store	""	"id-3"	mem-rnd0103	1700000128.75	"epsilon delta"	{}
+search	"session qdrant delta vector"	10	"tenant_b"	0.5
+clear	"default"
+store	"ops"	"id-1"	mem-rnd0104	1700000130.0	"budget vector session router vector gamma"	{}
+store	"ops"	null	mem-rnd0105	1700000131.25	"epsilon qdrant delta token_1"	{}
+clear	"default"
+search	"alpha qdrant model_v2"	-1	""	0.25
+search	"model_v2"	10	"tenant_a"	1.0
+store	"tenant_a"	null	mem-rnd0106	1700000132.5	"gateway gateway vector session"	{}
+search	"memory"	3	"default"	0.1
+store	"tenant_a"	"id-1"	mem-rnd0107	1700000133.75	"vector session circuit qdrant"	{}
+store	""	"id-5"	mem-rnd0108	1700000135.0	"memory beta"	{}
+clear	"tenant_b"
+store	""	"id-3"	mem-rnd0109	1700000136.25	"retry qdrant alpha beta"	{}
+search	"config qdrant vector"	-1	"default"	0.75
+search	"qdrant beta policy"	-2	"ops"	0.25
+store	"ops"	null	mem-rnd0110	1700000137.5	"budget"	{}
+store	"ops"	"id-5"	mem-rnd0111	1700000138.75	"policy retry alpha qdrant qdrant"	{}
+search	"gateway session"	3	"tenant_a"	0.75
+count	""
+store	"default"	"id-5"	mem-rnd0112	1700000140.0	"session budget token_1 epsilon"	{}
+search	"beta"	5	"tenant_b"	0.75
+search	"circuit qdrant policy epsilon"	1	""	0.75
+store	"default"	null	mem-rnd0113	1700000141.25	"beta cache policy epsilon cache"	{}
+clear	"ops"
+store	"tenant_a"	"id-4"	mem-rnd0114	1700000142.5	"config epsilon cache config cache circuit"	{}
+search	"alpha gamma gateway policy"	1	""	0.0
+count	"tenant_b"
+store	""	"id-5"	mem-rnd0115	1700000143.75	"qdrant config delta"	{}
+q_url	"http://localhost:6333"
+q_url	"http://localhost:6333/"
+q_url	"http://localhost:6333///"
+q_url	"https://qdrant.example.com/api/"
+q_url	"/"
+q_url	""
+q_headers	null
+q_headers	""
+q_headers	"my-secret-key"
+q_headers	"k123"
+q_headers	"token with spaces"
+q_pid	"mem-12345678-1234-1234-1234-1234567890ab"
+q_pid	"MEM-12345678-1234-1234-1234-1234567890ab"
+q_pid	"12345678-1234-1234-1234-1234567890AB"
+q_pid	"mem-ABCDEF01-2345-6789-abcd-ef0123456789"
+q_pid	"12345678-mem-1234-1234-1234-1234567890ab"
+q_pid	"mem-mem-12345678-1234-1234-1234-1234567890ab"
+q_pid	"12345678-1234-1234-1234-1234567890ab\n"
+q_pid	"12345678-1234-1234-1234-1234567890ab\n\n"
+q_pid	"12345678-1234-1234-1234-1234567890ag"
+q_pid	"12345678-1234-1234-1234-1234567890a"
+q_pid	"12345678-1234-1234-1234-1234567890abc"
+q_pid	"mem-abc123def456"
+q_pid	"shared-id"
+q_pid	""
+q_pid	"mem-"
+q_pid	"mem-mem-"
+q_pid	"tenant-a:doc-1"
+q_pid	"00000000-0000-0000-0000-000000000000"
+q_pid	"ffffffff-ffff-ffff-ffff-ffffffffffff"
+q_pid	"mem-00000000-0000-0000-0000-000000000000"
+q_pid	"mem-item-0-rnd-7629"
+q_pid	"mem-item-1-rnd-9809"
+q_pid	"mem-item-2-rnd-1915"
+q_pid	"mem-item-3-rnd-7678"
+q_pid	"mem-item-4-rnd-1309"
+q_pid	"mem-item-5-rnd-6992"
+q_pid	"mem-item-6-rnd-5078"
+q_pid	"mem-item-7-rnd-2139"
+q_pid	"mem-item-8-rnd-5240"
+q_pid	"mem-item-9-rnd-9582"
+q_embed	0	"hello world"
+q_embed	1	"hello world"
+q_embed	4	""
+q_embed	4	"!!! ???"
+q_embed	4	"hello"
+q_embed	8	"hello world hello"
+q_embed	16	"alpha beta gamma delta"
+q_embed	16	"Alpha BETA gamma_1 123"
+q_embed	32	"supremeai gateway memory qdrant vector search"
+q_embed	128	"deterministic md5 bag of words embedding test"
+q_embed	4	"model_v2 router token_1 beta router gamma cache budget"
+q_embed	8	"beta"
+q_embed	1	"delta user config gateway circuit user epsilon gateway"
+q_embed	16	"beta policy policy router retry user alpha"
+q_embed	4	"policy retry delta router delta gamma"
+q_embed	16	"circuit vector epsilon config token_1 router memory alpha alpha beta"
+q_embed	4	"epsilon beta token_1 token_1 retry gateway alpha config epsilon"
+q_embed	4	"model_v2 token_1 beta user token_1 config beta memory beta gateway"
+q_embed	4	"circuit circuit vector token_1 retry beta retry model_v2 gamma"
+q_embed	16	"beta"
+q_embed	1	"gateway cache gateway retry model_v2 beta"
+q_embed	8	"vector retry gamma token_1 epsilon circuit circuit model_v2 config epsilon"
+q_embed	4	"token_1 policy epsilon vector epsilon circuit budget circuit memory"
+q_embed	32	"memory config budget circuit alpha vector"
+q_embed	32	"qdrant alpha user config gamma alpha model_v2 policy gamma"
+q_embed	4	"session token_1 policy token_1 policy router vector beta cache"
+q_embed	1	"epsilon"
+q_embed	32	"policy"
+q_embed	8	"router token_1 budget budget epsilon vector token_1 router epsilon"
+q_embed	4	"beta user delta epsilon token_1 alpha gamma session"
+q_embed	4	"alpha qdrant token_1 epsilon"
+q_embed	16	"user vector cache config vector router user session"
+q_embed	16	""
+q_embed	16	"beta user session"
+q_embed	32	"policy session router"
+q_embed	1	"memory user policy circuit gamma circuit vector session alpha"
+q_embed	8	"model_v2 config session delta cache memory retry policy router budget"
+q_embed	32	"retry cache"
+q_embed	1	"model_v2 policy memory beta vector router vector user"
+q_embed	16	"circuit user budget epsilon router"
+q_embed	4	"token_1 qdrant"
+q_embed	16	"policy vector"
+q_embed	8	"epsilon retry gamma"
+q_embed	8	"model_v2 gamma beta cache gamma memory gateway"
+q_embed	4	"session epsilon router router beta delta config"
+q_embed	8	"circuit gamma user router config router user budget model_v2 budget"
+q_embed	32	"circuit"
+q_embed	4	"cache alpha alpha alpha model_v2 policy config config epsilon"
+q_embed	1	""
+q_embed	1	"policy policy router"
+q_embed	1	"session gateway"
+q_embed	4	"cache session router beta delta epsilon policy gamma vector"
+q_embed	8	"circuit"
+q_embed	16	"vector epsilon budget policy gamma alpha qdrant epsilon"
+q_embed	8	"budget qdrant qdrant token_1 session beta"
+q_embed	1	""
+q_embed	16	""
+q_embed	16	""
+q_embed	8	"router qdrant epsilon router vector"
+q_embed	16	"token_1 user alpha budget cache qdrant"
+q_parse	{"result":[]}
+q_parse	{}
+q_parse	{"result":[{"id":"p1","score":0.912345,"payload":{"id":"m1","text":"hello","namespace":"ns1","metadata":{"a":1},"created":123.45}}]}
+q_parse	{"result":[{"id":999,"score":0.5,"payload":{"text":"fallback id"}}]}
+q_parse	{"result":[{"id":"p2","score":"0.123456","payload":{}}]}
+q_parse	{"result":[{"id":"p3"}]}
+q_parse	{"result":[{"id":"1","score":0.99995,"payload":{"id":"m1","text":"first","namespace":"a","created":10}},{"id":"2","score":5e-05,"payload":{"id":"m2","text":"second\nline","namespace":"b","created":20.5}},{"id":"3","score":-0.25,"payload":{"id":"m3","text":"neg score","namespace":"","created":0}}]}
+q_parse	{not json
+q_parse	[]
+q_parse	null
+q_parse	{"result":"bad"}
+q_parse	{"result":[123]}
+q_parse	{"result":[{"id":"pt-0-0","score":0.668044,"payload":{"created":5484.97}},{"id":"pt-0-1","score":0.96856,"payload":{"id":"mem-0-1","text":"budget qdrant","created":5062.5}},{"id":"pt-0-2","score":0.311272,"payload":{"id":"mem-0-2","text":"beta","namespace":"default","created":4890.61}}]}
+q_parse	{"result":[{"id":"pt-1-0","score":0.87536,"payload":{"id":"mem-1-0","namespace":"ns1","created":2885.42}},{"id":"pt-1-1","score":0.068788,"payload":{"id":"mem-1-1","text":"gamma retry memory","namespace":"ns2","created":8710.73}},{"id":"pt-1-2","score":-0.038717,"payload":{"id":"mem-1-2","text":"budget","created":8981.74}}]}
+q_parse	{"result":[{"id":"pt-2-0","score":0.915622,"payload":{"id":"mem-2-0","namespace":"default","created":8164.68}},{"id":"pt-2-1","score":0.945204,"payload":{"id":"mem-2-1","text":"policy model_v2 circuit","namespace":"ns2","created":9343.26}}]}
+q_parse	{"result":[{"id":"pt-3-0","score":0.369864,"payload":{"text":"delta","namespace":"default"}},{"id":"pt-3-1","score":-0.054468,"payload":{"id":"mem-3-1","text":"delta beta model_v2 config","namespace":"ns2"}},{"id":"pt-3-2","score":0.642907,"payload":{"id":"mem-3-2","text":"token_1 memory policy gamma","created":4099.08}},{"id":"pt-3-3","score":0.821332,"payload":{"text":"retry gateway retry","created":7832.31}}]}
+q_parse	{"result":[{"id":"pt-4-0","score":0.862165,"payload":{"id":"mem-4-0","text":"qdrant","namespace":"ns2","created":6429.37}},{"id":"pt-4-1","score":-0.083324,"payload":{"id":"mem-4-1","text":"retry budget token_1 qdrant","created":1492.69}},{"id":"pt-4-2","score":0.614781,"payload":{"id":"mem-4-2","text":"model_v2 vector budget gateway","namespace":"ns1","created":934.38}}]}
+q_parse	{"result":[]}
+q_parse	{"result":[]}
+q_parse	{"result":[{"id":"pt-7-0","score":0.959763,"payload":{"id":"mem-7-0","text":"vector token_1 user"}},{"id":"pt-7-1","score":0.447055,"payload":{"id":"mem-7-1","text":"router budget qdrant","namespace":"default"}}]}
+q_parse	{"result":[{"id":"pt-8-0","score":0.539969,"payload":{"id":"mem-8-0","text":"budget router","namespace":"ns1","created":4075.98}},{"id":"pt-8-1","score":-0.199959,"payload":{"namespace":"ns1"}}]}
+q_parse	{"result":[{"id":"pt-9-0","score":0.550318,"payload":{"text":"delta retry gamma delta","created":3505.73}},{"id":"pt-9-1","score":0.000357,"payload":{"id":"mem-9-1","text":"alpha delta","namespace":"default","created":6822.47}}]}
+q_parse	{"result":[{"id":"pt-10-0","score":-0.14909,"payload":{"id":"mem-10-0","namespace":"default","created":2096.89}},{"id":"pt-10-1","score":0.117629,"payload":{"id":"mem-10-1","text":"config"}}]}
+q_parse	{"result":[{"id":"pt-11-0","score":0.403448,"payload":{"id":"mem-11-0","namespace":"ns1"}},{"id":"pt-11-1","score":0.235206,"payload":{"id":"mem-11-1","text":"beta qdrant cache gateway","namespace":"default"}},{"id":"pt-11-2","score":0.1058,"payload":{"text":"circuit","created":985.37}},{"id":"pt-11-3","score":0.007342,"payload":{"id":"mem-11-3","text":"epsilon","created":2882.04}}]}
+q_parse	{"result":[{"id":"pt-12-0","score":0.898987,"payload":{"id":"mem-12-0","text":"policy beta","namespace":"ns1","created":7435.63}},{"id":"pt-12-1","score":0.254155,"payload":{"text":"token_1 policy delta alpha"}},{"id":"pt-12-2","score":0.356597,"payload":{"namespace":"ns1","created":3458.38}}]}

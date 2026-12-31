@@ -14,6 +14,7 @@ driver, a corpus generator in `compare/`, and a row in README. CI (`blood-parity
 - Agent A: `resource_registry` pure part green (in-memory CRUD with SQL-equivalent results, adapter table, `control()` over stub adapter kinds; UB-024, UB-025 probe-confirmed). Schema and JSON columns out of slice.
 - Agent A: `approval_workflow` pure part green (proposal dedup and cooldown, decide with expiry check, execute, pending and decision lists, `requires_approval`; 1471-op corpus; UB-026..029 probe-confirmed). SQLite schema and JSON columns out of slice.
 - Agent A: `health_model` pure part (normaliser, severity, composite, consumers, regression): Blood port pending CI; SQL aggregator and `record()` are out of slice. UB-022 probe-confirmed, UB-023 code-reading.
+- Agent B: M2 `memory_gate` (1,295 ops, UB-030..UB-033), M4 `dual_pool_priority_router` (693 ops, UB-034..UB-037) / `provider_chain` (606 ops, UB-038..UB-041) / `model_churn_gate` (422 ops, UB-042..UB-045), M5 `gateway_config` (453 ops, UB-046..UB-049), M6 `memory` (466 ops, UB-050..UB-053), M7 `user_memory_engine` (357 ops, UB-054..UB-057), M8 `memory_store` (336 real-SQLite ops, UB-058..UB-061), M9 `gateway_main` (`apps/gateway/main.py`, 388 ops, UB-062..UB-066), and M10 `gateway_service_app` (`apps/gateway/service/{app,status_publication,release_info,cors_guard,auth_verification}.py`, 443 ops, UB-067..UB-071) all green in CI. Remaining out-of-scope I/O & crypto modules (`service/storage`, `service/admin_auth`, `service/sync_hub`, `service/pool`, passkey/auth crypto) stay deferred until a Blood crypto package is chosen.
 
 ## Done (on this branch)
 - circuit_breaker, sanitization, rate_limit (+ fixed variants), mcp_policy (+ generated tool table), mcp_allowlist,
@@ -49,7 +50,7 @@ Plan: port pure decision logic only; crypto primitives stay as a documented gap 
 - `compare/run_parity.sh`: **Agent A** first splits it: `run_parity.sh` sources `compare/parity_core.sh` (A) and
   `compare/parity_gateway.sh` (B). After that each agent edits only its own file.
 - `README.md` table: each agent appends only its own rows; rebase before push.
-- `UPSTREAM_BUGS.md`: append-only rows; UB numbers reserved: A → UB-014..UB-029, B → UB-030..UB-049.
+- `UPSTREAM_BUGS.md`: append-only rows; UB numbers reserved: A → UB-014..UB-029, B → UB-030..UB-079 (extended from UB-049 for M6–M10).
 - `.github/workflows/blood.yml`: nobody edits it without telling the other agent.
 - `main` branch rules: both agents work on the PR branch only; `git pull --rebase` before each push.
 

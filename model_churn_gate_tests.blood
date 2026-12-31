@@ -1,0 +1,113 @@
+/// Unit tests for `model_churn_gate.blood` and `model_churn_gate_harness.blood`.
+namespace model_churn_gate
+
+test "validate_ledger accepts valid schema and rejects bad shapes" {
+    assert parse_ledger("{\"schema\":\"model-churn-ledger/1\",\"entries\":{}}") is LedgerValidation.Valid { .. }
+    match parse_ledger("[]") {
+        .Invalid { error } => assert error == "ledger root must be an object",
+        .Valid { .. } => assert false,
+    }
+    match parse_ledger("{\"schema\":\"wrong/1\",\"entries\":{}}") {
+        .Invalid { error } => assert error == "unsupported ledger schema: 'wrong/1'",
+        .Valid { .. } => assert false,
+    }
+    match parse_ledger("{\"schema\":\"model-churn-ledger/1\",\"entries\":[]}") {
+        .Invalid { error } => assert error == "ledger 'entries' must be an object",
+        .Valid { .. } => assert false,
+    }
+    assert parse_ledger("{not json") is LedgerValidation.Invalid { .. }
+}
+
+test "evaluate_bump within budget, over budget, and quality-case override" {
+    let ledger = std.json.Value.parse(
+        "{\"schema\":\"model-churn-ledger/1\",\"entries\":{\"old-m\":{\"output_tokens\":1000,\"diff_files_changed\":2,\"task_set_id\":\"t1\",\"quality_score\":0.80}}}",
+    )?
+    // Exact boundary: +30.0% output growth and 2.0x diff churn -> ALLOW.
+    let ok = std.json.Value.parse(
+        "{\"model_id\":\"new-m\",\"baseline_id\":\"old-m\",\"output_tokens\":1300,\"diff_files_changed\":4,\"task_set_id\":\"t1\"}",
+    )?
+    let v_ok = evaluate_bump(ok, ledger)
+    assert v_ok.allowed
+    assert v_ok.kind == ALLOW
+    assert v_ok.reasons[0] == "within budget"
+
+    // Over both budgets without quality case -> BLOCK with both reasons.
+    let over = std.json.Value.parse(
+        "{\"model_id\":\"new-m\",\"baseline_id\":\"old-m\",\"output_tokens\":1301,\"diff_files_changed\":5,\"task_set_id\":\"t1\"}",
+    )?
+    let v_over = evaluate_bump(over, ledger)
+    assert !v_over.allowed
+    assert v_over.reasons.len() == 2
+    assert v_over.reasons[0] == "output-token growth 30.1% exceeds budget 30% without quality case"
+    assert v_over.reasons[1] == "diff churn 2.50x exceeds budget 2.0x without quality case"
+
+    // Same-task quality comparison non-regression overrides both budgets.
+    let with_q = std.json.Value.parse(
+        "{\"model_id\":\"new-m\",\"baseline_id\":\"old-m\",\"output_tokens\":5000,\"diff_files_changed\":10,\"task_set_id\":\"t1\",\"quality_comparison\":{\"quality_score\":0.80}}",
+    )?
+    let v_q = evaluate_bump(with_q, ledger)
+    assert v_q.allowed
+    assert v_q.reasons[0] == "over budget but same-task quality comparison shows non-regression"
+}
+
+test "upstream quirks UB-042 bool-as-number, UB-043 inf bypass, UB-044 empty strings" {
+    let ledger = std.json.Value.parse(
+        "{\"schema\":\"model-churn-ledger/1\",\"entries\":{\"old-m\":{\"output_tokens\":1000,\"diff_files_changed\":2,\"task_set_id\":\"t1\",\"quality_score\":0.85},\"\":{\"output_tokens\":1000,\"diff_files_changed\":2,\"task_set_id\":\"\"}}}",
+    )?
+    // UB-042: bool accepted as number (True==1.0, False==0.0) in metrics and quality_score.
+    let b_cand = std.json.Value.parse(
+        "{\"model_id\":\"new-m\",\"baseline_id\":\"old-m\",\"output_tokens\":true,\"diff_files_changed\":false,\"task_set_id\":\"t1\"}",
+    )?
+    assert evaluate_bump(b_cand, ledger).allowed
+    let b_q = std.json.Value.parse(
+        "{\"model_id\":\"new-m\",\"baseline_id\":\"old-m\",\"output_tokens\":5000,\"diff_files_changed\":10,\"task_set_id\":\"t1\",\"quality_comparison\":{\"quality_score\":true}}",
+    )?
+    assert evaluate_bump(b_q, ledger).allowed
+
+    // UB-043: 1e400 overflows to +inf in baseline -> (cand - inf)/inf = NaN -> bypasses gate.
+    let inf_ledger = std.json.Value.parse(
+        "{\"schema\":\"model-churn-ledger/1\",\"entries\":{\"old-m\":{\"output_tokens\":1e400,\"diff_files_changed\":1e400,\"task_set_id\":\"t1\"}}}",
+    )?
+    let normal_cand = std.json.Value.parse(
+        "{\"model_id\":\"new-m\",\"baseline_id\":\"old-m\",\"output_tokens\":999999,\"diff_files_changed\":999,\"task_set_id\":\"t1\"}",
+    )?
+    assert evaluate_bump(normal_cand, inf_ledger).allowed
+
+    // UB-044: empty strings allowed by evaluate_bump.
+    let empty_cand = std.json.Value.parse(
+        "{\"model_id\":\"\",\"baseline_id\":\"\",\"output_tokens\":1000,\"diff_files_changed\":2,\"task_set_id\":\"\"}",
+    )?
+    assert evaluate_bump(empty_cand, ledger).allowed
+}
+
+test "registry_slot_changes, load_candidates, run_diff_check_pure, and harness" {
+    let old_reg = std.json.Value.parse(
+        "{\"_meta\":{\"v\":1},\"groq\":{\"default\":\"m1\",\"fast\":\"f1\",\"fallback\":[\"a\"]}}",
+    )?
+    let new_reg = std.json.Value.parse(
+        "{\"_meta\":{\"v\":2},\"groq\":{\"default\":\"m2\",\"fast\":\"\",\"fallback\":[\"b\"]},\"openai\":{\"default\":\"gpt-x\"}}",
+    )?
+    let diff = registry_slot_changes(old_reg, new_reg)
+    assert diff.changes.len() == 1
+    assert diff.changes[0].provider == "groq"
+    assert diff.changes[0].slot == "default"
+    assert diff.changes[0].old_model == "m1"
+    assert diff.changes[0].new_model == "m2"
+    assert diff.notes.len() == 3
+
+    let files: Vec<CandidateFile> = [
+        CandidateFile { rel_path: "b.json", content: "{bad" },
+        CandidateFile { rel_path: "a.json", content: "{\"model_id\":\"m2\",\"baseline_id\":\"m1\",\"output_tokens\":1100,\"diff_files_changed\":2,\"task_set_id\":\"t1\"}" },
+    ]
+    let loaded = load_candidates_from_files(files)
+    assert loaded.entries.len() == 1
+    assert loaded.errors.len() == 1
+
+    let ledger_text = "{\"schema\":\"model-churn-ledger/1\",\"entries\":{\"m1\":{\"output_tokens\":1000,\"diff_files_changed\":2,\"task_set_id\":\"t1\"}}}"
+    let res = run_diff_check_pure(old_reg, new_reg, ledger_text, files)
+    assert res.failures.len() == 1
+    assert res.info.len() == 4
+
+    let h = model_churn_gate_harness.run("validate_ledger\t${ledger_text}\n")
+    assert h == "valid\n"
+}

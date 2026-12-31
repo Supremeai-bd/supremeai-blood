@@ -1,0 +1,1439 @@
+/// Pure route-decision port of `apps/gateway/main.py`.
+///
+/// Covers all pure, deterministic route decisions extracted from `main.py` while
+/// leaving FastAPI/ASGI HTTP transport, sockets, clocks, random UUIDs, and Redis/Qdrant
+/// I/O outside:
+/// 1) Env limit parsing (`parse_limit`) and body-size bounding (`check_body_size`).
+/// 2) Standardized AC2 JSON error envelope (`make_error`) and transition ledger
+///    redaction (`redact_ledger`), composing `sanitization.Sanitizer`.
+/// 3) Auth (`authenticate`), scope enforcement (`require_scope`), proxy-aware
+///    client IP (`client_ip`), rate-limit bucketing (`rate_limit_bucket`),
+///    headers (`rate_limit_headers`), and 429 builders (`build_429`,
+///    `build_guest_daily_429`), composing `gateway_config`.
+/// 4) CORS origin assembly (`build_cors_origins`), `/metrics` token gate
+///    (`check_metrics_access`), `/health`, `/health/ready`, and `/v1/models`.
+/// 5) SSE framing (`sse_frame`, `openai_chunk_json`) and failover-before-first-chunk
+///    stream relay state machine (`relay_stream`).
+/// 6) `parse_completion_response` and `POST /v1/chat/completions` validation,
+///    capability/chain resolution, and `FORWARDED_KEYS` selection (`decide_chat_request`).
+/// 7) `/v1/memory/store`, `POST/GET /v1/memory/search` validation, and `/v1/consensus`
+///    slot selection & aggregation.
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-062: `parse_completion_response` distinguishes `TypeError` (non-object JSON)
+///   from `ValueError` (bad JSON / missing choices); callers in `main.py` only catch
+///   `ValueError`, leaving non-object JSON responses uncaught.
+/// - UB-063: `/v1/memory/*` omits `require_scope` and body-size bounding, and
+///   `GET /v1/memory/search` does not validate `top_k in [1, 256]`.
+/// - UB-064: `limit_request` selects an owner rate-limit override for `owner == "guest"`
+///   even though `check_rate_limit` routes `owner == "guest"` to the global IP limiter,
+///   causing mismatched `X-RateLimit-Limit` vs `X-RateLimit-Remaining`; `gate()` also
+///   charges rate-limit budget before checking `require_scope()`.
+/// - UB-065: `build_cors_origins` deduplicates `STUDIO_FRONTEND_URL` but does not
+///   deduplicate `SUPREMEAI_CORS_ORIGINS`; `_client_ip` falls back to peer host when
+///   a trailing comma makes the last `X-Forwarded-For` hop blank.
+namespace gateway_main
+
+pub const DEFAULT_MAX_REQUEST_BYTES: i64 = 1048576;
+pub const DEFAULT_MAX_MESSAGES: i64 = 200;
+
+pub struct HeaderPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct ErrorEnvelope {
+    pub status: i64,
+    pub err_type: str,
+    pub code: str,
+    pub message: str,
+    pub param: Option<str>,
+    pub headers: Vec<HeaderPair>,
+}
+
+pub struct AuthIdentity {
+    pub owner: str,
+    pub scopes: Vec<str>,
+    pub is_guest: bool,
+    pub max_requests: Option<i64>,
+    pub window_seconds: Option<i64>,
+}
+
+pub enum AuthResult {
+    Ok { identity: AuthIdentity },
+    Err { error: ErrorEnvelope },
+}
+
+pub enum BodySizeResult {
+    Ok { total_bytes: u64 },
+    Err { error: ErrorEnvelope },
+}
+
+pub struct LedgerField {
+    pub key: str,
+    pub value: std.json.Value,
+}
+
+pub struct LedgerEntryInput {
+    pub fields: Vec<LedgerField>,
+}
+
+pub struct RateBucketChoice {
+    pub key_id: str,
+    pub enforced_owner_limiter: bool,
+    pub reported_owner_limiter: bool,
+}
+
+pub struct HealthReadyResult {
+    pub status: i64,
+    pub readiness: str,
+    pub degraded: bool,
+}
+
+pub enum ParseCompletionResult {
+    Ok { choices_json: str, usage_json: Option<str>, first_content: str },
+    ValueErr { msg: str },
+    TypeErr { msg: str },
+}
+
+pub struct CapabilitySlot {
+    pub name: str,
+    pub provider: str,
+    pub model: str,
+    pub alias: str,
+}
+
+pub enum ChatRouteResult {
+    Ok {
+        chain: Vec<gateway_config.Endpoint>,
+        wants_stream: bool,
+        forwarded_keys: Vec<str>,
+        capability_name: Option<str>,
+        capability_alias: Option<str>,
+        message_count: u64,
+    },
+    Err { error: ErrorEnvelope },
+}
+
+pub enum StreamEvent {
+    Chunk { delta_json: str, finish_reason: Option<str> },
+    ProviderError { message: str },
+    TransportException { message: str },
+}
+
+pub struct EndpointStream {
+    pub events: Vec<StreamEvent>,
+}
+
+pub struct SseOutputFrame {
+    pub event: str,
+    pub data: str,
+}
+
+pub enum MemoryStoreReqResult {
+    Ok { text: str, ns_name: str, item_id: Option<str>, metadata_json: str },
+    Err { error: ErrorEnvelope },
+}
+
+pub enum MemorySearchPostResult {
+    Ok { query: str, top_k: i64, ns_name: Option<str>, score_threshold: f64 },
+    Err { error: ErrorEnvelope },
+}
+
+pub enum MemorySearchGetResult {
+    Ok { query: str, top_k: i64, ns_name: Option<str> },
+    Err { error: ErrorEnvelope },
+}
+
+pub struct ConsensusSlotOutcome {
+    pub provider: str,
+    pub status: Option<i64>,
+    pub slot: Option<str>,
+    pub error: Option<str>,
+}
+
+pub struct ConsensusSummary {
+    pub consensus_count: u64,
+    pub responses: Vec<ConsensusSlotOutcome>,
+}
+
+pub struct GatewayRouter {
+    priv sanitizer: sanitization.Sanitizer,
+}
+
+pub fn GatewayRouter.new() -> GatewayRouter fails { regex.Refused } {
+    let san = sanitization.Sanitizer.new()?
+    GatewayRouter { sanitizer: move san }
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+priv fn clone_opt_str(o: Option<str>) -> Option<str> {
+    match o {
+        .Some(s) => Option.Some(s.clone()),
+        .None => Option.None,
+    }
+}
+
+priv fn clone_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs {
+        out.push(x.clone())
+    }
+    out
+}
+
+priv fn has_str(xs: [str], target: str) -> bool {
+    for x in xs {
+        if x == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn trim_ascii_and_ws(s: str) -> str {
+    std.text.trim(s)
+}
+
+priv fn is_blank(s: str) -> bool {
+    std.text.trim(s).is_empty()
+}
+
+priv fn parse_py_int(raw: str) -> Option<i64> {
+    let trimmed = std.text.trim(raw)
+    if trimmed.is_empty() {
+        return Option.None
+    }
+    let sb: [u8] = trimmed
+    if sb.len() == 0 {
+        return Option.None
+    }
+    let start: u64 = 0
+    if sb[0] == 43u8 {
+        start = 1
+    }
+    if start >= sb.len() {
+        return Option.None
+    }
+    let clean = if start == 1 {
+        std.text.from_utf8_lossy(sb[1..sb.len()])
+    } else {
+        std.text.trim(raw)
+    }
+    try {
+        Option.Some(std.num.parse_i64(clean)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow {} => Option.None,
+    }
+}
+
+priv fn is_json_int_text(t: str) -> bool {
+    let sb: [u8] = t
+    if sb.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < sb.len() {
+        let b = sb[i]
+        if b == 46u8 || b == 101u8 || b == 69u8 {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try {
+                std.num.parse_f64(value.text)?
+            } catch {
+                std.Malformed { .. } => 0.0,
+            }
+            f != 0.0
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn obj_has_key(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, .. } => {
+            let i: u64 = 0
+            while i < keys.len() {
+                if keys.get(i) == key {
+                    return true
+                }
+                i = i + 1
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn py_display_json(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn is_safe_ledger_key(k: str) -> bool {
+    k == "index"
+        || k == "provider"
+        || k == "model"
+        || k == "outcome"
+        || k == "status"
+        || k == "latency_ms"
+        || k == "detail"
+}
+
+priv fn forwarded_key_names() -> Vec<str> {
+    let ks: Vec<str> = [
+        "temperature",
+        "top_p",
+        "max_tokens",
+        "max_completion_tokens",
+        "stop",
+        "presence_penalty",
+        "frequency_penalty",
+        "seed",
+        "user",
+        "n",
+        "tools",
+        "tool_choice",
+        "response_format",
+    ]
+    ks
+}
+
+priv fn empty_headers() -> Vec<HeaderPair> {
+    let h: Vec<HeaderPair> = []
+    h
+}
+
+priv fn sort_strs(mut xs: Vec<str>) {
+    let i: u64 = 1
+    while i < xs.len() {
+        let j: u64 = i
+        while j > 0 && (std.text.cmp(xs[j], xs[j - 1]) is std.Ordering.Less) {
+            xs.swap(j, j - 1)
+            j = j - 1
+        }
+        i = i + 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Env limits & request body-size bounding
+// ---------------------------------------------------------------------------
+
+pub fn parse_limit(raw_opt: Option<str>, default_val: i64) -> i64 {
+    let raw = match raw_opt {
+        .Some(s) => s.clone(),
+        .None => return default_val,
+    }
+    match parse_py_int(raw) {
+        .Some(v) => if v > 0 { v } else { default_val },
+        .None => default_val,
+    }
+}
+
+pub fn GatewayRouter.make_error(
+    r: GatewayRouter,
+    status: i64,
+    err_type: str,
+    code: str,
+    message: str,
+    param: Option<str>,
+    headers: [HeaderPair],
+) -> ErrorEnvelope {
+    let hs: Vec<HeaderPair> = []
+    for h in headers {
+        hs.push(HeaderPair { name: h.name.clone(), value: h.value.clone() })
+    }
+    ErrorEnvelope {
+        status: status,
+        err_type: err_type.clone(),
+        code: code.clone(),
+        message: r.sanitizer.redact(message),
+        param: clone_opt_str(param),
+        headers: move hs,
+    }
+}
+
+priv fn GatewayRouter.too_large(r: GatewayRouter, limit: i64) -> ErrorEnvelope {
+    r.make_error(
+        413,
+        "invalid_request_error",
+        "request_too_large",
+        "Request body exceeds the ${limit}-byte limit.",
+        Option.None,
+        empty_headers(),
+    )
+}
+
+pub fn GatewayRouter.check_body_size(
+    r: GatewayRouter,
+    content_length_opt: Option<str>,
+    chunk_sizes: [u64],
+    limit: i64,
+) -> BodySizeResult {
+    match content_length_opt {
+        .Some(declared) => {
+            match parse_py_int(declared) {
+                .Some(n) => {
+                    if n > limit {
+                        return BodySizeResult.Err { error: r.too_large(limit) }
+                    }
+                },
+                .None => {
+                    return BodySizeResult.Err {
+                        error: r.make_error(
+                            400,
+                            "invalid_request_error",
+                            "invalid_content_length",
+                            "Content-Length header is not a valid integer.",
+                            Option.None,
+                            empty_headers(),
+                        ),
+                    }
+                },
+            }
+        },
+        .None => {},
+    }
+    let total: u64 = 0
+    for csz in chunk_sizes {
+        total = total + csz
+        if limit < 0 || total > limit.to_u64() {
+            return BodySizeResult.Err { error: r.too_large(limit) }
+        }
+    }
+    BodySizeResult.Ok { total_bytes: total }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Redact ledger
+// ---------------------------------------------------------------------------
+
+pub fn GatewayRouter.redact_ledger(
+    r: GatewayRouter,
+    entries: [LedgerEntryInput],
+) -> Vec<LedgerEntryInput> {
+    let out: Vec<LedgerEntryInput> = []
+    for entry in entries {
+        let kept: Vec<LedgerField> = []
+        for f in entry.fields {
+            if is_safe_ledger_key(f.key) {
+                if f.key == "detail" {
+                    let nv = match f.value {
+                        .Str { value } => std.json.Value.Str { value: r.sanitizer.redact(value) },
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => f.value.clone(),
+                    }
+                    kept.push(LedgerField { key: f.key.clone(), value: move nv })
+                } else {
+                    kept.push(LedgerField { key: f.key.clone(), value: f.value.clone() })
+                }
+            }
+        }
+        out.push(LedgerEntryInput { fields: move kept })
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// 3. Authentication, scope, client IP, rate-limit bucketing & 429s
+// ---------------------------------------------------------------------------
+
+pub fn GatewayRouter.authenticate(
+    r: GatewayRouter,
+    key_header: Option<str>,
+    cfg: gateway_config.GatewayConfig,
+) -> AuthResult {
+    let key = match key_header {
+        .Some(k) => if !k.is_empty() { k.clone() } else { "" },
+        .None => "",
+    }
+    if key.is_empty() {
+        let scopes: Vec<str> = ["chat"]
+        return AuthResult.Ok {
+            identity: AuthIdentity {
+                owner: "guest",
+                scopes: move scopes,
+                is_guest: true,
+                max_requests: Option.None,
+                window_seconds: Option.None,
+            },
+        }
+    }
+    for rec in cfg.api_keys {
+        if rec.key_id == key {
+            return AuthResult.Ok {
+                identity: AuthIdentity {
+                    owner: rec.owner.clone(),
+                    scopes: clone_strs(rec.scopes),
+                    is_guest: rec.owner == "guest",
+                    max_requests: rec.max_requests,
+                    window_seconds: rec.window_seconds,
+                },
+            }
+        }
+    }
+    AuthResult.Err {
+        error: r.make_error(
+            401,
+            "authentication_error",
+            "invalid_api_key",
+            "Unknown SUPREMEAI_API_KEY - credential invalid or revoked.",
+            Option.None,
+            empty_headers(),
+        ),
+    }
+}
+
+pub fn GatewayRouter.require_scope(
+    r: GatewayRouter,
+    identity: Option<AuthIdentity>,
+    scope: str,
+) -> Option<ErrorEnvelope> {
+    let allowed = match identity {
+        .Some(id) => has_str(id.scopes, scope),
+        .None => false,
+    }
+    if allowed {
+        Option.None
+    } else {
+        Option.Some(r.make_error(
+            403,
+            "permission_error",
+            "insufficient_scope",
+            "Key lacks required scope '${scope}'.",
+            Option.None,
+            empty_headers(),
+        ))
+    }
+}
+
+pub fn client_ip(xff_header: Option<str>, peer_host: Option<str>) -> str {
+    let xff = match xff_header {
+        .Some(x) => x.clone(),
+        .None => "",
+    }
+    if !xff.is_empty() {
+        let parts = xff.split(",")
+        if parts.len() > 0 {
+            let last = trim_ascii_and_ws(parts[parts.len() - 1])
+            // UB-065: trailing comma yields empty `last` -> falls through to peer_host.
+            if !last.is_empty() {
+                return last
+            }
+        }
+    }
+    match peer_host {
+        .Some(h) => h.clone(),
+        .None => "anonymous",
+    }
+}
+
+pub fn rate_limit_bucket(
+    owner_opt: Option<str>,
+    xff_header: Option<str>,
+    peer_host: Option<str>,
+    override_owners: [str],
+) -> RateBucketChoice {
+    let owner = match owner_opt {
+        .Some(o) => o.clone(),
+        .None => "",
+    }
+    // UB-064: `limit_request` checks `if owner` (without `owner != "guest"`) for `active`
+    // while `check_rate_limit` checks `if owner and owner != "guest"`.
+    let reported_override = !owner.is_empty() && has_str(override_owners, owner)
+    if !owner.is_empty() && owner != "guest" {
+        let enforced_override = has_str(override_owners, owner)
+        RateBucketChoice {
+            key_id: "owner:${owner}",
+            enforced_owner_limiter: enforced_override,
+            reported_owner_limiter: reported_override,
+        }
+    } else {
+        let ip = client_ip(xff_header, peer_host)
+        RateBucketChoice {
+            key_id: "ip:${ip}",
+            enforced_owner_limiter: false,
+            reported_owner_limiter: reported_override,
+        }
+    }
+}
+
+pub fn rate_limit_headers(max_requests: i64, remaining: i64, reset_epoch: i64) -> Vec<HeaderPair> {
+    let hs: Vec<HeaderPair> = []
+    hs.push(HeaderPair { name: "X-RateLimit-Limit", value: "${max_requests}" })
+    hs.push(HeaderPair { name: "X-RateLimit-Remaining", value: "${remaining}" })
+    hs.push(HeaderPair { name: "X-RateLimit-Reset", value: "${reset_epoch}" })
+    hs
+}
+
+pub fn GatewayRouter.build_429(
+    r: GatewayRouter,
+    max_requests: i64,
+    window_s: i64,
+    retry_after_s: Option<i64>,
+    reset_epoch: i64,
+) -> ErrorEnvelope {
+    let ra: i64 = match retry_after_s {
+        .Some(v) => if v != 0 { v } else { 1 },
+        .None => 1,
+    }
+    let hs: Vec<HeaderPair> = []
+    hs.push(HeaderPair { name: "Retry-After", value: "${ra}" })
+    hs.push(HeaderPair { name: "X-RateLimit-Limit", value: "${max_requests}" })
+    hs.push(HeaderPair { name: "X-RateLimit-Remaining", value: "0" })
+    hs.push(HeaderPair { name: "X-RateLimit-Reset", value: "${reset_epoch}" })
+    r.make_error(
+        429,
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        "Rate limit exceeded: ${max_requests} requests per ${window_s}s window. Honor Retry-After; never hot-loop.",
+        Option.None,
+        hs,
+    )
+}
+
+pub fn GatewayRouter.build_guest_daily_429(
+    r: GatewayRouter,
+    max_requests: i64,
+    retry_after_s: Option<i64>,
+    reset_epoch: i64,
+) -> ErrorEnvelope {
+    let ra: i64 = match retry_after_s {
+        .Some(v) => if v != 0 { v } else { 3600 },
+        .None => 3600,
+    }
+    let hs: Vec<HeaderPair> = []
+    hs.push(HeaderPair { name: "Retry-After", value: "${ra}" })
+    hs.push(HeaderPair { name: "X-RateLimit-Limit", value: "${max_requests}" })
+    hs.push(HeaderPair { name: "X-RateLimit-Remaining", value: "0" })
+    hs.push(HeaderPair { name: "X-RateLimit-Reset", value: "${reset_epoch}" })
+    r.make_error(
+        429,
+        "rate_limit_error",
+        "guest_daily_limit",
+        "Guest daily free-tier limit reached. Create a free account to keep chatting with a higher daily allowance.",
+        Option.None,
+        hs,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 4. CORS origins, /metrics gate, /health, /health/ready, /v1/models
+// ---------------------------------------------------------------------------
+
+pub fn build_cors_origins(studio_frontend_url: str, extra_csv: str) -> Vec<str> {
+    let origins: Vec<str> = [
+        "https://supremeai-studio.pages.dev",
+        "https://supremeai-studio.paykaribazaronline.workers.dev",
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+    ]
+    let studio = trim_ascii_and_ws(studio_frontend_url)
+    if !studio.is_empty() && !has_str(origins, studio) {
+        origins.push(trim_ascii_and_ws(studio_frontend_url))
+    }
+    // UB-065: extra CSV origins are extended without deduplication.
+    if !extra_csv.is_empty() {
+        for part in extra_csv.split(",") {
+            let trimmed = trim_ascii_and_ws(part)
+            if !trimmed.is_empty() {
+                origins.push(trim_ascii_and_ws(part))
+            }
+        }
+    }
+    origins
+}
+
+pub fn check_metrics_access(expected_token: str, supplied_token: Option<str>) -> bool {
+    let exp = trim_ascii_and_ws(expected_token)
+    if exp.is_empty() {
+        return true
+    }
+    let sup = match supplied_token {
+        .Some(s) => trim_ascii_and_ws(s),
+        .None => "",
+    }
+    sup == exp
+}
+
+pub fn sorted_chain_names(cfg: gateway_config.GatewayConfig) -> Vec<str> {
+    let names: Vec<str> = []
+    for ch in cfg.chains {
+        names.push(ch.name.clone())
+    }
+    sort_strs(mut names)
+    names
+}
+
+pub fn decide_health_ready(cfg: gateway_config.GatewayConfig, memory_degraded: bool) -> HealthReadyResult {
+    if memory_degraded || cfg.chains.len() == 0 {
+        HealthReadyResult {
+            status: 503,
+            readiness: "not_ready",
+            degraded: memory_degraded,
+        }
+    } else {
+        HealthReadyResult {
+            status: 200,
+            readiness: "ready",
+            degraded: false,
+        }
+    }
+}
+
+pub fn list_models(cfg: gateway_config.GatewayConfig) -> Vec<str> {
+    let seen: Vec<str> = []
+    for ch in cfg.chains {
+        for ep in ch.endpoints {
+            if !has_str(seen, ep.model) {
+                seen.push(ep.model.clone())
+            }
+        }
+    }
+    sort_strs(mut seen)
+    seen
+}
+
+// ---------------------------------------------------------------------------
+// 5. SSE framing & relay_stream failover state machine
+// ---------------------------------------------------------------------------
+
+pub fn sse_frame(event: str, data: str) -> str {
+    "event: ${event}\ndata: ${data}\n\n"
+}
+
+priv fn parse_json_or_null(raw: str) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move parsed {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+}
+
+pub fn openai_chunk_json(
+    completion_id: str,
+    created: i64,
+    model: str,
+    delta_json: str,
+    finish_reason: Option<str>,
+) -> str {
+    let delta_val = parse_json_or_null(delta_json)
+    let w: std.json.Writer = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("id", completion_id)
+    w.field_str("object", "chat.completion.chunk")
+    w.field_i64("created", created)
+    w.field_str("model", model)
+    w.key("choices")
+    w.begin_array()
+    w.begin_object()
+    w.field_i64("index", 0)
+    if is_py_truthy(delta_val) {
+        w.field("delta", delta_val)
+    } else {
+        w.key("delta")
+        w.begin_object()
+        w.end_object()
+    }
+    match finish_reason {
+        .Some(fr) => w.field_str("finish_reason", fr),
+        .None => w.field_null("finish_reason"),
+    }
+    w.end_object()
+    w.end_array()
+    w.end_object()
+    w.finish()
+}
+
+priv fn make_stream_err_json(message: str, code: str, served_by: Option<str>) -> str {
+    let w: std.json.Writer = std.json.Writer.new()
+    w.begin_object()
+    w.key("error")
+    w.begin_object()
+    w.field_str("message", message)
+    w.field_str("type", "api_error")
+    w.field_null("param")
+    w.field_str("code", code)
+    match served_by {
+        .Some(sb) => w.field_str("served_by", sb),
+        .None => {},
+    }
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+pub fn GatewayRouter.relay_stream(
+    r: GatewayRouter,
+    chain: [gateway_config.Endpoint],
+    streams: [EndpointStream],
+    completion_id: str,
+    created: i64,
+) -> Vec<SseOutputFrame> {
+    let frames: Vec<SseOutputFrame> = []
+    let served_by: Option<str> = Option.None
+    let idx: u64 = 0
+    while idx < chain.len() {
+        let ep_prov = chain[idx].provider.clone()
+        let ep_mod = chain[idx].model.clone()
+        let opened = false
+        if idx < streams.len() {
+            let ev_i: u64 = 0
+            while ev_i < streams[idx].events.len() {
+                match streams[idx].events[ev_i] {
+                    .Chunk { delta_json, finish_reason } => {
+                        if !opened {
+                            opened = true
+                            served_by = Option.Some("${ep_prov}/${ep_mod}")
+                        }
+                        let sb_str = match served_by {
+                            .Some(s) => s.clone(),
+                            .None => "",
+                        }
+                        let data = openai_chunk_json(
+                            completion_id,
+                            created,
+                            sb_str,
+                            delta_json,
+                            clone_opt_str(finish_reason),
+                        )
+                        frames.push(SseOutputFrame { event: "chat.completion.chunk", data: move data })
+                    },
+                    .ProviderError { message } => {
+                        if !opened {
+                            // pre-first-chunk failure -> failover to next endpoint
+                            break
+                        }
+                        let msg = r.sanitizer.redact(message)
+                        let data = make_stream_err_json(msg, "provider_stream_error", clone_opt_str(served_by))
+                        frames.push(SseOutputFrame { event: "error", data: move data })
+                        return frames
+                    },
+                    .TransportException { message } => {
+                        if !opened {
+                            // pre-first-chunk exception -> failover to next endpoint
+                            break
+                        }
+                        let raw_msg = "provider stream interrupted: ${message}"
+                        let red = r.sanitizer.redact(raw_msg)
+                        let trunc = user_memory_engine.slice_chars(red, 300)
+                        let data = make_stream_err_json(trunc, "provider_stream_interrupted", clone_opt_str(served_by))
+                        frames.push(SseOutputFrame { event: "error", data: move data })
+                        return frames
+                    },
+                }
+                ev_i = ev_i + 1
+            }
+        }
+        if opened {
+            frames.push(SseOutputFrame { event: "done", data: "[DONE]" })
+            return frames
+        }
+        idx = idx + 1
+    }
+    // Exhausted before any chunk
+    let exh = make_stream_err_json(
+        "all providers in the chain failed before streaming began",
+        "chain_exhausted",
+        Option.None,
+    )
+    frames.push(SseOutputFrame { event: "error", data: move exh })
+    frames.push(SseOutputFrame { event: "done", data: "[DONE]" })
+    frames
+}
+
+// ---------------------------------------------------------------------------
+// 6. parse_completion_response & POST /v1/chat/completions route decision
+// ---------------------------------------------------------------------------
+
+pub fn parse_completion_response(body_text: str) -> ParseCompletionResult {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(body_text)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let root = match move parsed {
+        .Some(v) => move v,
+        .None => return ParseCompletionResult.ValueErr { msg: "provider returned a non-JSON completion body" },
+    }
+    // UB-062: non-object JSON raises TypeError (not caught by callers catching ValueError).
+    if !root.is_object() {
+        return ParseCompletionResult.TypeErr { msg: "provider returned a non-object completion body" }
+    }
+    let choices_opt = obj_get(root, "choices")
+    let choices_val = match move choices_opt {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+    if !is_py_truthy(choices_val) {
+        return ParseCompletionResult.ValueErr { msg: "provider completion body has no choices" }
+    }
+    let first_content = match choices_val {
+        .List { items } => if items.len() > 0 {
+            let c0 = items.get(0).clone()
+            match obj_get(c0, "message") {
+                .Some(mv) => if mv.is_object() {
+                    match obj_get(mv, "content") {
+                        .Some(cv) => match cv {
+                            .Str { value } => value.clone(),
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => py_display_json(cv),
+                        },
+                        .None => "",
+                    }
+                } else {
+                    ""
+                },
+                .None => "",
+            }
+        } else {
+            ""
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "",
+    }
+    let usage_json: Option<str> = match obj_get(root, "usage") {
+        .Some(uv) => if uv.is_null() { Option.None } else { Option.Some(uv.encode()) },
+        .None => Option.None,
+    }
+    ParseCompletionResult.Ok {
+        choices_json: choices_val.encode(),
+        usage_json: move usage_json,
+        first_content: move first_content,
+    }
+}
+
+pub fn GatewayRouter.decide_chat_request(
+    r: GatewayRouter,
+    cfg: gateway_config.GatewayConfig,
+    key_header: Option<str>,
+    content_length_opt: Option<str>,
+    body_text: str,
+    max_request_bytes: i64,
+    max_messages: i64,
+    capabilities: [CapabilitySlot],
+) -> ChatRouteResult {
+    // 1. Auth
+    let auth_res = r.authenticate(key_header, cfg)
+    let identity = match move auth_res {
+        .Ok { identity } => move identity,
+        .Err { error } => return ChatRouteResult.Err { error: move error },
+    }
+    // 2. Scope ("chat")
+    let id_opt: Option<AuthIdentity> = Option.Some(move identity)
+    let scope_err = r.require_scope(id_opt, "chat")
+    match move scope_err {
+        .Some(err) => return ChatRouteResult.Err { error: move err },
+        .None => {},
+    }
+    // 3. Body size bound
+    let body_bytes: [u8] = body_text
+    let chunks: Vec<u64> = []
+    if body_bytes.len() > 0 {
+        chunks.push(body_bytes.len())
+    }
+    let sz_res = r.check_body_size(content_length_opt, chunks, max_request_bytes)
+    match move sz_res {
+        .Err { error } => return ChatRouteResult.Err { error: move error },
+        .Ok { .. } => {},
+    }
+    // 4. JSON parse
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(body_text)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let body = match move parsed {
+        .Some(v) => move v,
+        .None => return ChatRouteResult.Err {
+            error: r.make_error(
+                400,
+                "invalid_request_error",
+                "malformed_json",
+                "Request body is not valid JSON.",
+                Option.None,
+                empty_headers(),
+            ),
+        },
+    }
+    // 5. messages non-empty array + max_messages
+    let msg_count: u64 = if body.is_object() {
+        match obj_get(body, "messages") {
+            .Some(mv) => match mv {
+                .List { items } => items.len(),
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => 0,
+            },
+            .None => 0,
+        }
+    } else {
+        0
+    }
+    if msg_count == 0 {
+        return ChatRouteResult.Err {
+            error: r.make_error(
+                400,
+                "invalid_request_error",
+                "missing_messages",
+                "'messages' must be a non-empty array (OpenAPI ChatCompletionRequest).",
+                Option.None,
+                empty_headers(),
+            ),
+        }
+    }
+    if max_messages < 0 || msg_count > max_messages.to_u64() {
+        return ChatRouteResult.Err {
+            error: r.make_error(
+                400,
+                "invalid_request_error",
+                "too_many_messages",
+                "'messages' exceeds the ${max_messages}-entry limit.",
+                Option.None,
+                empty_headers(),
+            ),
+        }
+    }
+
+    // 6. model & stream
+    let model_is_str = false
+    let model_str = "auto"
+    let model_display = "auto"
+    if obj_has_key(body, "model") {
+        match obj_get(body, "model") {
+            .Some(mv) => match mv {
+                .Str { value } => {
+                    model_is_str = true
+                    model_str = value.clone()
+                    model_display = value.clone()
+                },
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                    model_is_str = false
+                    model_str = "auto"
+                    model_display = py_display_json(mv)
+                },
+            },
+            .None => {},
+        }
+    } else {
+        model_is_str = true
+    }
+
+    let wants_stream = match obj_get(body, "stream") {
+        .Some(sv) => is_py_truthy(sv),
+        .None => false,
+    }
+
+    // 7-8. Capability router resolution + static chain_for fallback
+    let final_chain: Vec<gateway_config.Endpoint> = []
+    let resolved_cap: Option<str> = Option.None
+    let resolved_alias: Option<str> = Option.None
+    if model_is_str && capabilities.len() > 0 {
+        let has_prefix = model_str.starts_with("capability:")
+        let cap_name = if has_prefix {
+            let mb: [u8] = model_str
+            if mb.len() >= 11 {
+                std.text.from_utf8_lossy(mb[11..mb.len()])
+            } else {
+                ""
+            }
+        } else {
+            model_str.clone()
+        }
+        if !cap_name.is_empty() {
+            let matched_idx: Option<u64> = Option.None
+            for ci in 0..capabilities.len() {
+                if capabilities[ci].name == cap_name {
+                    matched_idx = Option.Some(ci)
+                    break
+                }
+            }
+            match matched_idx {
+                .Some(ci) => if ci < capabilities.len() {
+                    final_chain.push(gateway_config.Endpoint {
+                        provider: capabilities[ci].provider.clone(),
+                        model: capabilities[ci].model.clone(),
+                    })
+                    resolved_cap = Option.Some(capabilities[ci].name.clone())
+                    resolved_alias = Option.Some(capabilities[ci].alias.clone())
+                },
+                .None => {},
+            }
+        }
+    }
+
+    if final_chain.len() == 0 {
+        let cres = if model_is_str {
+            cfg.chain_for(model_str)
+        } else {
+            cfg.chain_for("auto")
+        }
+        match cres {
+            .Ok { endpoints } => {
+                for ep in endpoints {
+                    final_chain.push(gateway_config.Endpoint { provider: ep.provider.clone(), model: ep.model.clone() })
+                }
+            },
+            .Err { .. } => {
+                return ChatRouteResult.Err {
+                    error: r.make_error(
+                        400,
+                        "invalid_request_error",
+                        "unknown_model",
+                        "No routing chain configured for model '${model_display}'.",
+                        Option.None,
+                        empty_headers(),
+                    ),
+                }
+            },
+        }
+    }
+
+    // 9. Forwarded OpenAI keys (non-null only, in canonical FORWARDED_KEYS order)
+    let forwarded: Vec<str> = []
+    let fkeys = forwarded_key_names()
+    for fk in fkeys {
+        match obj_get(body, fk) {
+            .Some(v) => if !v.is_null() {
+                forwarded.push(fk.clone())
+            },
+            .None => {},
+        }
+    }
+
+    ChatRouteResult.Ok {
+        chain: move final_chain,
+        wants_stream: wants_stream,
+        forwarded_keys: move forwarded,
+        capability_name: move resolved_cap,
+        capability_alias: move resolved_alias,
+        message_count: msg_count,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 7. Memory endpoints & /v1/consensus pure validation / aggregation
+// ---------------------------------------------------------------------------
+
+pub fn GatewayRouter.validate_memory_store_request(
+    r: GatewayRouter,
+    raw_body: str,
+) -> MemoryStoreReqResult {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let body = match move parsed {
+        .Some(v) => move v,
+        .None => return MemoryStoreReqResult.Err {
+            error: r.make_error(400, "invalid_request_error", "malformed_json", "Request body is not valid JSON.", Option.None, empty_headers()),
+        },
+    }
+    if !body.is_object() {
+        return MemoryStoreReqResult.Err {
+            error: r.make_error(400, "invalid_request_error", "invalid_body", "Request body must be a JSON object.", Option.None, empty_headers()),
+        }
+    }
+    let text_opt: Option<str> = match obj_get(body, "text") {
+        .Some(tv) => match tv {
+            .Str { value } => if !is_blank(value) { Option.Some(value.clone()) } else { Option.None },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+    let text = match move text_opt {
+        .Some(t) => move t,
+        .None => return MemoryStoreReqResult.Err {
+            error: r.make_error(400, "invalid_request_error", "missing_text", "'text' must be a non-empty string.", Option.None, empty_headers()),
+        },
+    }
+    if std.text.char_count(text) > 10000 {
+        return MemoryStoreReqResult.Err {
+            error: r.make_error(400, "invalid_request_error", "text_too_large", "'text' must be at most 10000 characters.", Option.None, empty_headers()),
+        }
+    }
+    let ns_name = if obj_has_key(body, "namespace") {
+        match obj_get(body, "namespace") {
+            .Some(nv) => match nv {
+                .Str { value } => value.clone(),
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                    return MemoryStoreReqResult.Err {
+                        error: r.make_error(400, "invalid_request_error", "invalid_namespace", "'namespace' must be a string.", Option.None, empty_headers()),
+                    }
+                },
+            },
+            .None => "default",
+        }
+    } else {
+        "default"
+    }
+    let ns_len = std.text.char_count(ns_name)
+    if ns_len == 0 || ns_len > 64 {
+        return MemoryStoreReqResult.Err {
+            error: r.make_error(400, "invalid_request_error", "invalid_namespace", "'namespace' must be 1..64 characters.", Option.None, empty_headers()),
+        }
+    }
+    let item_id: Option<str> = match obj_get(body, "id") {
+        .Some(iv) => match iv {
+            .Null => Option.None,
+            .Str { value } => Option.Some(value.clone()),
+            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                return MemoryStoreReqResult.Err {
+                    error: r.make_error(400, "invalid_request_error", "invalid_id", "'id' must be a string.", Option.None, empty_headers()),
+                }
+            },
+        },
+        .None => Option.None,
+    }
+    let meta_json = if obj_has_key(body, "metadata") {
+        match obj_get(body, "metadata") {
+            .Some(mv) => if mv.is_object() {
+                mv.encode()
+            } else {
+                return MemoryStoreReqResult.Err {
+                    error: r.make_error(400, "invalid_request_error", "invalid_metadata", "'metadata' must be an object.", Option.None, empty_headers()),
+                }
+            },
+            .None => "{}",
+        }
+    } else {
+        "{}"
+    }
+    MemoryStoreReqResult.Ok {
+        text: move text,
+        ns_name: move ns_name,
+        item_id: move item_id,
+        metadata_json: move meta_json,
+    }
+}
+
+pub fn GatewayRouter.validate_memory_search_post(
+    r: GatewayRouter,
+    raw_body: str,
+) -> MemorySearchPostResult {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let body = match move parsed {
+        .Some(v) => move v,
+        .None => return MemorySearchPostResult.Err {
+            error: r.make_error(400, "invalid_request_error", "malformed_json", "Request body is not valid JSON.", Option.None, empty_headers()),
+        },
+    }
+    if !body.is_object() {
+        return MemorySearchPostResult.Err {
+            error: r.make_error(400, "invalid_request_error", "invalid_body", "Request body must be a JSON object.", Option.None, empty_headers()),
+        }
+    }
+    let query_opt: Option<str> = match obj_get(body, "query") {
+        .Some(qv) => match qv {
+            .Str { value } => if !is_blank(value) { Option.Some(value.clone()) } else { Option.None },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+    let query = match move query_opt {
+        .Some(q) => move q,
+        .None => return MemorySearchPostResult.Err {
+            error: r.make_error(400, "invalid_request_error", "missing_query", "'query' must be a non-empty string.", Option.None, empty_headers()),
+        },
+    }
+    let top_k: i64 = if obj_has_key(body, "top_k") {
+        let valid_k: Option<i64> = match obj_get(body, "top_k") {
+            .Some(kv) => match kv {
+                .Number { value } => if is_json_int_text(value.text) {
+                    match parse_py_int(value.text) {
+                        .Some(n) => if n >= 1 && n <= 256 { Option.Some(n) } else { Option.None },
+                        .None => Option.None,
+                    }
+                } else {
+                    Option.None
+                },
+                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+            },
+            .None => Option.Some(5),
+        }
+        match valid_k {
+            .Some(n) => n,
+            .None => return MemorySearchPostResult.Err {
+                error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer in [1,256].", Option.None, empty_headers()),
+            },
+        }
+    } else {
+        5
+    }
+    let ns_name: Option<str> = match obj_get(body, "namespace") {
+        .Some(nv) => match nv {
+            .Null => Option.None,
+            .Str { value } => Option.Some(value.clone()),
+            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                return MemorySearchPostResult.Err {
+                    error: r.make_error(400, "invalid_request_error", "invalid_namespace", "'namespace' must be a string.", Option.None, empty_headers()),
+                }
+            },
+        },
+        .None => Option.None,
+    }
+    let threshold: f64 = if obj_has_key(body, "score_threshold") {
+        let valid_t: Option<f64> = match obj_get(body, "score_threshold") {
+            .Some(tv) => match tv {
+                .Number { value } => try {
+                    Option.Some(std.num.parse_f64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                },
+                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+            },
+            .None => Option.Some(0.0),
+        }
+        match valid_t {
+            .Some(f) => f,
+            .None => return MemorySearchPostResult.Err {
+                error: r.make_error(400, "invalid_request_error", "invalid_threshold", "'score_threshold' must be a number.", Option.None, empty_headers()),
+            },
+        }
+    } else {
+        0.0
+    }
+    MemorySearchPostResult.Ok {
+        query: move query,
+        top_k: top_k,
+        ns_name: move ns_name,
+        score_threshold: threshold,
+    }
+}
+
+priv fn non_empty_opt_str(opt: Option<str>) -> str {
+    match opt {
+        .Some(s) => if !s.is_empty() { s.clone() } else { "" },
+        .None => "",
+    }
+}
+
+pub fn GatewayRouter.validate_memory_search_get(
+    r: GatewayRouter,
+    q_param: Option<str>,
+    query_param: Option<str>,
+    top_k_param: Option<str>,
+    ns_param: Option<str>,
+) -> MemorySearchGetResult {
+    let query = match q_param {
+        .Some(s) => if !s.is_empty() { s.clone() } else { non_empty_opt_str(query_param) },
+        .None => non_empty_opt_str(query_param),
+    }
+    if query.is_empty() {
+        return MemorySearchGetResult.Err {
+            error: r.make_error(400, "invalid_request_error", "missing_query", "query param 'q' or 'query' required.", Option.None, empty_headers()),
+        }
+    }
+    // UB-063: GET /v1/memory/search parses int(top_k) with NO [1, 256] range check.
+    let top_k: i64 = match top_k_param {
+        .Some(raw) => match parse_py_int(raw) {
+            .Some(n) => n,
+            .None => return MemorySearchGetResult.Err {
+                error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer.", Option.None, empty_headers()),
+            },
+        },
+        .None => 5,
+    }
+    MemorySearchGetResult.Ok {
+        query: move query,
+        top_k: top_k,
+        ns_name: clone_opt_str(ns_param),
+    }
+}
+
+pub fn pick_consensus_endpoint(
+    cfg: gateway_config.GatewayConfig,
+    provider_name: str,
+) -> Option<gateway_config.Endpoint> {
+    let cres = cfg.chain_for("auto")
+    match cres {
+        .Ok { endpoints } => {
+            for ep in endpoints {
+                if ep.provider == provider_name {
+                    return Option.Some(gateway_config.Endpoint {
+                        provider: ep.provider.clone(),
+                        model: ep.model.clone(),
+                    })
+                }
+            }
+            Option.None
+        },
+        .Err { .. } => Option.None,
+    }
+}
+
+pub fn GatewayRouter.summarize_consensus(
+    r: GatewayRouter,
+    slots: [ConsensusSlotOutcome],
+) -> ConsensusSummary {
+    let out: Vec<ConsensusSlotOutcome> = []
+    let ok_count: u64 = 0
+    for s in slots {
+        let is_ok = match s.status {
+            .Some(st) => st >= 200 && st < 300,
+            .None => false,
+        }
+        if is_ok {
+            ok_count = ok_count + 1
+        }
+        let err_red: Option<str> = match s.error {
+            .Some(e) => Option.Some(user_memory_engine.slice_chars(r.sanitizer.redact(e), 200)),
+            .None => Option.None,
+        }
+        out.push(ConsensusSlotOutcome {
+            provider: s.provider.clone(),
+            status: s.status,
+            slot: clone_opt_str(s.slot),
+            error: move err_red,
+        })
+    }
+    ConsensusSummary {
+        consensus_count: ok_count,
+        responses: move out,
+    }
+}

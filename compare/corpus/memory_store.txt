@@ -1,0 +1,336 @@
+reset
+save_conv	"c1"	""	"Bad"	null	null	null	null	100.0
+save_conv	"c1"	"alice"	""	null	null	null	null	100.0
+get_conv	"c1"	"alice"
+save_conv	"c1"	"alice"	""	"s1"	"en"	"concise"	{"k":1}	101.5
+get_conv	"c1"	"alice"
+save_conv	"c1"	"alice"	"কককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককককক"	null	null	null	null	102.0
+get_conv	"c1"	"alice"
+save_conv	"c1"	"bob"	"hijack"	null	null	null	null	103.0
+get_conv	"c1"	"bob"
+get_conv	"c1"	""
+update_summary	"c1"	"bypassed summary"	""	104.25
+get_conv	"c1"	"alice"
+update_summary	"c1"	"ignored"	"bob"	105.0
+get_conv	"c1"	"alice"
+get_conv	"missing"	null
+reset
+append_msg	"c1"	"tool"	"bad role"	"alice"	"p"	"m"	null	null	null	msg-000000000001	10.0	10.5
+append_msg	"c1"	"system"	"sys prompt"	"alice"	"core"	"auto"	null	{"a":1}	"Session 1"	msg-000000000002	11.0	11.5
+append_msg	"c1"	"user"	"হ্যালো সুপ্রিমএআই"	"alice"	"core"	"auto"	null	null	null	msg-000000000003	12.0	12.5
+append_msg	"c1"	"assistant"	"স্বাগতম!"	"alice"	"groq"	"llama"	null	null	null	msg-000000000004	13.0	13.5
+append_msg	"c1"	"user"	"dup"	"alice"	"core"	"auto"	2	null	null	msg-000000000005	14.0	14.5
+append_msg	"c1"	"user"	"intruder"	"bob"	"core"	"auto"	null	null	null	msg-000000000006	15.0	15.5
+append_msg	"c1"	"user"	"late seq 10"	"alice"	"core"	"auto"	10	null	null	msg-000000000007	16.0	16.5
+append_msg	"c1"	"assistant"	"mid seq 5"	"alice"	"core"	"auto"	5	null	null	msg-000000000008	17.0	17.5
+get_conv	"c1"	"alice"
+recent	"c1"	1	"alice"
+recent	"c1"	2	"alice"
+recent	"c1"	5	"alice"
+recent	"c1"	10	"alice"
+recent	"c1"	0	"alice"
+recent	"c1"	-1	"alice"
+recent	"c1"	-5	"alice"
+recent	"c1"	2	"bob"
+recent	"c1"	2	""
+reset
+set_consent	""	1	10.0
+get_pstate	""	0
+clear_personal	""	null
+get_pstate	"alice"	0
+ingest_personal	"alice"	11.0	[{"role":"user","content":"My name is Alice!"}]
+ingest_personal	"alice"	12.0	[{"role":"user","content":"forget my name"}]
+set_consent	"alice"	1	13.0
+ingest_personal	"alice"	14.0	[{"role":"user","content":"My name is Ignored"},{"role":"assistant","content":"ok"}]
+ingest_personal	"alice"	15.0	[{"role":"user","content":"My name is Alice! Always reply in Bangla. I live in Dhaka. Our stack is Python and Blood. Remember that CI runs daily."}]
+get_pstate	"alice"	0
+set_consent	"alice"	0	16.0
+get_pstate	"alice"	0
+get_pstate	"alice"	1
+ingest_personal	"alice"	17.0	[{"role":"user","content":"forget my name"}]
+get_pstate	"alice"	1
+clear_personal	"alice"	"user_location"
+clear_personal	"alice"	"tech_stack"
+clear_personal	"alice"	null
+get_pstate	"alice"	1
+reset
+upsert_durable	"alice"	"secret"	"sk-1234567890abcdef1234"	0.95	"c1"	mem-000000000001	20.0
+upsert_durable	"alice"	"tech_stack"	"Python"	0.95	"c1"	mem-000000000002	21.0
+upsert_durable	"alice"	"tech_stack"	"Blood and Python"	0.99	null	mem-000000000003	25.0
+upsert_durable	"alice"	"user_name"	"Arif"	0.97	"c2"	mem-000000000004	22.0
+get_durable	"alice"	[]
+get_durable	"alice"	[{"id":"cl-1","user_id":"alice","memory_key":"user_name","memory_value":"Arif Cloud","confidence":0.98,"source_conv_id":"c9","updated_at":30.0},{"id":"cl-2","user_id":"alice","memory_key":"tech_stack","memory_value":"Old Stack","confidence":0.9,"source_conv_id":null,"updated_at":15.0},{"id":"cl-3","user_id":"alice","memory_key":"user_location","memory_value":"Dhaka","confidence":0.92,"source_conv_id":null,"updated_at":24.0}]
+get_durable	""	[{"id":"cl-1","user_id":"alice","memory_key":"user_name","memory_value":"Arif Cloud","confidence":0.98,"source_conv_id":"c9","updated_at":30.0},{"id":"cl-2","user_id":"alice","memory_key":"tech_stack","memory_value":"Old Stack","confidence":0.9,"source_conv_id":null,"updated_at":15.0},{"id":"cl-3","user_id":"alice","memory_key":"user_location","memory_value":"Dhaka","confidence":0.92,"source_conv_id":null,"updated_at":24.0}]
+del_durable	"alice"	"missing_key"	0
+del_durable	"alice"	"missing_key"	1
+del_durable	"alice"	"user_name"	0
+ingest_turn	"alice"	"c3"	mem-t01	40.0	[{"role":"user","content":"আমার নাম নাবিল। আমি ঢাকা তে থাকি।"}]
+ingest_turn	"alice"	"c3"	mem-t02	41.0	[{"role":"user","content":"forget my tech stack"}]
+ingest_turn	"alice"	"c3"	mem-t03	42.0	[{"role":"user","content":"forget my non_existent_thing"}]
+get_durable	"alice"	[]
+log_attempt	pa-000000000001	req-1	"c1"	"groq"	200	120	"llama-3.3-70b"	null	50.0
+log_attempt	pa-000000000002	req-2	"c1"	"openai"	429	850	"gpt-4o"	"rate limited"	51.0
+reset
+clear_personal	"alice"	"tech_stack"
+append_msg	"conv-2"	"invalid"	"Always keep responses concise"	"charlie"	"core"	"auto"	null	null	null	msg-000000000066	1002.5	1002.6
+get_conv	"conv-1"	"alice"
+set_consent	"charlie"	1	1005.0
+clear_personal	"bob"	"response_style_pref"
+upsert_durable	"charlie"	"tech_stack"	"Python"	0.95	"conv-3"	mem-00000000006a	1007.5
+ingest_turn	""	"conv-2"	mem-r006b	1008.75	[{"role":"user","content":"sk-1234567890abcdef1234 secret"},{"role":"user","content":"forget my tech stack"}]
+append_msg	"conv-3"	"invalid"	"আমার নাম রাহাত"	"charlie"	"core"	"auto"	5	null	"Auto 108"	msg-00000000006c	1010.0	1010.1
+update_summary	"conv-3"	"upd-109"	null	1011.25
+recent	"conv-1"	5	""
+append_msg	"conv-1"	"system"	"forget my tech stack"	"alice"	"core"	"auto"	null	null	null	msg-00000000006f	1013.75	1013.85
+recent	"conv-2"	0	null
+get_conv	"conv-3"	null
+append_msg	"conv-2"	"user"	"ভুলে যাও ভাষা"	"bob"	"core"	"auto"	5	null	"Auto 114"	msg-000000000072	1017.5	1017.6
+ingest_turn	"bob"	"conv-2"	mem-r0073	1018.75	[{"role":"user","content":"Always reply in Bangla"},{"role":"user","content":"forget my tech stack"}]
+set_consent	"alice"	1	1020.0
+clear_personal	"charlie"	"user_role"
+append_msg	"conv-1"	"system"	"আমার নাম রাহাত"	"charlie"	"core"	"auto"	1	null	null	msg-000000000076	1022.5	1022.6
+ingest_personal	"charlie"	1023.75	[{"role":"assistant","content":"forget my tech stack"}]
+upsert_durable	""	"user_name"	"sk-1234567890abcdef1234"	0.95	null	mem-000000000078	1025.0
+append_msg	"conv-1"	"assistant"	"Always reply in Bangla"	"alice"	"core"	"auto"	1	null	null	msg-000000000079	1026.25	1026.35
+get_conv	"conv-3"	""
+recent	"conv-1"	0	"charlie"
+update_summary	"conv-1"	"upd-124"	"bob"	1030.0
+get_pstate	"bob"	1
+append_msg	"conv-3"	"user"	"Always reply in Bangla"	""	"core"	"auto"	null	null	null	msg-00000000007e	1032.5	1032.6
+update_summary	"conv-2"	"upd-127"	"bob"	1033.75
+upsert_durable	"alice"	"note_x"	"Blood"	0.95	null	mem-000000000080	1035.0
+get_conv	"conv-2"	null
+set_consent	""	0	1037.5
+ingest_personal	""	1038.75	[{"role":"user","content":"Our stack is Python and Blood"}]
+save_conv	"conv-3"	"alice"	""	""	"en"	"technical-architect"	{"n":132}	1040.0
+append_msg	"conv-2"	"assistant"	"Always keep responses concise"	"charlie"	"core"	"auto"	null	null	null	msg-000000000085	1041.25	1041.35
+clear_personal	"charlie"	"tech_stack"
+update_summary	"conv-3"	"upd-135"	"charlie"	1043.75
+append_msg	"conv-2"	"system"	"sk-1234567890abcdef1234 secret"	"charlie"	"core"	"auto"	2	null	"Auto 136"	msg-000000000088	1045.0	1045.1
+ingest_turn	""	"conv-3"	mem-r0089	1046.25	[{"role":"user","content":"I work as a backend engineer"}]
+append_msg	"conv-3"	"invalid"	"Always keep responses concise"	""	"core"	"auto"	2	null	"Auto 138"	msg-00000000008a	1047.5	1047.6
+update_summary	"conv-1"	"upd-139"	"charlie"	1048.75
+recent	"conv-2"	-2	null
+append_msg	"conv-2"	"assistant"	"I work as a backend engineer"	"bob"	"core"	"auto"	null	null	"Auto 141"	msg-00000000008d	1051.25	1051.35
+get_conv	"conv-3"	"charlie"
+get_pstate	"bob"	1
+get_durable	"alice"	[]
+ingest_turn	""	"conv-2"	mem-r0091	1056.25	[{"role":"user","content":"আমার নাম রাহাত"},{"role":"user","content":"plain hello"}]
+get_pstate	"alice"	0
+ingest_personal	""	1058.75	[{"role":"user","content":"forget my tech stack"},{"role":"assistant","content":"My name is Tariq!"}]
+ingest_turn	"alice"	"conv-3"	mem-r0094	1060.0	[{"role":"user","content":"I live in Comilla"},{"role":"user","content":"forget my tech stack"}]
+save_conv	"conv-1"	"alice"	"বাংলা শিরোনাম"	""	"en"	null	null	1061.25
+get_conv	"conv-3"	null
+clear_personal	"alice"	"user_location"
+upsert_durable	"bob"	"note_x"	"sk-1234567890abcdef1234"	0.95	"conv-1"	mem-000000000098	1065.0
+save_conv	"conv-3"	"charlie"	null	""	null	"technical-architect"	null	1066.25
+recent	"conv-2"	2	"charlie"
+get_conv	"conv-3"	"charlie"
+get_conv	"conv-3"	"bob"
+ingest_personal	"bob"	1071.25	[{"role":"user","content":"My name is Tariq!"},{"role":"user","content":"Always reply in Bangla"}]
+upsert_durable	"bob"	"note_x"	"Blood"	0.95	null	mem-00000000009e	1072.5
+ingest_personal	"bob"	1073.75	[{"role":"assistant","content":"sk-1234567890abcdef1234 secret"}]
+recent	"conv-2"	2	"charlie"
+save_conv	"conv-2"	"charlie"	"বাংলা শিরোনাম"	""	"bn"	"technical-architect"	null	1076.25
+set_consent	"alice"	0	1077.5
+get_conv	"conv-2"	null
+upsert_durable	"charlie"	"user_location"	"Blood"	0.95	"conv-3"	mem-0000000000a4	1080.0
+save_conv	"conv-2"	"alice"	""	"sum 165"	null	null	null	1081.25
+reset
+ingest_turn	"alice"	"conv-1"	mem-r00a6	1082.5	[{"role":"user","content":"Always reply in Bangla"},{"role":"user","content":"My name is Tariq!"}]
+get_conv	"conv-2"	"charlie"
+get_durable	""	[]
+recent	"conv-3"	5	"bob"
+get_conv	"conv-1"	null
+get_conv	"conv-2"	"alice"
+save_conv	"conv-3"	""	""	"sum 172"	"bn"	"concise"	null	1090.0
+ingest_turn	"alice"	"conv-3"	mem-r00ad	1091.25	[{"role":"user","content":"I live in Comilla"},{"role":"user","content":"Always keep responses concise"}]
+get_durable	""	[]
+ingest_personal	""	1093.75	[]
+set_consent	"charlie"	0	1095.0
+append_msg	"conv-3"	"invalid"	"forget my name"	"bob"	"core"	"auto"	null	null	"Auto 177"	msg-0000000000b1	1096.25	1096.35
+set_consent	"alice"	0	1097.5
+get_durable	"charlie"	[]
+update_summary	"conv-3"	"upd-180"	"bob"	1100.0
+clear_personal	"bob"	"user_role"
+save_conv	"conv-2"	"alice"	"Title 182"	null	"en"	"technical-architect"	null	1102.5
+recent	"conv-2"	0	null
+get_pstate	""	0
+save_conv	"conv-2"	""	null	null	null	"technical-architect"	{"n":185}	1106.25
+ingest_personal	"charlie"	1107.5	[{"role":"user","content":"আমার নাম রাহাত"}]
+update_summary	"conv-1"	"upd-187"	null	1108.75
+set_consent	"alice"	0	1110.0
+recent	"conv-1"	5	"alice"
+save_conv	"conv-3"	"charlie"	"Title 190"	""	null	"concise"	null	1112.5
+get_pstate	"bob"	0
+save_conv	"conv-1"	""	"Title 192"	""	null	null	null	1115.0
+append_msg	"conv-1"	"invalid"	"ভুলে যাও ভাষা"	"charlie"	"core"	"auto"	5	null	"Auto 193"	msg-0000000000c1	1116.25	1116.35
+set_consent	"bob"	1	1117.5
+ingest_turn	"alice"	"conv-1"	mem-r00c3	1118.75	[{"role":"user","content":"ভুলে যাও ভাষা"}]
+recent	"conv-1"	5	"charlie"
+save_conv	"conv-2"	"alice"	""	null	null	null	null	1121.25
+upsert_durable	""	"user_name"	"sk-1234567890abcdef1234"	0.95	"conv-3"	mem-0000000000c6	1122.5
+save_conv	"conv-2"	""	"Title 199"	null	"en"	null	null	1123.75
+append_msg	"conv-2"	"invalid"	"Always keep responses concise"	"alice"	"core"	"auto"	5	null	"Auto 200"	msg-0000000000c8	1125.0	1125.1
+save_conv	"conv-2"	"alice"	""	null	"en"	"technical-architect"	{"n":201}	1126.25
+append_msg	"conv-2"	"user"	"I work as a backend engineer"	"bob"	"core"	"auto"	5	null	null	msg-0000000000ca	1127.5	1127.6
+get_durable	"alice"	[]
+get_durable	"bob"	[{"id":"cl-204","user_id":"bob","memory_key":"tech_stack","memory_value":"cloud-204","confidence":0.9,"source_conv_id":null,"updated_at":1130.0}]
+upsert_durable	""	"preferred_language"	"Dhaka"	0.95	null	mem-0000000000cd	1131.25
+save_conv	"conv-2"	"alice"	"Title 206"	"sum 206"	"bn"	null	null	1132.5
+get_conv	"conv-3"	"charlie"
+append_msg	"conv-2"	"system"	"I work as a backend engineer"	"bob"	"core"	"auto"	2	null	null	msg-0000000000d0	1135.0	1135.1
+ingest_personal	"bob"	1136.25	[{"role":"assistant","content":"Always reply in Bangla"},{"role":"assistant","content":"Always reply in Bangla"}]
+ingest_turn	""	"conv-3"	mem-r00d2	1137.5	[{"role":"user","content":"Our stack is Python and Blood"},{"role":"user","content":"My name is Tariq!"}]
+save_conv	"conv-1"	"bob"	null	null	null	"technical-architect"	{"n":211}	1138.75
+clear_personal	""	"response_style_pref"
+get_pstate	"charlie"	1
+append_msg	"conv-2"	"system"	"I work as a backend engineer"	""	"core"	"auto"	5	null	null	msg-0000000000d6	1142.5	1142.6
+append_msg	"conv-3"	"system"	"forget my tech stack"	"bob"	"core"	"auto"	2	null	"Auto 215"	msg-0000000000d7	1143.75	1143.85
+append_msg	"conv-1"	"invalid"	"sk-1234567890abcdef1234 secret"	"bob"	"core"	"auto"	1	null	"Auto 216"	msg-0000000000d8	1145.0	1145.1
+set_consent	"bob"	0	1146.25
+recent	"conv-2"	5	"charlie"
+recent	"conv-3"	5	"bob"
+save_conv	"conv-1"	"alice"	""	""	"en"	"technical-architect"	{"n":220}	1150.0
+save_conv	"conv-1"	"bob"	null	null	"en"	"technical-architect"	{"n":221}	1151.25
+clear_personal	"charlie"	null
+get_pstate	"bob"	1
+upsert_durable	"alice"	"preferred_language"	"Dhaka"	0.95	null	mem-0000000000e0	1155.0
+recent	"conv-3"	1	null
+get_conv	"conv-2"	null
+clear_personal	"charlie"	null
+save_conv	"conv-3"	"charlie"	""	""	null	null	{"n":228}	1160.0
+ingest_turn	""	"conv-3"	mem-r00e5	1161.25	[{"role":"user","content":"আমার নাম রাহাত"},{"role":"user","content":"I work as a backend engineer"}]
+append_msg	"conv-3"	"system"	"Our stack is Python and Blood"	"bob"	"core"	"auto"	null	null	null	msg-0000000000e6	1162.5	1162.6
+reset
+update_summary	"conv-3"	"upd-231"	""	1163.75
+upsert_durable	"alice"	"user_name"	"Blood"	0.95	null	mem-0000000000e8	1165.0
+save_conv	"conv-3"	"charlie"	null	"sum 233"	null	null	null	1166.25
+recent	"conv-3"	1	"alice"
+save_conv	"conv-2"	"alice"	"Title 235"	null	"en"	"concise"	{"n":235}	1168.75
+get_pstate	""	0
+clear_personal	"alice"	"tech_stack"
+update_summary	"conv-2"	"upd-238"	null	1172.5
+get_conv	"conv-3"	"bob"
+set_consent	"alice"	1	1175.0
+get_conv	"conv-1"	"alice"
+ingest_personal	"charlie"	1177.5	[{"role":"user","content":"ভুলে যাও ভাষা"},{"role":"assistant","content":"forget my tech stack"}]
+get_conv	"conv-3"	"charlie"
+ingest_turn	"alice"	"conv-2"	mem-r00f4	1180.0	[{"role":"user","content":"I work as a backend engineer"},{"role":"user","content":"I live in Comilla"}]
+ingest_turn	"alice"	"conv-2"	mem-r00f5	1181.25	[{"role":"user","content":"আমার নাম রাহাত"}]
+update_summary	"conv-2"	"upd-246"	"alice"	1182.5
+ingest_turn	"bob"	"conv-2"	mem-r00f7	1183.75	[{"role":"user","content":"I work as a backend engineer"}]
+save_conv	"conv-3"	"alice"	"বাংলা শিরোনাম"	null	null	"technical-architect"	{"n":248}	1185.0
+append_msg	"conv-2"	"system"	"I live in Comilla"	"bob"	"core"	"auto"	null	null	null	msg-0000000000f9	1186.25	1186.35
+update_summary	"conv-2"	"upd-250"	""	1187.5
+clear_personal	""	"response_style_pref"
+update_summary	"conv-3"	"upd-252"	null	1190.0
+get_pstate	"alice"	1
+get_durable	""	[]
+ingest_turn	"alice"	"conv-1"	mem-r00ff	1193.75	[{"role":"user","content":"I live in Comilla"},{"role":"user","content":"Always reply in Bangla"}]
+save_conv	"conv-2"	"charlie"	null	null	null	"concise"	null	1195.0
+ingest_personal	"alice"	1196.25	[]
+append_msg	"conv-3"	"invalid"	"sk-1234567890abcdef1234 secret"	""	"core"	"auto"	null	null	null	msg-000000000102	1197.5	1197.6
+set_consent	"bob"	1	1198.75
+get_conv	"conv-3"	null
+append_msg	"conv-1"	"invalid"	"Our stack is Python and Blood"	""	"core"	"auto"	null	null	null	msg-000000000105	1201.25	1201.35
+set_consent	"charlie"	1	1202.5
+set_consent	"charlie"	0	1203.75
+recent	"conv-2"	0	"alice"
+update_summary	"conv-3"	"upd-265"	"alice"	1206.25
+set_consent	"charlie"	0	1207.5
+update_summary	"conv-1"	"upd-267"	""	1208.75
+get_durable	""	[]
+ingest_personal	""	1211.25	[]
+ingest_turn	"charlie"	"conv-2"	mem-r010e	1212.5	[{"role":"user","content":"forget my name"}]
+ingest_turn	"alice"	"conv-2"	mem-r010f	1213.75	[{"role":"user","content":"sk-1234567890abcdef1234 secret"}]
+append_msg	"conv-2"	"user"	"Always reply in Bangla"	"bob"	"core"	"auto"	2	null	null	msg-000000000110	1215.0	1215.1
+recent	"conv-2"	1	null
+ingest_personal	"alice"	1217.5	[]
+set_consent	""	1	1218.75
+set_consent	"charlie"	0	1220.0
+append_msg	"conv-1"	"assistant"	"Always reply in Bangla"	"alice"	"core"	"auto"	null	null	null	msg-000000000115	1221.25	1221.35
+get_pstate	"bob"	0
+get_durable	"alice"	[{"id":"cl-279","user_id":"alice","memory_key":"note_x","memory_value":"cloud-279","confidence":0.9,"source_conv_id":null,"updated_at":1223.75}]
+save_conv	"conv-1"	""	"Title 280"	"sum 280"	null	null	{"n":280}	1225.0
+set_consent	"charlie"	0	1226.25
+get_pstate	"bob"	0
+ingest_turn	"alice"	"conv-1"	mem-r011b	1228.75	[{"role":"user","content":"I work as a backend engineer"},{"role":"user","content":"sk-1234567890abcdef1234 secret"}]
+set_consent	"alice"	0	1230.0
+save_conv	"conv-3"	"alice"	"বাংলা শিরোনাম"	""	"bn"	null	null	1231.25
+append_msg	"conv-2"	"system"	"I work as a backend engineer"	"bob"	"core"	"auto"	null	null	null	msg-00000000011e	1232.5	1232.6
+ingest_turn	""	"conv-1"	mem-r011f	1233.75	[{"role":"user","content":"I live in Comilla"},{"role":"user","content":"forget my name"}]
+save_conv	"conv-3"	"bob"	null	null	"bn"	null	null	1235.0
+save_conv	"conv-2"	"alice"	"বাংলা শিরোনাম"	null	"en"	null	{"n":289}	1236.25
+recent	"conv-2"	1	""
+get_conv	"conv-2"	"bob"
+save_conv	"conv-2"	"alice"	null	"sum 292"	"bn"	"technical-architect"	{"n":292}	1240.0
+get_durable	"bob"	[{"id":"cl-293","user_id":"bob","memory_key":"note_x","memory_value":"cloud-293","confidence":0.9,"source_conv_id":null,"updated_at":1241.25}]
+save_conv	"conv-1"	"charlie"	"বাংলা শিরোনাম"	null	"bn"	"concise"	{"n":294}	1242.5
+get_conv	"conv-2"	"charlie"
+reset
+ingest_turn	"bob"	"conv-1"	mem-r0128	1245.0	[{"role":"user","content":"I work as a backend engineer"}]
+get_pstate	"alice"	1
+append_msg	"conv-3"	"system"	"I work as a backend engineer"	"charlie"	"core"	"auto"	null	null	null	msg-00000000012a	1247.5	1247.6
+set_consent	"charlie"	0	1248.75
+upsert_durable	"bob"	"user_location"	"Python"	0.95	"conv-1"	mem-00000000012c	1250.0
+append_msg	"conv-2"	"invalid"	"forget my tech stack"	"bob"	"core"	"auto"	null	null	"Auto 301"	msg-00000000012d	1251.25	1251.35
+ingest_turn	"bob"	"conv-2"	mem-r012e	1252.5	[{"role":"user","content":"forget my tech stack"}]
+set_consent	""	1	1253.75
+set_consent	"charlie"	1	1255.0
+update_summary	"conv-3"	"upd-305"	"alice"	1256.25
+save_conv	"conv-2"	"charlie"	"Title 306"	""	"en"	"technical-architect"	{"n":306}	1257.5
+get_durable	"bob"	[]
+get_pstate	"bob"	1
+save_conv	"conv-2"	"bob"	"বাংলা শিরোনাম"	null	"en"	"concise"	{"n":309}	1261.25
+append_msg	"conv-1"	"assistant"	"ভুলে যাও ভাষা"	"bob"	"core"	"auto"	5	null	null	msg-000000000136	1262.5	1262.6
+get_conv	"conv-2"	""
+save_conv	"conv-3"	"alice"	"বাংলা শিরোনাম"	""	"bn"	"technical-architect"	null	1265.0
+get_conv	"conv-3"	null
+ingest_turn	"charlie"	"conv-2"	mem-r013a	1267.5	[{"role":"user","content":"plain hello"},{"role":"user","content":"Our stack is Python and Blood"}]
+save_conv	"conv-2"	"charlie"	""	"sum 315"	null	null	null	1268.75
+clear_personal	"alice"	"preferred_language"
+save_conv	"conv-3"	"charlie"	""	""	"bn"	null	null	1271.25
+append_msg	"conv-3"	"user"	"sk-1234567890abcdef1234 secret"	"alice"	"core"	"auto"	1	null	null	msg-00000000013e	1272.5	1272.6
+append_msg	"conv-2"	"user"	"My name is Tariq!"	""	"core"	"auto"	5	null	null	msg-00000000013f	1273.75	1273.85
+ingest_turn	"alice"	"conv-1"	mem-r0140	1275.0	[{"role":"user","content":"forget my name"},{"role":"user","content":"Always reply in Bangla"}]
+ingest_personal	"charlie"	1276.25	[{"role":"assistant","content":"plain hello"},{"role":"user","content":"sk-1234567890abcdef1234 secret"}]
+get_conv	"conv-1"	"charlie"
+append_msg	"conv-2"	"invalid"	"I work as a backend engineer"	"alice"	"core"	"auto"	2	null	"Auto 323"	msg-000000000143	1278.75	1278.85
+set_consent	""	1	1280.0
+get_conv	"conv-1"	"bob"
+clear_personal	"charlie"	"preferred_language"
+save_conv	"conv-3"	"bob"	"বাংলা শিরোনাম"	""	"en"	"technical-architect"	null	1283.75
+get_conv	"conv-3"	""
+recent	"conv-3"	-2	"alice"
+ingest_turn	"charlie"	"conv-3"	mem-r014a	1287.5	[{"role":"user","content":"My name is Tariq!"},{"role":"user","content":"forget my tech stack"}]
+get_pstate	"bob"	1
+get_conv	"conv-2"	""
+get_durable	"alice"	[{"id":"cl-333","user_id":"alice","memory_key":"tech_stack","memory_value":"cloud-333","confidence":0.9,"source_conv_id":null,"updated_at":1291.25}]
+save_conv	"conv-2"	"charlie"	""	"sum 334"	null	"concise"	{"n":334}	1292.5
+get_conv	"conv-3"	"charlie"
+get_durable	""	[]
+get_pstate	"alice"	0
+get_conv	"conv-3"	"charlie"
+get_conv	"conv-3"	"alice"
+save_conv	"conv-2"	""	"বাংলা শিরোনাম"	null	"en"	null	{"n":340}	1300.0
+ingest_personal	""	1301.25	[{"role":"assistant","content":"My name is Tariq!"}]
+update_summary	"conv-1"	"upd-342"	"bob"	1302.5
+upsert_durable	"charlie"	"tech_stack"	"sk-1234567890abcdef1234"	0.95	null	mem-000000000157	1303.75
+get_durable	""	[]
+set_consent	"charlie"	1	1306.25
+save_conv	"conv-3"	"bob"	"বাংলা শিরোনাম"	null	null	"concise"	{"n":346}	1307.5
+update_summary	"conv-2"	"upd-347"	"alice"	1308.75
+save_conv	"conv-3"	"alice"	""	"sum 348"	null	"technical-architect"	null	1310.0
+recent	"conv-2"	0	"charlie"
+set_consent	"charlie"	0	1312.5
+get_pstate	""	1
+get_conv	"conv-3"	null
+ingest_personal	"alice"	1316.25	[]
+get_pstate	""	1
+update_summary	"conv-2"	"upd-355"	""	1318.75
+get_pstate	"bob"	1
+append_msg	"conv-2"	"invalid"	"আমার নাম রাহাত"	""	"core"	"auto"	1	null	"Auto 357"	msg-000000000165	1321.25	1321.35
+set_consent	"bob"	1	1322.5
+get_durable	""	[]
+set_consent	"bob"	0	1325.0
