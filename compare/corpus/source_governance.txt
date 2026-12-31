@@ -1,0 +1,935 @@
+clock	0
+new
+prune	7	100
+match	example.org	~	openai
+prune	7	0
+clock	31
+record	learn-0001	https://docs.python.org/4/	~	APPROVED_DATASET	t2	beta	~	250	0	500	ops
+clock	35
+discover	https://docs.python.org/4/	~
+sources	BLOCKED	AI_DOCS	0
+clock	53
+discover	https://blog.test.io/post?id=1	~
+clock	85
+record	learn-0002	https://sub.example.com:8443/p	src-c8e64e91f5dfc290	TECH_DOCS	t2	alpha	h2	1000	100	0	ops
+learned	250	900	UNKNOWN	0
+clock	113
+record	learn-0003	https://www.test.io/	src-d128bbacad2d41d8	APPROVED_SITE	t1	gamma	~	250	100	1000	-
+delete_learned	learn-0003
+clock	127
+record	learn-0004	https://www.test.io/	src-d128bbacad2d41d8	UNKNOWN	~	beta	h1	0	0	1000	ops
+policies	1
+clock	141
+record	learn-0005	https://sub.example.com:8443/p	~	OSS_REPO	~	~	~	250	100	1000	-
+prune	2	500
+allowed	https://blog.test.io/post?id=1
+clock	144
+discover	https://www.Example.com/a	OSS_REPO
+delete_learned	learn-0004
+clock	174
+add_policy	pol-0001	p1	domain	sub.example.com:8443	DEFERRED	trusted	120	500	1	bob
+clock	196
+add_policy	pol-0002	p2	provider	openai	ALLOWLISTED	risky	5	0	1	bob
+clock	244791
+prune	2	1000
+clock	244818
+discover	https://www.Example.com/a	RESEARCH
+prune	7	100
+prune	2	500
+clock	244834
+discover	https://docs.python.org/4/	MODEL_PROVIDER_DOCS
+clock	244850
+discover	http://Docs.Python.org/3/	~
+sources	ALLOWLISTED	TECH_DOCS	-1
+clock	244879
+discover	https://api.github.com/x	UNKNOWN
+learned	250	900	OSS_REPO	3
+clock	244895
+record	learn-0006	https://example.com/b	src-d7fe568b31ae0fb9	TECH_BLOG	t2	delta	~	850	50	500	ops
+clock	244920
+record	learn-0007	https://docs.python.org/4/	src-09b859ba432ca56a	TECH_BLOG	t2	gamma	h2	850	50	1000	ai,ops
+sources	APPROVAL_PENDING	~	0
+clock	244933
+discover	https://sub.example.com:8443/p	MODEL_PROVIDER_DOCS
+match	test.io	PUBLIC_API	openai
+allowed	example.org/plain
+clock	244934
+discover	https://Example.com/c#frag	~
+sources	DISCOVERED	TECH_DOCS	0
+delete_learned	learn-0006
+clock	244935
+discover	https://Example.com/c#frag	~
+transition	src-d7fe568b31ae0fb9	DEFERRED
+policies	1
+prune	7	500
+clock	244939
+discover	https://www.test.io/	~
+match	api.github.com	APPROVED_DATASET	github
+transition	src-2cf6b5a1dde56db5	ALLOWLISTED
+transition	src-42a1c0e22293bc4a	BLOCKED
+clock	244974
+record	learn-0008	https://example.com/b	src-d7fe568b31ae0fb9	UNKNOWN	t2	~	h2	250	100	500	ai
+clock	244979
+record	learn-0009	http://Docs.Python.org/3/	src-a7d2c17fde979a73	STANDARDS	t1	~	h2	0	50	1000	ai,ops
+clock	244984
+discover	https://example.com/b	~
+clock	245011
+add_policy	pol-0003	p3	category	PUBLIC_API	ALLOWLISTED	~	120	0	0	alice
+clock	245012
+discover	example.org/plain	~
+match	~	~	github
+clock	245014
+discover	http://Docs.Python.org/3/	~
+clock	245021
+add_policy	pol-0004	p4	domain	example.org	APPROVAL_PENDING	trusted	30	500	0	bob
+clock	245028
+discover	https://sub.example.com:8443/p	TECH_BLOG
+policies	1
+clock	245041
+discover	https://api.github.com/x	STANDARDS
+clock	245064
+discover	example.org/plain	~
+clock	245066
+discover	example.org/plain	~
+clock	245091
+discover	https://api.github.com/x	OSS_REPO
+match	example.com	~	openai
+learned	850	900	PUBLIC_API	3
+transition	src-d7fe568b31ae0fb9	BLOCKED
+policies	1
+clock	245098
+record	learn-0010	https://docs.python.org/4/	~	OSS_REPO	t2	gamma	~	850	100	500	ai,ops
+clock	245101
+add_policy	pol-0005	p5	category	UNKNOWN	ALLOWLISTED	~	0	100	1	alice
+transition	src-42a1c0e22293bc4a	BLOCKED
+learned	0	900	AI_DOCS	-1
+clock	245118
+add_policy	pol-0006	p6	provider	github	ALLOWLISTED	risky	5	100	0	alice
+clock	245157
+record	learn-0011	https://api.github.com/x	~	OSS_REPO	~	~	h2	850	100	0	ops
+allowed	https://sub.example.com:8443/p
+sources	DISCOVERED	APPROVED_DATASET	1
+clock	245196
+record	learn-0012	example.org/plain	src-42a1c0e22293bc4a	APPROVED_DATASET	t2	~	h2	1000	100	0	ai
+clock	335759
+prune	1	100
+allowed	https://api.github.com/x
+clock	335763
+discover	https://www.test.io/	~
+sources	UNKNOWN	PUBLIC_API	3
+learned	850	900	TECH_DOCS	3
+prune	7	100
+transition	src-c8e64e91f5dfc290	DISCOVERED
+clock	335768
+discover	https://www.test.io/	~
+clock	335798
+record	learn-0013	http://Docs.Python.org/3/	~	APPROVED_SITE	t2	delta	~	850	900	500	ops
+clock	335827
+record	learn-0014	https://Example.com/c#frag	~	APPROVED_SITE	t2	delta	~	850	50	500	-
+clock	335839
+add_policy	pol-0007	p7	category	APPROVED_SITE	BLOCKED	risky	0	0	0	bob
+allowed	https://api.github.com/x
+allowed	https://docs.python.org/4/
+source	src-a7d2c17fde979a73
+clock	335840
+discover	https://sub.example.com:8443/p	~
+sources	UNKNOWN	~	0
+sources	BLOCKED	STANDARDS	1
+clock	335855
+record	learn-0015	https://docs.python.org/4/	~	APPROVED_SITE	t2	gamma	h1	250	900	500	-
+transition	src-d7fe568b31ae0fb9	ALLOWLISTED
+prune	1	1000
+clock	335871
+discover	https://docs.python.org/4/	APPROVED_DATASET
+match	sub.example.com:8443	STANDARDS	~
+clock	335876
+discover	https://www.test.io/	~
+policies	1
+clock	335880
+discover	https://example.com/b	~
+clock	335890
+delete_policy	pol-0001
+clock	335917
+discover	https://www.test.io/	UNKNOWN
+clock	335921
+discover	example.org/plain	~
+clock	335937
+record	learn-0016	https://sub.example.com:8443/p	src-c8e64e91f5dfc290	TECH_BLOG	t1	alpha	~	850	900	1000	-
+transition	src-cad300c9f5e36090	UNKNOWN
+clock	335940
+add_policy	pol-0008	p8	domain	test.io	ALLOWLISTED	~	120	500	0	bob
+transition	src-09b859ba432ca56a	ALLOWLISTED
+clock	335944
+discover	example.org/plain	~
+clock	335949
+discover	https://example.com/b	~
+delete_learned	learn-0003
+clock	335958
+add_policy	pol-0007	p9	provider	openai	BLOCKED	risky	30	100	1	alice
+policies	1
+policies	5
+transition	src-d7fe568b31ae0fb9	APPROVAL_PENDING
+clock	335962
+discover	https://api.github.com/x	~
+clock	335972
+add_policy	pol-0010	p10	provider	github	DEFERRED	trusted	120	500	0	bob
+learned	500	50	TECH_DOCS	0
+clock	335977
+add_policy	pol-0011	p11	provider	openai	BLOCKED	trusted	0	0	0	alice
+transition	src-ebcdbe9c681b284d	DISCOVERED
+clock	336006
+record	learn-0017	example.org/plain	src-42a1c0e22293bc4a	UNKNOWN	t1	delta	~	250	50	500	-
+learned	500	100	PUBLIC_API	3
+match	example.com	TECH_BLOG	openai
+clock	558640
+prune	2	100
+allowed	https://Example.com/c#frag
+transition	src-c8e64e91f5dfc290	ALLOWLISTED
+clock	558652
+discover	https://www.test.io/	APPROVED_DATASET
+clock	558654
+discover	https://api.github.com/x	AI_DOCS
+clock	558681
+discover	https://www.Example.com/a	APPROVED_DATASET
+sources	~	TECH_DOCS	3
+clock	558707
+discover	https://Example.com/c#frag	APPROVED_SITE
+clock	558710
+discover	https://docs.python.org/4/	~
+sources	APPROVAL_PENDING	APPROVED_DATASET	-1
+clock	662751
+prune	1	0
+clock	662755
+record	learn-0018	example.org/plain	~	PUBLIC_API	t1	~	h2	0	50	1000	ai
+sources	BLOCKED	PUBLIC_API	0
+sources	APPROVAL_PENDING	APPROVED_SITE	1
+source	src-1e31b6b3e188ba51
+match	example.com	APPROVED_SITE	github
+match	api.github.com	~	openai
+clock	662759
+discover	https://api.github.com/x	~
+clock	662779
+record	learn-0019	https://www.test.io/	src-d128bbacad2d41d8	APPROVED_DATASET	~	beta	h1	500	100	500	-
+policies	-1
+clock	662781
+delete_policy	pol-0011
+clock	662786
+discover	https://www.Example.com/a	~
+clock	662816
+add_policy	pol-0012	p12	category	OSS_REPO	BLOCKED	risky	120	500	1	bob
+clock	662831
+discover	http://Docs.Python.org/3/	APPROVED_SITE
+clock	662834
+discover	https://www.Example.com/a	~
+transition	src-09b859ba432ca56a	APPROVAL_PENDING
+clock	662848
+record	learn-0020	https://sub.example.com:8443/p	src-c8e64e91f5dfc290	PUBLIC_API	t1	gamma	~	850	900	1000	-
+clock	662856
+delete_policy	pol-0005
+clock	662868
+add_policy	pol-0013	p13	provider	github	DEFERRED	~	30	100	1	alice
+clock	662870
+discover	https://sub.example.com:8443/p	~
+source	src-2cf6b5a1dde56db5
+source	src-ebcdbe9c681b284d
+prune	7	1000
+learned	0	100	OSS_REPO	-1
+match	example.com	STANDARDS	github
+clock	662874
+discover	https://www.test.io/	~
+policies	5
+clock	662888
+discover	https://api.github.com/x	OSS_REPO
+new
+transition	src-a7d2c17fde979a73	UNKNOWN
+clock	662919
+record	learn-0021	http://Docs.Python.org/3/	~	PUBLIC_API	~	beta	~	500	0	0	ops
+learned	0	0	RESEARCH	3
+transition	src-42a1c0e22293bc4a	DEFERRED
+transition	src-09b859ba432ca56a	BLOCKED
+learned	850	900	TECH_DOCS	3
+policies	1
+transition	src-09b859ba432ca56a	UNKNOWN
+source	src-09b859ba432ca56a
+clock	662938
+record	learn-0022	http://Docs.Python.org/3/	src-a7d2c17fde979a73	MODEL_PROVIDER_DOCS	~	alpha	h2	1000	100	0	ai
+policies	50
+learned	250	0	MODEL_PROVIDER_DOCS	3
+sources	DISCOVERED	TECH_DOCS	0
+policies	50
+sources	DISCOVERED	STANDARDS	3
+clock	662974
+record	learn-0023	https://blog.test.io/post?id=1	~	PUBLIC_API	t2	beta	h1	1000	0	1000	ops
+sources	DISCOVERED	OSS_REPO	20
+policies	50
+prune	2	1000
+match	example.org	APPROVED_SITE	~
+policies	50
+sources	DEFERRED	TECH_DOCS	3
+clock	662987
+add_policy	pol-0014	p14	category	TECH_BLOG	ALLOWLISTED	trusted	30	500	0	bob
+sources	~	MODEL_PROVIDER_DOCS	3
+clock	663008
+discover	example.org/plain	RESEARCH
+match	api.github.com	UNKNOWN	github
+sources	APPROVAL_PENDING	RESEARCH	0
+clock	663017
+delete_policy	pol-0014
+clock	663047
+record	learn-0024	http://Docs.Python.org/3/	src-a7d2c17fde979a73	RESEARCH	t2	gamma	~	1000	0	0	ai,ops
+learned	0	50	APPROVED_SITE	0
+clock	663053
+delete_policy	pol-0014
+learned	500	900	APPROVED_DATASET	50
+match	api.github.com	UNKNOWN	openai
+policies	-1
+clock	663061
+discover	http://Docs.Python.org/3/	MODEL_PROVIDER_DOCS
+clock	663062
+discover	example.org/plain	OSS_REPO
+policies	0
+clock	663068
+delete_policy	pol-0014
+clock	663073
+discover	https://docs.python.org/4/	~
+clock	663076
+discover	https://example.com/b	~
+clock	663092
+record	learn-0025	https://www.test.io/	~	UNKNOWN	t1	gamma	~	1000	900	0	-
+clock	663097
+discover	https://Example.com/c#frag	~
+clock	663098
+discover	https://api.github.com/x	~
+clock	663099
+discover	https://Example.com/c#frag	~
+clock	663101
+discover	https://www.Example.com/a	~
+delete_learned	learn-0021
+clock	663105
+add_policy	pol-0015	p15	domain	docs.python.org	BLOCKED	~	0	0	0	alice
+new
+source	src-0000000000000000
+clock	663114
+delete_policy	pol-9999
+clock	663128
+record	learn-0026	https://Example.com/c#frag	~	APPROVED_SITE	~	delta	~	500	900	1000	-
+delete_learned	learn-0026
+match	~	~	github
+prune	1	1000
+transition	src-d128bbacad2d41d8	UNKNOWN
+clock	663133
+record	learn-0027	example.org/plain	src-42a1c0e22293bc4a	RESEARCH	t1	delta	~	250	0	1000	ai
+clock	663157
+record	learn-0028	https://docs.python.org/4/	~	TECH_BLOG	~	beta	~	500	0	0	ai,ops
+allowed	https://www.test.io/
+clock	915358
+prune	1	1000
+source	src-1e31b6b3e188ba51
+allowed	https://example.com/b
+clock	915362
+discover	https://www.test.io/	~
+prune	7	500
+clock	915374
+add_policy	pol-0016	p16	provider	github	BLOCKED	trusted	0	0	1	alice
+learned	500	900	APPROVED_DATASET	-1
+new
+delete_learned	learn-9999
+sources	DEFERRED	OSS_REPO	20
+clock	915396
+discover	https://www.test.io/	APPROVED_DATASET
+clock	915421
+record	learn-0029	example.org/plain	~	TECH_BLOG	t1	delta	h2	0	0	500	-
+clock	915429
+delete_policy	pol-9999
+prune	7	0
+clock	915431
+discover	https://Example.com/c#frag	~
+clock	915444
+add_policy	pol-0017	p17	domain	example.org	DEFERRED	trusted	5	0	0	bob
+clock	915473
+record	learn-0030	https://sub.example.com:8443/p	src-c8e64e91f5dfc290	MODEL_PROVIDER_DOCS	~	gamma	h2	500	0	0	ai
+prune	1	0
+match	~	STANDARDS	github
+clock	915477
+record	learn-0031	https://www.Example.com/a	~	APPROVED_SITE	~	alpha	h1	0	0	0	-
+clock	915496
+record	learn-0032	https://Example.com/c#frag	src-cad300c9f5e36090	TECH_DOCS	~	~	~	250	900	500	-
+clock	915502
+delete_policy	pol-0017
+policies	0
+policies	1
+match	example.com	AI_DOCS	~
+sources	BLOCKED	~	-1
+clock	915506
+discover	example.org/plain	~
+policies	1
+learned	500	900	PUBLIC_API	0
+match	~	RESEARCH	~
+clock	915510
+discover	https://example.com/b	OSS_REPO
+clock	915511
+discover	https://blog.test.io/post?id=1	~
+learned	850	0	AI_DOCS	50
+source	src-42a1c0e22293bc4a
+sources	ALLOWLISTED	TECH_BLOG	1
+clock	1082359
+prune	7	0
+learned	500	50	RESEARCH	3
+clock	1082364
+discover	https://api.github.com/x	UNKNOWN
+prune	7	100
+match	~	RESEARCH	~
+clock	1082387
+add_policy	pol-0018	p18	category	OSS_REPO	BLOCKED	risky	30	0	1	alice
+clock	1082416
+add_policy	pol-0019	p19	category	AI_DOCS	DEFERRED	trusted	0	0	0	bob
+clock	1199208
+prune	2	100
+clock	1199237
+record	learn-0033	http://Docs.Python.org/3/	src-a7d2c17fde979a73	TECH_BLOG	t1	gamma	~	0	50	1000	-
+clock	1199261
+record	learn-0034	http://Docs.Python.org/3/	~	UNKNOWN	~	beta	~	850	50	1000	-
+transition	src-1e31b6b3e188ba51	ALLOWLISTED
+transition	src-42a1c0e22293bc4a	DEFERRED
+clock	1358477
+prune	2	1000
+clock	1358478
+discover	https://sub.example.com:8443/p	~
+clock	1358482
+discover	https://Example.com/c#frag	~
+clock	1558206
+prune	1	100
+clock	1558216
+delete_policy	pol-0019
+clock	1558220
+discover	https://www.Example.com/a	~
+clock	1558225
+discover	https://www.Example.com/a	~
+prune	7	0
+source	src-0000000000000000
+learned	500	900	STANDARDS	3
+clock	1558230
+discover	https://www.Example.com/a	~
+sources	~	OSS_REPO	0
+policies	-1
+clock	1558231
+discover	https://docs.python.org/4/	~
+clock	1558269
+record	learn-0035	https://api.github.com/x	~	UNKNOWN	t1	~	~	1000	0	500	-
+prune	1	0
+clock	1558289
+record	learn-0036	https://www.Example.com/a	~	MODEL_PROVIDER_DOCS	t1	gamma	~	0	900	1000	-
+sources	DEFERRED	TECH_DOCS	3
+clock	1558308
+discover	https://example.com/b	UNKNOWN
+transition	src-42a1c0e22293bc4a	APPROVAL_PENDING
+clock	1558332
+discover	https://Example.com/c#frag	~
+new
+learned	0	50	APPROVED_SITE	50
+sources	ALLOWLISTED	~	20
+source	src-ebcdbe9c681b284d
+prune	1	500
+match	test.io	TECH_BLOG	openai
+clock	1558333
+add_policy	pol-0020	p20	category	APPROVED_SITE	ALLOWLISTED	risky	5	0	1	bob
+allowed	https://docs.python.org/4/
+clock	1558361
+discover	https://sub.example.com:8443/p	~
+clock	1558362
+discover	https://blog.test.io/post?id=1	~
+prune	2	0
+match	~	AI_DOCS	~
+clock	1558364
+discover	example.org/plain	TECH_DOCS
+clock	1558374
+discover	https://docs.python.org/4/	OSS_REPO
+clock	1558384
+discover	example.org/plain	OSS_REPO
+clock	1792752
+prune	7	0
+prune	2	1000
+clock	1792756
+discover	https://blog.test.io/post?id=1	~
+clock	1792781
+add_policy	pol-0021	p21	domain	sub.example.com:8443	DEFERRED	risky	0	500	0	alice
+clock	1792821
+record	learn-0037	https://example.com/b	src-d7fe568b31ae0fb9	PUBLIC_API	t2	~	~	500	0	0	-
+match	api.github.com	~	github
+transition	src-1e31b6b3e188ba51	BLOCKED
+clock	1792823
+delete_policy	pol-0021
+clock	1792836
+add_policy	pol-0022	p22	domain	example.org	DEFERRED	trusted	30	500	0	alice
+learned	500	50	~	50
+clock	1792852
+add_policy	pol-0023	p23	category	RESEARCH	DEFERRED	risky	0	100	0	bob
+sources	APPROVAL_PENDING	AI_DOCS	20
+learned	0	50	AI_DOCS	-1
+clock	1986231
+prune	1	500
+clock	1986252
+record	learn-0038	example.org/plain	src-42a1c0e22293bc4a	UNKNOWN	~	delta	h1	250	100	0	-
+clock	1986272
+add_policy	pol-0024	p24	provider	github	ALLOWLISTED	trusted	30	500	1	alice
+match	~	APPROVED_DATASET	openai
+transition	src-d128bbacad2d41d8	BLOCKED
+policies	5
+clock	2231686
+prune	7	0
+transition	src-ebcdbe9c681b284d	ALLOWLISTED
+clock	2231716
+discover	https://blog.test.io/post?id=1	PUBLIC_API
+clock	2231717
+discover	https://api.github.com/x	~
+policies	50
+clock	2231749
+record	learn-0037	https://blog.test.io/post?id=1	~	APPROVED_DATASET	t1	~	~	0	0	1000	ai,ops
+clock	2231758
+delete_policy	pol-0024
+transition	src-cad300c9f5e36090	APPROVAL_PENDING
+learned	500	100	MODEL_PROVIDER_DOCS	50
+clock	2231765
+record	learn-0038	example.org/plain	src-42a1c0e22293bc4a	UNKNOWN	t1	alpha	h1	250	900	500	-
+clock	2231787
+record	learn-0041	https://api.github.com/x	~	AI_DOCS	~	delta	~	500	50	0	ai
+sources	APPROVAL_PENDING	AI_DOCS	-1
+transition	src-42a1c0e22293bc4a	ALLOWLISTED
+clock	2231813
+record	learn-0042	https://api.github.com/x	src-ebcdbe9c681b284d	TECH_DOCS	t2	alpha	~	500	0	500	ops
+match	api.github.com	TECH_DOCS	openai
+clock	2231818
+delete_policy	pol-0020
+clock	2231820
+delete_policy	pol-0023
+source	src-a7d2c17fde979a73
+source	src-42a1c0e22293bc4a
+source	src-1e31b6b3e188ba51
+clock	2231832
+discover	https://example.com/b	STANDARDS
+clock	2231835
+add_policy	pol-0025	p25	domain	sub.example.com:8443	BLOCKED	trusted	5	500	0	alice
+clock	2231836
+discover	http://Docs.Python.org/3/	~
+source	src-a7d2c17fde979a73
+sources	DEFERRED	~	0
+source	src-d128bbacad2d41d8
+policies	-1
+clock	2231841
+discover	https://api.github.com/x	~
+match	api.github.com	UNKNOWN	~
+clock	2231868
+add_policy	pol-0026	p26	domain	test.io	BLOCKED	risky	30	0	1	bob
+allowed	https://api.github.com/x
+allowed	https://example.com/b
+sources	BLOCKED	TECH_BLOG	1
+clock	2231871
+record	learn-0043	https://docs.python.org/4/	src-09b859ba432ca56a	APPROVED_DATASET	t1	delta	h1	250	50	500	-
+clock	2231876
+discover	https://www.test.io/	~
+sources	DISCOVERED	~	0
+delete_learned	learn-0043
+sources	BLOCKED	AI_DOCS	-1
+allowed	https://sub.example.com:8443/p
+clock	2231916
+record	learn-0044	https://sub.example.com:8443/p	~	OSS_REPO	t2	gamma	~	500	0	0	-
+clock	2231941
+record	learn-0045	https://Example.com/c#frag	~	APPROVED_SITE	t1	~	~	1000	100	0	ops
+prune	1	500
+clock	2231942
+discover	https://api.github.com/x	~
+clock	2231964
+add_policy	pol-0027	p27	domain	sub.example.com:8443	APPROVAL_PENDING	~	5	0	0	alice
+prune	2	0
+policies	5
+allowed	https://docs.python.org/4/
+clock	2231978
+discover	example.org/plain	AI_DOCS
+transition	src-cad300c9f5e36090	DEFERRED
+clock	2231986
+delete_policy	pol-0027
+policies	1
+clock	2231998
+record	learn-0046	https://www.test.io/	src-d128bbacad2d41d8	RESEARCH	t1	beta	h1	0	100	1000	ops
+clock	2232025
+add_policy	pol-0028	p28	domain	docs.python.org	BLOCKED	trusted	30	0	0	alice
+clock	2232050
+discover	http://Docs.Python.org/3/	MODEL_PROVIDER_DOCS
+match	api.github.com	TECH_BLOG	openai
+transition	src-cad300c9f5e36090	APPROVAL_PENDING
+clock	2232058
+delete_policy	pol-0028
+sources	UNKNOWN	AI_DOCS	3
+source	src-42a1c0e22293bc4a
+transition	src-d7fe568b31ae0fb9	DISCOVERED
+allowed	https://blog.test.io/post?id=1
+match	sub.example.com:8443	PUBLIC_API	github
+clock	2232062
+discover	https://sub.example.com:8443/p	~
+prune	2	1000
+match	sub.example.com:8443	AI_DOCS	github
+prune	2	100
+clock	2232065
+record	learn-0047	https://docs.python.org/4/	src-09b859ba432ca56a	UNKNOWN	~	beta	~	250	0	500	ai,ops
+prune	2	1000
+clock	2232069
+discover	https://docs.python.org/4/	~
+transition	src-ebcdbe9c681b284d	APPROVAL_PENDING
+source	src-42a1c0e22293bc4a
+clock	2232098
+discover	https://www.test.io/	APPROVED_SITE
+sources	BLOCKED	STANDARDS	3
+policies	1
+policies	0
+match	example.org	STANDARDS	github
+transition	src-2cf6b5a1dde56db5	DISCOVERED
+clock	2232103
+discover	http://Docs.Python.org/3/	~
+transition	src-d128bbacad2d41d8	DISCOVERED
+source	src-ebcdbe9c681b284d
+clock	2232132
+record	learn-0048	https://api.github.com/x	src-ebcdbe9c681b284d	OSS_REPO	t1	delta	~	0	100	500	ops
+clock	2232154
+discover	http://Docs.Python.org/3/	OSS_REPO
+learned	0	0	RESEARCH	3
+clock	2232179
+add_policy	pol-0029	p29	domain	example.com	APPROVAL_PENDING	trusted	5	500	1	bob
+match	api.github.com	RESEARCH	openai
+clock	2232182
+discover	http://Docs.Python.org/3/	~
+clock	2232183
+discover	https://Example.com/c#frag	~
+clock	2232207
+add_policy	pol-0030	p30	provider	openai	DEFERRED	trusted	5	0	1	alice
+allowed	https://blog.test.io/post?id=1
+source	src-c8e64e91f5dfc290
+prune	7	500
+clock	2232212
+discover	https://Example.com/c#frag	~
+allowed	https://sub.example.com:8443/p
+learned	250	50	TECH_BLOG	-1
+clock	2232235
+discover	https://www.test.io/	TECH_BLOG
+clock	2232253
+record	learn-0049	https://example.com/b	src-d7fe568b31ae0fb9	STANDARDS	t2	alpha	h1	250	100	500	-
+learned	0	900	AI_DOCS	-1
+clock	2232255
+delete_policy	pol-0030
+match	docs.python.org	APPROVED_SITE	openai
+clock	2232270
+add_policy	pol-0031	p31	provider	github	ALLOWLISTED	trusted	30	500	0	alice
+clock	2232288
+add_policy	pol-0032	p32	domain	test.io	BLOCKED	~	120	0	1	bob
+clock	2232315
+record	learn-0050	https://Example.com/c#frag	~	STANDARDS	t2	alpha	h2	250	900	0	-
+clock	2232327
+discover	http://Docs.Python.org/3/	APPROVED_DATASET
+match	example.com	MODEL_PROVIDER_DOCS	github
+source	src-ebcdbe9c681b284d
+source	src-cad300c9f5e36090
+clock	2232334
+record	learn-0051	https://sub.example.com:8443/p	~	OSS_REPO	t2	~	~	0	900	0	-
+clock	2232335
+discover	https://sub.example.com:8443/p	~
+clock	2232336
+add_policy	pol-0033	p33	domain	api.github.com	DEFERRED	risky	0	0	0	bob
+prune	2	0
+learned	500	100	STANDARDS	3
+policies	50
+clock	2401396
+prune	2	0
+sources	APPROVAL_PENDING	UNKNOWN	1
+source	src-2cf6b5a1dde56db5
+new
+match	test.io	TECH_BLOG	github
+clock	2401400
+discover	https://www.Example.com/a	~
+clock	2401405
+discover	example.org/plain	~
+learned	250	100	TECH_BLOG	50
+learned	0	50	STANDARDS	-1
+sources	DEFERRED	AI_DOCS	20
+clock	2401423
+record	learn-0052	https://sub.example.com:8443/p	~	UNKNOWN	t1	beta	h1	250	900	1000	ai,ops
+clock	2401426
+discover	https://www.test.io/	~
+clock	2401430
+discover	https://Example.com/c#frag	~
+source	src-ebcdbe9c681b284d
+clock	2401433
+discover	http://Docs.Python.org/3/	~
+prune	2	500
+clock	2401434
+discover	https://blog.test.io/post?id=1	~
+policies	5
+sources	BLOCKED	STANDARDS	1
+delete_learned	learn-0052
+transition	src-2cf6b5a1dde56db5	UNKNOWN
+sources	DEFERRED	TECH_DOCS	20
+clock	2401442
+discover	example.org/plain	PUBLIC_API
+prune	2	0
+transition	src-c8e64e91f5dfc290	DISCOVERED
+transition	src-1e31b6b3e188ba51	BLOCKED
+transition	src-d7fe568b31ae0fb9	UNKNOWN
+clock	2401446
+discover	https://Example.com/c#frag	~
+clock	2401447
+discover	https://docs.python.org/4/	~
+transition	src-09b859ba432ca56a	BLOCKED
+sources	BLOCKED	AI_DOCS	-1
+transition	src-2cf6b5a1dde56db5	UNKNOWN
+clock	2401448
+discover	https://www.Example.com/a	~
+clock	2401457
+discover	https://www.test.io/	APPROVED_SITE
+clock	2401497
+record	learn-0053	https://docs.python.org/4/	src-09b859ba432ca56a	RESEARCH	~	beta	h1	500	900	1000	-
+delete_learned	learn-0053
+clock	2401502
+discover	https://www.test.io/	~
+allowed	https://docs.python.org/4/
+learned	850	0	APPROVED_SITE	-1
+clock	2401506
+discover	https://www.test.io/	~
+source	src-cad300c9f5e36090
+clock	2401532
+discover	example.org/plain	MODEL_PROVIDER_DOCS
+clock	2401556
+discover	https://Example.com/c#frag	UNKNOWN
+clock	2401563
+record	learn-0054	https://example.com/b	src-d7fe568b31ae0fb9	MODEL_PROVIDER_DOCS	~	beta	~	250	900	500	ops
+transition	src-1e31b6b3e188ba51	UNKNOWN
+sources	BLOCKED	RESEARCH	-1
+allowed	https://www.test.io/
+clock	2401565
+delete_policy	pol-9999
+clock	2401566
+discover	https://example.com/b	~
+sources	~	TECH_DOCS	-1
+clock	2401568
+discover	example.org/plain	~
+transition	src-1e31b6b3e188ba51	BLOCKED
+clock	2401571
+discover	https://www.Example.com/a	~
+allowed	https://example.com/b
+match	sub.example.com:8443	AI_DOCS	~
+prune	2	1000
+policies	50
+source	src-ebcdbe9c681b284d
+source	src-d7fe568b31ae0fb9
+allowed	http://Docs.Python.org/3/
+match	sub.example.com:8443	OSS_REPO	~
+sources	DISCOVERED	RESEARCH	3
+clock	2595124
+prune	1	0
+prune	7	500
+clock	2595128
+delete_policy	pol-9999
+clock	2595168
+record	learn-0055	https://Example.com/c#frag	src-cad300c9f5e36090	PUBLIC_API	t1	gamma	h1	1000	100	1000	ai
+learned	850	50	MODEL_PROVIDER_DOCS	50
+transition	src-cad300c9f5e36090	BLOCKED
+learned	250	100	~	50
+sources	ALLOWLISTED	PUBLIC_API	3
+new
+allowed	https://api.github.com/x
+clock	2595171
+discover	https://Example.com/c#frag	~
+prune	1	100
+source	src-a7d2c17fde979a73
+learned	250	0	MODEL_PROVIDER_DOCS	-1
+clock	2595201
+record	learn-0056	example.org/plain	~	UNKNOWN	~	gamma	~	850	900	0	-
+match	test.io	PUBLIC_API	github
+prune	2	500
+clock	2595231
+record	learn-0057	https://blog.test.io/post?id=1	~	TECH_BLOG	t1	delta	h2	500	100	1000	-
+clock	2595240
+record	learn-0058	https://example.com/b	src-d7fe568b31ae0fb9	MODEL_PROVIDER_DOCS	t2	gamma	~	0	0	1000	ai
+clock	2595269
+record	learn-0059	https://example.com/b	~	UNKNOWN	t2	beta	~	500	50	500	ops
+clock	2595285
+record	learn-0060	https://www.test.io/	src-d128bbacad2d41d8	RESEARCH	~	gamma	h2	1000	50	1000	-
+clock	2595292
+add_policy	pol-0034	p34	domain	test.io	APPROVAL_PENDING	risky	5	0	1	alice
+clock	2595296
+record	learn-0061	https://example.com/b	~	PUBLIC_API	t1	gamma	h2	250	0	0	ai
+transition	src-c8e64e91f5dfc290	DEFERRED
+clock	2595300
+add_policy	pol-0035	p35	provider	openai	APPROVAL_PENDING	~	30	500	1	bob
+clock	2595301
+add_policy	pol-0035	p36	domain	test.io	DEFERRED	~	30	0	0	alice
+clock	2595339
+record	learn-0062	https://api.github.com/x	src-ebcdbe9c681b284d	APPROVED_SITE	t1	~	~	850	100	1000	ai,ops
+clock	2595348
+discover	https://Example.com/c#frag	RESEARCH
+match	example.org	OSS_REPO	github
+clock	2595357
+record	learn-0057	https://Example.com/c#frag	~	TECH_BLOG	~	~	~	1000	900	0	ops
+source	src-2cf6b5a1dde56db5
+learned	250	100	PUBLIC_API	0
+match	example.com	STANDARDS	~
+allowed	https://Example.com/c#frag
+sources	BLOCKED	UNKNOWN	1
+policies	1
+clock	2595364
+delete_policy	pol-0035
+prune	7	500
+sources	ALLOWLISTED	APPROVED_DATASET	-1
+clock	2595369
+record	learn-0064	https://api.github.com/x	~	RESEARCH	t1	gamma	h1	1000	100	0	ai,ops
+prune	1	1000
+clock	2595376
+delete_policy	pol-0034
+clock	2595387
+record	learn-0065	https://www.Example.com/a	src-1e31b6b3e188ba51	APPROVED_DATASET	t1	gamma	h2	500	900	0	-
+match	example.com	TECH_BLOG	github
+prune	1	500
+clock	2595397
+record	learn-0066	https://Example.com/c#frag	src-cad300c9f5e36090	OSS_REPO	t2	gamma	~	0	50	500	-
+clock	2595421
+discover	https://docs.python.org/4/	TECH_DOCS
+clock	2595447
+record	learn-0067	https://example.com/b	~	APPROVED_DATASET	~	gamma	h1	250	0	0	ai,ops
+prune	2	500
+match	example.com	RESEARCH	~
+match	docs.python.org	OSS_REPO	github
+allowed	https://blog.test.io/post?id=1
+prune	7	1000
+clock	2595472
+record	learn-0068	https://Example.com/c#frag	~	TECH_DOCS	~	~	~	250	100	500	-
+match	sub.example.com:8443	~	github
+new
+clock	2595475
+discover	https://Example.com/c#frag	~
+sources	UNKNOWN	TECH_DOCS	20
+clock	2595479
+discover	https://blog.test.io/post?id=1	~
+clock	2595484
+discover	https://Example.com/c#frag	~
+policies	1
+clock	2749652
+prune	7	100
+allowed	https://api.github.com/x
+clock	2749656
+discover	https://www.Example.com/a	~
+clock	2749665
+add_policy	pol-0037	p37	domain	api.github.com	BLOCKED	risky	5	500	0	alice
+prune	2	500
+clock	2749687
+add_policy	pol-0038	p38	category	STANDARDS	ALLOWLISTED	~	30	500	0	alice
+clock	2749689
+discover	https://sub.example.com:8443/p	~
+prune	2	500
+clock	2956835
+prune	1	100
+transition	src-1e31b6b3e188ba51	DISCOVERED
+policies	1
+clock	2956842
+discover	https://example.com/b	AI_DOCS
+transition	src-42a1c0e22293bc4a	UNKNOWN
+learned	500	100	APPROVED_SITE	3
+policies	-1
+clock	2956864
+record	learn-0069	https://www.Example.com/a	~	UNKNOWN	~	delta	h2	850	50	1000	-
+prune	2	500
+clock	2956867
+discover	https://api.github.com/x	~
+allowed	https://example.com/b
+clock	2956907
+record	learn-0070	https://blog.test.io/post?id=1	src-2cf6b5a1dde56db5	AI_DOCS	t2	beta	h2	500	50	1000	ops
+allowed	https://Example.com/c#frag
+sources	~	APPROVED_SITE	-1
+allowed	https://blog.test.io/post?id=1
+clock	2956923
+record	learn-0071	https://www.Example.com/a	~	RESEARCH	~	gamma	~	850	900	500	ai,ops
+learned	250	900	PUBLIC_API	-1
+clock	2956926
+delete_policy	pol-0037
+prune	7	1000
+match	docs.python.org	PUBLIC_API	openai
+clock	2956949
+discover	http://Docs.Python.org/3/	PUBLIC_API
+clock	2956967
+discover	https://sub.example.com:8443/p	APPROVED_SITE
+match	sub.example.com:8443	TECH_DOCS	openai
+source	src-a7d2c17fde979a73
+learned	500	0	TECH_DOCS	3
+clock	2956971
+discover	https://www.test.io/	~
+clock	2956997
+record	learn-0072	https://www.Example.com/a	src-1e31b6b3e188ba51	TECH_BLOG	~	delta	~	1000	100	500	ai
+delete_learned	learn-0069
+transition	src-a7d2c17fde979a73	BLOCKED
+transition	src-42a1c0e22293bc4a	APPROVAL_PENDING
+allowed	https://api.github.com/x
+clock	2957002
+discover	https://Example.com/c#frag	~
+sources	UNKNOWN	APPROVED_SITE	20
+clock	2957006
+record	learn-0073	https://blog.test.io/post?id=1	~	OSS_REPO	t1	gamma	~	0	100	1000	-
+clock	2957019
+discover	http://Docs.Python.org/3/	STANDARDS
+clock	2957028
+add_policy	pol-0039	p39	domain	sub.example.com:8443	BLOCKED	trusted	120	100	0	bob
+clock	2957047
+record	learn-0074	https://docs.python.org/4/	~	PUBLIC_API	~	~	h1	250	100	1000	ai,ops
+transition	src-ebcdbe9c681b284d	UNKNOWN
+allowed	https://sub.example.com:8443/p
+clock	2957064
+discover	https://api.github.com/x	STANDARDS
+allowed	https://sub.example.com:8443/p
+clock	2957091
+add_policy	pol-0040	p40	provider	github	APPROVAL_PENDING	trusted	0	500	0	bob
+prune	7	1000
+prune	7	0
+transition	src-c8e64e91f5dfc290	DISCOVERED
+clock	2957098
+add_policy	pol-0041	p41	domain	example.com	APPROVAL_PENDING	~	0	0	1	bob
+clock	3172656
+prune	2	0
+clock	3172657
+delete_policy	pol-0038
+clock	3172665
+record	learn-0075	http://Docs.Python.org/3/	src-a7d2c17fde979a73	AI_DOCS	~	delta	h2	0	50	500	ops
+clock	3172668
+discover	https://sub.example.com:8443/p	~
+clock	3172698
+add_policy	pol-0042	p42	domain	api.github.com	DEFERRED	risky	5	100	1	bob
+policies	5
+learned	0	900	AI_DOCS	50
+allowed	https://example.com/b
+new
+clock	3421241
+prune	7	100
+sources	~	STANDARDS	0
+clock	3421275
+record	learn-0076	https://api.github.com/x	src-ebcdbe9c681b284d	TECH_DOCS	t2	alpha	~	0	0	0	ai
+clock	3421285
+record	learn-0077	https://blog.test.io/post?id=1	src-2cf6b5a1dde56db5	STANDARDS	t1	delta	h1	850	0	500	ops
+transition	src-d7fe568b31ae0fb9	UNKNOWN
+learned	500	50	OSS_REPO	0
+allowed	example.org/plain
+source	src-ebcdbe9c681b284d
+clock	3421288
+discover	https://sub.example.com:8443/p	~
+delete_learned	learn-0077
+learned	500	0	TECH_BLOG	50
+allowed	https://blog.test.io/post?id=1
+allowed	https://Example.com/c#frag
+clock	3421291
+discover	https://api.github.com/x	~
+clock	3421298
+delete_policy	pol-9999
+clock	3421320
+add_policy	pol-0043	p43	domain	sub.example.com:8443	BLOCKED	~	5	0	1	bob
+match	example.com	TECH_DOCS	~
+clock	3421323
+delete_policy	pol-0043
+source	src-09b859ba432ca56a
+allowed	https://docs.python.org/4/
+clock	3421348
+add_policy	pol-0044	p44	domain	sub.example.com:8443	DEFERRED	risky	0	100	0	bob
+allowed	https://Example.com/c#frag
+transition	src-42a1c0e22293bc4a	ALLOWLISTED

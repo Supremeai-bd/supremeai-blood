@@ -1,0 +1,873 @@
+
+/// Port of the in-memory core of `apps/core/adaptive_engine/source_governance.py` (supremeai @ 9d5065c): the source
+/// state table (`_ALLOWED`), `discover` (domain from the netloc, source id from sha256(url), policy match, insert-or-
+/// ignore, last-seen update), `get_source`, `list_sources`, `transition_source`, `is_allowed`, policies (`add_policy`,
+/// `list_policies`, `delete_policy`, `match_policy` with the specificity rule), learned items (`record_learned` with
+/// hash derivation and duplicate detection, `list_learned` filters, `delete_learned`), and `prune_low_value`.
+///
+/// Read-back (upstream `_policy_from_row` / `_learned_from_row`) is mirrored: a stored 0 rate, budget or freshness
+/// reads back as the default (30, 500, 1.0), see UB-136. `discover` returns the policy-derived state even for a source
+/// that is already stored (UB-137). `is_allowed` decides from the newest row for the URL or domain before it looks at
+/// the domain policy (UB-138).
+///
+/// Scope decisions: floats (`confidence`, `relevance`, `freshness`) are thousandths as `u64`; the driver divides by
+/// 1000, which gives the same double as Python's float text for these values. Timestamps are seconds since the epoch,
+/// passed in as `now`. Ids are passed in (the uuid defaults are out of slice). Out of slice: the SQLite schema and
+/// indexes, the trust, risk and cost scores (always 0), `metadata` and `owner` (constants), `tenant`, `provenance`
+/// (always empty), `usage_count` (never set, so always 0), `source_version`, `raw_blob_ref`, `cross_check_status` and
+/// `policy_decision` (always the defaults "pending" and "unknown"), the pydantic validation, and the singleton.
+///
+/// Optional text uses "" for None: the corpus never passes an empty text, and an empty text is shown as "~" exactly
+/// where upstream uses `x or "~"`. Category arguments are text too ("" = no category).
+namespace source_governance
+
+@derive(Copy, Eq) pub enum SourceState {
+    UNKNOWN,
+    DISCOVERED,
+    APPROVAL_PENDING,
+    ALLOWLISTED,
+    BLOCKED,
+    DEFERRED,
+}
+
+/// Wire value (the StrEnum value stored in SQLite; equal to the name).
+pub fn SourceState.wire(s: SourceState) -> str {
+    match s {
+        .UNKNOWN => "UNKNOWN",
+        .DISCOVERED => "DISCOVERED",
+        .APPROVAL_PENDING => "APPROVAL_PENDING",
+        .ALLOWLISTED => "ALLOWLISTED",
+        .BLOCKED => "BLOCKED",
+        .DEFERRED => "DEFERRED",
+    }
+}
+
+/// `SourceState(value)`: exact spellings only.
+pub fn SourceState.parse(s: str) -> Option<SourceState> {
+    if s == "UNKNOWN" {
+        .Some(.UNKNOWN)
+    } else if s == "DISCOVERED" {
+        .Some(.DISCOVERED)
+    } else if s == "APPROVAL_PENDING" {
+        .Some(.APPROVAL_PENDING)
+    } else if s == "ALLOWLISTED" {
+        .Some(.ALLOWLISTED)
+    } else if s == "BLOCKED" {
+        .Some(.BLOCKED)
+    } else if s == "DEFERRED" {
+        .Some(.DEFERRED)
+    } else {
+        .None
+    }
+}
+
+@derive(Copy, Eq) pub enum SourceCategory {
+    AI_DOCS,
+    OSS_REPO,
+    TECH_DOCS,
+    RESEARCH,
+    STANDARDS,
+    PUBLIC_API,
+    TECH_BLOG,
+    MODEL_PROVIDER_DOCS,
+    APPROVED_SITE,
+    APPROVED_DATASET,
+    UNKNOWN,
+}
+
+/// Wire value (the StrEnum value stored in SQLite; equal to the name).
+pub fn SourceCategory.wire(s: SourceCategory) -> str {
+    match s {
+        .AI_DOCS => "AI_DOCS",
+        .OSS_REPO => "OSS_REPO",
+        .TECH_DOCS => "TECH_DOCS",
+        .RESEARCH => "RESEARCH",
+        .STANDARDS => "STANDARDS",
+        .PUBLIC_API => "PUBLIC_API",
+        .TECH_BLOG => "TECH_BLOG",
+        .MODEL_PROVIDER_DOCS => "MODEL_PROVIDER_DOCS",
+        .APPROVED_SITE => "APPROVED_SITE",
+        .APPROVED_DATASET => "APPROVED_DATASET",
+        .UNKNOWN => "UNKNOWN",
+    }
+}
+
+/// `SourceCategory(value)`: exact spellings only.
+pub fn SourceCategory.parse(s: str) -> Option<SourceCategory> {
+    if s == "AI_DOCS" {
+        .Some(.AI_DOCS)
+    } else if s == "OSS_REPO" {
+        .Some(.OSS_REPO)
+    } else if s == "TECH_DOCS" {
+        .Some(.TECH_DOCS)
+    } else if s == "RESEARCH" {
+        .Some(.RESEARCH)
+    } else if s == "STANDARDS" {
+        .Some(.STANDARDS)
+    } else if s == "PUBLIC_API" {
+        .Some(.PUBLIC_API)
+    } else if s == "TECH_BLOG" {
+        .Some(.TECH_BLOG)
+    } else if s == "MODEL_PROVIDER_DOCS" {
+        .Some(.MODEL_PROVIDER_DOCS)
+    } else if s == "APPROVED_SITE" {
+        .Some(.APPROVED_SITE)
+    } else if s == "APPROVED_DATASET" {
+        .Some(.APPROVED_DATASET)
+    } else if s == "UNKNOWN" {
+        .Some(.UNKNOWN)
+    } else {
+        .None
+    }
+}
+
+/// `_ALLOWED` (transitions from each state); a state is never allowed to itself.
+pub fn allowed(from: SourceState, to: SourceState) -> bool {
+    match from {
+        .UNKNOWN => to == .DISCOVERED || to == .BLOCKED || to == .ALLOWLISTED,
+        .DISCOVERED => to == .APPROVAL_PENDING || to == .ALLOWLISTED || to == .BLOCKED || to == .DEFERRED,
+        .APPROVAL_PENDING => to == .ALLOWLISTED || to == .BLOCKED || to == .DEFERRED,
+        .ALLOWLISTED => to == .BLOCKED || to == .DEFERRED,
+        .BLOCKED => to == .APPROVAL_PENDING || to == .ALLOWLISTED,
+        .DEFERRED => to == .APPROVAL_PENDING || to == .ALLOWLISTED || to == .BLOCKED,
+    }
+}
+
+/// Lowercase sha256 hex of `s` (64 characters).
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+pub fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let digest = std.crypto.sha256(sb)
+    let out: Vec<u8> = []
+    for i in 0u64..32u64 {
+        let b = digest[i]
+        out.push(hex_nibble(b >> 4u8))
+        out.push(hex_nibble(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Bytes from..to of `b`, as text.
+priv fn slice_bytes(b: [u8], from: u64, to: u64) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = from
+    while i < to {
+        out.push(b[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn cat2(a: str, b: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(a)
+    buf.push_str(b)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn is_ascii_letter(c: u8) -> bool {
+    (c >= 97u8 && c <= 122u8) || (c >= 65u8 && c <= 90u8)
+}
+
+/// `_domain_of`: the netloc of `scheme://netloc/...` (scheme: a letter first, then letters, digits, + - .; the netloc
+/// ends at / ? #), lowercased, with a leading "www." removed. No scheme or no "//" gives "".
+/// The netloc keeps userinfo and port, as urlsplit does.
+pub fn domain_of(url: str) -> str {
+    let ub: [u8] = url
+    let n: u64 = ub.len()
+    let colon: u64 = 0
+    let found = false
+    let i: u64 = 0
+    while i < n && !found {
+        if ub[i] == 58u8 {
+            found = true
+            colon = i
+        }
+        i = i + 1
+    }
+    if !found || colon == 0 || colon + 2 >= n {
+        return ""
+    }
+    let scheme_ok = is_ascii_letter(ub[0])
+    let k: u64 = 0
+    while k < colon {
+        let c = ub[k]
+        let digit_c = c >= 48u8 && c <= 57u8
+        let sym = c == 43u8 || c == 45u8 || c == 46u8
+        if !(is_ascii_letter(c) || digit_c || sym) {
+            scheme_ok = false
+        }
+        k = k + 1
+    }
+    if !scheme_ok || ub[colon + 1] != 47u8 || ub[colon + 2] != 47u8 {
+        return ""
+    }
+    let start: u64 = colon + 3
+    let end: u64 = start
+    while end < n && ub[end] != 47u8 && ub[end] != 63u8 && ub[end] != 35u8 {
+        end = end + 1
+    }
+    let low = std.text.ascii_lower_str(slice_bytes(ub, start, end))
+    if low.starts_with("www.") {
+        let lb: [u8] = low
+        return slice_bytes(lb, 4, lb.len())
+    }
+    low
+}
+
+/// Decimal text of a count.
+priv fn count_text(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let div: u64 = 1
+    while n / div >= 10 {
+        div = div * 10
+    }
+    while div > 0 {
+        buf.push_str(digit((n / div) % 10))
+        div = div / 10
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn digit(d: u64) -> str {
+    if d == 0 {
+        "0"
+    } else if d == 1 {
+        "1"
+    } else if d == 2 {
+        "2"
+    } else if d == 3 {
+        "3"
+    } else if d == 4 {
+        "4"
+    } else if d == 5 {
+        "5"
+    } else if d == 6 {
+        "6"
+    } else if d == 7 {
+        "7"
+    } else if d == 8 {
+        "8"
+    } else {
+        "9"
+    }
+}
+
+/// Python `repr(m / 1000)` for 0 <= m < 10^9: shortest decimal with at least one fraction digit.
+pub fn fmt_milli(m: u64) -> str {
+    let whole = count_text(m / 1000)
+    let frac = m % 1000
+    if frac == 0 {
+        return cat2(whole, ".0")
+    }
+    let d1 = digit(frac / 100)
+    let d2 = digit((frac / 10) % 10)
+    let d3 = digit(frac % 10)
+    if frac % 10 == 0 {
+        if (frac / 10) % 10 == 0 {
+            return cat2(whole, cat2(".", d1))
+        }
+        return cat2(whole, cat2(".", cat2(d1, d2)))
+    }
+    cat2(whole, cat2(".", cat2(d1, cat2(d2, d3))))
+}
+
+/// Indexes of `keys` in descending key order; equal keys keep their index order (the SQL ORDER BY ... DESC here
+/// never has ties, because the clock strictly increases before each write).
+priv fn desc_order(keys: Vec<u64>) -> Vec<u64> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < keys.len() {
+        let pos: u64 = order.len()
+        let j: u64 = 0
+        let found = false
+        while j < order.len() && !found {
+            if keys[order[j]] < keys[i] {
+                pos = j
+                found = true
+            }
+            j = j + 1
+        }
+        let next: Vec<u64> = []
+        let k: u64 = 0
+        while k < order.len() {
+            if k == pos {
+                next.push(i)
+            }
+            next.push(order[k])
+            k = k + 1
+        }
+        if pos == order.len() {
+            next.push(i)
+        }
+        order = next
+        i = i + 1
+    }
+    order
+}
+
+pub struct SourceRecord {
+    pub source_id: str,
+    pub url: str,
+    pub domain: str,
+    pub state: SourceState,
+    pub category: SourceCategory,
+    pub first_seen_sec: u64,
+    pub last_seen_sec: u64,
+}
+
+pub struct SourcePolicy {
+    pub policy_id: str,
+    pub name: str,
+    pub scope: str,
+    pub scope_value: str,
+    pub decision: SourceState,
+    pub reason: Option<str>,
+    pub rate_limit: u64,
+    pub crawl_budget: u64,
+    pub requires_approval: bool,
+    pub auto_policies: Vec<str>,
+    pub created_by: str,
+    pub created_sec: u64,
+}
+
+pub struct LearnedItem {
+    pub item_id: str,
+    pub source_url: str,
+    pub source_id: Option<str>,
+    pub source_type: SourceCategory,
+    pub title: Option<str>,
+    pub summary: Option<str>,
+    pub content_hash: Option<str>,
+    pub retrieved_sec: u64,
+    pub confidence: u64,
+    pub relevance: u64,
+    pub freshness: u64,
+    pub capabilities: Vec<str>,
+    pub duplicate_of: Option<str>,
+}
+
+pub struct SourceGovernance {
+    pub sources: Vec<SourceRecord>,
+    pub policies: Vec<SourcePolicy>,
+    pub learned: Vec<LearnedItem>,
+}
+
+pub struct DiscoverResult {
+    pub gov: SourceGovernance,
+    pub source_id: str,
+    pub state: SourceState,
+}
+
+pub struct OkResult {
+    pub gov: SourceGovernance,
+    pub ok: bool,
+}
+
+pub struct RecordResult {
+    pub gov: SourceGovernance,
+    pub ok: bool,
+    pub item: LearnedItem,
+}
+
+pub struct DeleteResult {
+    pub gov: SourceGovernance,
+    pub deleted: bool,
+}
+
+pub struct PruneResult {
+    pub gov: SourceGovernance,
+    pub count: u64,
+}
+
+pub fn SourceGovernance.new() -> SourceGovernance {
+    let s: Vec<SourceRecord> = []
+    let p: Vec<SourcePolicy> = []
+    let l: Vec<LearnedItem> = []
+    SourceGovernance { sources: s, policies: p, learned: l }
+}
+
+/// Index of the source with this id, or None.
+priv fn src_pos(sources: Vec<SourceRecord>, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < sources.len() {
+        if sources[i].source_id == id {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// The same source with last_seen set to now (upstream `UPDATE ... SET last_seen_at`).
+priv fn with_last_seen(r: SourceRecord, now: u64) -> SourceRecord {
+    SourceRecord {
+        source_id: r.source_id.clone(),
+        url: r.url.clone(),
+        domain: r.domain.clone(),
+        state: r.state,
+        category: r.category,
+        first_seen_sec: r.first_seen_sec,
+        last_seen_sec: now,
+    }
+}
+
+priv fn with_state(r: SourceRecord, s: SourceState) -> SourceRecord {
+    SourceRecord {
+        source_id: r.source_id.clone(),
+        url: r.url.clone(),
+        domain: r.domain.clone(),
+        state: s,
+        category: r.category,
+        first_seen_sec: r.first_seen_sec,
+        last_seen_sec: r.last_seen_sec,
+    }
+}
+
+/// Category from text; "" or an unknown spelling gives UNKNOWN.
+priv fn category_or_unknown(cat: str) -> SourceCategory {
+    match SourceCategory.parse(cat) {
+        .Some(c) => c,
+        .None => .UNKNOWN,
+    }
+}
+
+/// `discover`: the policy state if a policy matches, else DISCOVERED. An existing id is kept (insert-or-ignore) and
+/// its last_seen is set to now. The returned state is the computed one (UB-137), not the stored one.
+pub fn SourceGovernance.discover(g: SourceGovernance, url: str, category: str, now: u64) -> DiscoverResult {
+    let domain = domain_of(url)
+    let hx = sha256_hex(url)
+    let hb: [u8] = hx
+    let sid = cat2("src-", slice_bytes(hb, 0, 16))
+    let state = match SourceGovernance.match_policy(g.clone(), domain.clone(), category.clone(), "") {
+        .Some(p) => p.decision,
+        .None => SourceState.DISCOVERED,
+    }
+    let cat_v = category_or_unknown(category)
+    let found = false
+    let out: Vec<SourceRecord> = []
+    let i: u64 = 0
+    while i < g.sources.len() {
+        if g.sources[i].source_id == sid {
+            found = true
+            out.push(with_last_seen(g.sources[i].clone(), now))
+        } else {
+            out.push(g.sources[i].clone())
+        }
+        i = i + 1
+    }
+    if !found {
+        out.push(SourceRecord {
+            source_id: sid.clone(),
+            url: url.clone(),
+            domain: domain,
+            state: state,
+            category: cat_v,
+            first_seen_sec: now,
+            last_seen_sec: now,
+        })
+    }
+    DiscoverResult {
+        gov: SourceGovernance { sources: out, policies: g.policies.clone(), learned: g.learned.clone() },
+        source_id: sid,
+        state: state,
+    }
+}
+
+pub fn SourceGovernance.get_source(g: SourceGovernance, id: str) -> Option<SourceRecord> {
+    match src_pos(g.sources.clone(), id) {
+        .Some(i) => .Some(g.sources[i].clone()),
+        .None => .None,
+    }
+}
+
+/// `transition_source`: ok when the source exists and the edge is in the table (the upstream SourceStateError covers
+/// both cases).
+pub fn SourceGovernance.transition(g: SourceGovernance, id: str, to: SourceState) -> OkResult {
+    match src_pos(g.sources.clone(), id) {
+        .None => OkResult { gov: g.clone(), ok: false },
+        .Some(idx) => {
+            if !allowed(g.sources[idx].state, to) {
+                return OkResult { gov: g.clone(), ok: false }
+            }
+            let out: Vec<SourceRecord> = []
+            let i: u64 = 0
+            while i < g.sources.len() {
+                if i == idx {
+                    out.push(with_state(g.sources[i].clone(), to))
+                } else {
+                    out.push(g.sources[i].clone())
+                }
+                i = i + 1
+            }
+            OkResult {
+                gov: SourceGovernance { sources: out, policies: g.policies.clone(), learned: g.learned.clone() },
+                ok: true,
+            }
+        },
+    }
+}
+
+/// `is_allowed`: the newest row whose url or domain matches decides; with no row, a domain policy decides (UB-138).
+pub fn SourceGovernance.is_allowed(g: SourceGovernance, url: str) -> bool {
+    let domain = domain_of(url)
+    let have = false
+    let best_last: u64 = 0
+    let best_state = SourceState.UNKNOWN
+    let i: u64 = 0
+    while i < g.sources.len() {
+        let matches = g.sources[i].url == url || g.sources[i].domain == domain
+        if matches && (!have || g.sources[i].last_seen_sec > best_last) {
+            have = true
+            best_last = g.sources[i].last_seen_sec
+            best_state = g.sources[i].state
+        }
+        i = i + 1
+    }
+    if have {
+        return best_state == .ALLOWLISTED
+    }
+    match SourceGovernance.match_policy(g.clone(), domain, "", "") {
+        .Some(p) => p.decision == .ALLOWLISTED,
+        .None => false,
+    }
+}
+
+/// Specificity for these inputs: domain 3, category 2, provider 1, otherwise 0. An empty value never matches.
+priv fn spec_of(scope: str, scope_value: str, domain: str, category: str, provider: str) -> u64 {
+    if scope == "domain" && !domain.is_empty() && scope_value == domain {
+        return 3
+    }
+    if scope == "category" && !category.is_empty() && scope_value == category {
+        return 2
+    }
+    if scope == "provider" && !provider.is_empty() && scope_value == provider {
+        return 1
+    }
+    0
+}
+
+/// Upstream read-back of a policy row: a stored 0 rate or budget reads back as 30 or 500 (UB-136).
+priv fn policy_readback(p: SourcePolicy) -> SourcePolicy {
+    let rate = p.rate_limit
+    if rate == 0 {
+        rate = 30
+    }
+    let budget = p.crawl_budget
+    if budget == 0 {
+        budget = 500
+    }
+    SourcePolicy {
+        policy_id: p.policy_id.clone(),
+        name: p.name.clone(),
+        scope: p.scope.clone(),
+        scope_value: p.scope_value.clone(),
+        decision: p.decision,
+        reason: p.reason.clone(),
+        rate_limit: rate,
+        crawl_budget: budget,
+        requires_approval: p.requires_approval,
+        auto_policies: p.auto_policies.clone(),
+        created_by: p.created_by.clone(),
+        created_sec: p.created_sec,
+    }
+}
+
+/// Upstream read-back of a learned row: a stored 0 freshness reads back as 1.0 (UB-136).
+priv fn learned_readback(i: LearnedItem) -> LearnedItem {
+    let fresh = i.freshness
+    if fresh == 0 {
+        fresh = 1000
+    }
+    LearnedItem {
+        item_id: i.item_id.clone(),
+        source_url: i.source_url.clone(),
+        source_id: i.source_id.clone(),
+        source_type: i.source_type,
+        title: i.title.clone(),
+        summary: i.summary.clone(),
+        content_hash: i.content_hash.clone(),
+        retrieved_sec: i.retrieved_sec,
+        confidence: i.confidence,
+        relevance: i.relevance,
+        freshness: fresh,
+        capabilities: i.capabilities.clone(),
+        duplicate_of: i.duplicate_of.clone(),
+    }
+}
+
+/// `match_policy`: the most specific policy. For equal specificity the newest (created_sec) wins.
+pub fn SourceGovernance.match_policy(g: SourceGovernance, domain: str, category: str, provider: str) -> Option<SourcePolicy> {
+    let keys: Vec<u64> = []
+    let i: u64 = 0
+    while i < g.policies.len() {
+        keys.push(g.policies[i].created_sec)
+        i = i + 1
+    }
+    let order = desc_order(keys)
+    let have = false
+    let best_spec: u64 = 0
+    let best_idx: u64 = 0
+    let k: u64 = 0
+    while k < order.len() {
+        let idx = order[k]
+        let spec = spec_of(g.policies[idx].scope.clone(), g.policies[idx].scope_value.clone(), domain, category, provider)
+        if spec > 0 && (!have || spec > best_spec) {
+            have = true
+            best_spec = spec
+            best_idx = idx
+        }
+        k = k + 1
+    }
+    if !have {
+        return .None
+    }
+    .Some(policy_readback(g.policies[best_idx].clone()))
+}
+
+/// `list_sources`: newest seen first. "" = no filter. `unlimited` is a negative LIMIT.
+pub fn SourceGovernance.list_sources(g: SourceGovernance, state: str, category: str, unlimited: bool, cap: u64) -> Vec<SourceRecord> {
+    let matched: Vec<SourceRecord> = []
+    let keys: Vec<u64> = []
+    let i: u64 = 0
+    while i < g.sources.len() {
+        let ok_state = state.is_empty() || SourceState.wire(g.sources[i].state) == state
+        let ok_cat = category.is_empty() || SourceCategory.wire(g.sources[i].category) == category
+        if ok_state && ok_cat {
+            matched.push(g.sources[i].clone())
+            keys.push(g.sources[i].last_seen_sec)
+        }
+        i = i + 1
+    }
+    let order = desc_order(keys)
+    let take: u64 = order.len()
+    if !unlimited && cap < order.len() {
+        take = cap
+    }
+    let out: Vec<SourceRecord> = []
+    let k: u64 = 0
+    while k < take {
+        out.push(matched[order[k]].clone())
+        k = k + 1
+    }
+    out
+}
+
+/// `list_policies`: newest first, with the read-back applied.
+pub fn SourceGovernance.list_policies(g: SourceGovernance, unlimited: bool, cap: u64) -> Vec<SourcePolicy> {
+    let keys: Vec<u64> = []
+    let i: u64 = 0
+    while i < g.policies.len() {
+        keys.push(g.policies[i].created_sec)
+        i = i + 1
+    }
+    let order = desc_order(keys)
+    let take: u64 = order.len()
+    if !unlimited && cap < order.len() {
+        take = cap
+    }
+    let out: Vec<SourcePolicy> = []
+    let k: u64 = 0
+    while k < take {
+        out.push(policy_readback(g.policies[order[k]].clone()))
+        k = k + 1
+    }
+    out
+}
+
+priv fn policy_exists(policies: Vec<SourcePolicy>, id: str) -> bool {
+    let i: u64 = 0
+    while i < policies.len() {
+        if policies[i].policy_id == id {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+/// `add_policy`: ok unless the policy id exists (upstream IntegrityError). The stored policy is returned as given.
+pub fn SourceGovernance.add_policy(g: SourceGovernance, p: SourcePolicy) -> OkResult {
+    if policy_exists(g.policies.clone(), p.policy_id.clone()) {
+        return OkResult { gov: g.clone(), ok: false }
+    }
+    let policies = g.policies.clone()
+    policies.push(p.clone())
+    OkResult {
+        gov: SourceGovernance { sources: g.sources.clone(), policies: policies, learned: g.learned.clone() },
+        ok: true,
+    }
+}
+
+pub fn SourceGovernance.delete_policy(g: SourceGovernance, id: str) -> DeleteResult {
+    let out: Vec<SourcePolicy> = []
+    let deleted = false
+    let i: u64 = 0
+    while i < g.policies.len() {
+        if g.policies[i].policy_id == id {
+            deleted = true
+        } else {
+            out.push(g.policies[i].clone())
+        }
+        i = i + 1
+    }
+    DeleteResult {
+        gov: SourceGovernance { sources: g.sources.clone(), policies: out, learned: g.learned.clone() },
+        deleted: deleted,
+    }
+}
+
+pub fn SourceGovernance.delete_learned(g: SourceGovernance, id: str) -> DeleteResult {
+    let out: Vec<LearnedItem> = []
+    let deleted = false
+    let i: u64 = 0
+    while i < g.learned.len() {
+        if g.learned[i].item_id == id {
+            deleted = true
+        } else {
+            out.push(g.learned[i].clone())
+        }
+        i = i + 1
+    }
+    DeleteResult {
+        gov: SourceGovernance { sources: g.sources.clone(), policies: g.policies.clone(), learned: out },
+        deleted: deleted,
+    }
+}
+
+priv fn learned_id_exists(learned: Vec<LearnedItem>, id: str) -> bool {
+    let i: u64 = 0
+    while i < learned.len() {
+        if learned[i].item_id == id {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+/// First learned item (insertion order) with this content hash, other than `self_id`.
+priv fn find_dup(learned: Vec<LearnedItem>, hv: str, self_id: str) -> Option<str> {
+    let i: u64 = 0
+    while i < learned.len() {
+        let same_hash = match learned[i].content_hash.clone() {
+            .Some(x) => x == hv,
+            .None => false,
+        }
+        if same_hash && learned[i].item_id != self_id {
+            return .Some(learned[i].item_id.clone())
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// Hash from a summary when no hash was given. An empty summary gives None.
+priv fn derived_hash(summary: Option<str>) -> Option<str> {
+    let sv = match summary {
+        .Some(s) => s,
+        .None => "",
+    }
+    if sv.is_empty() {
+        .None
+    } else {
+        .Some(sha256_hex(sv))
+    }
+}
+
+/// `record_learned`: a missing hash (None, not "") is derived from the summary. duplicate_of is the first earlier item
+/// with the same non-empty hash. A repeated item id is a conflict (IntegrityError) and changes nothing.
+pub fn SourceGovernance.record_learned(g: SourceGovernance, item: LearnedItem) -> RecordResult {
+    if learned_id_exists(g.learned.clone(), item.item_id.clone()) {
+        return RecordResult { gov: g.clone(), ok: false, item: item.clone() }
+    }
+    let h_final: Option<str> = match item.content_hash.clone() {
+        .Some(x) => .Some(x),
+        .None => derived_hash(item.summary.clone()),
+    }
+    let dup: Option<str> = match h_final.clone() {
+        .None => .None,
+        .Some(hv) => {
+            if hv.is_empty() {
+                .None
+            } else {
+                find_dup(g.learned.clone(), hv, item.item_id.clone())
+            }
+        },
+    }
+    let fin = LearnedItem {
+        item_id: item.item_id.clone(),
+        source_url: item.source_url.clone(),
+        source_id: item.source_id.clone(),
+        source_type: item.source_type,
+        title: item.title.clone(),
+        summary: item.summary.clone(),
+        content_hash: h_final,
+        retrieved_sec: item.retrieved_sec,
+        confidence: item.confidence,
+        relevance: item.relevance,
+        freshness: item.freshness,
+        capabilities: item.capabilities.clone(),
+        duplicate_of: dup,
+    }
+    let learned = g.learned.clone()
+    learned.push(fin.clone())
+    RecordResult {
+        gov: SourceGovernance { sources: g.sources.clone(), policies: g.policies.clone(), learned: learned },
+        ok: true,
+        item: fin,
+    }
+}
+
+/// `list_learned`: confidence >= min_conf and relevance >= min_rel (thousandths), an optional source type ("" = any),
+/// newest retrieved first. Read-back applied (freshness 0 reads as 1.0).
+pub fn SourceGovernance.list_learned(g: SourceGovernance, min_conf: u64, min_rel: u64, source_type: str, unlimited: bool, cap: u64) -> Vec<LearnedItem> {
+    let matched: Vec<LearnedItem> = []
+    let keys: Vec<u64> = []
+    let i: u64 = 0
+    while i < g.learned.len() {
+        let ok_type = source_type.is_empty() || SourceCategory.wire(g.learned[i].source_type) == source_type
+        if g.learned[i].confidence >= min_conf && g.learned[i].relevance >= min_rel && ok_type {
+            matched.push(g.learned[i].clone())
+            keys.push(g.learned[i].retrieved_sec)
+        }
+        i = i + 1
+    }
+    let order = desc_order(keys)
+    let take: u64 = order.len()
+    if !unlimited && cap < order.len() {
+        take = cap
+    }
+    let out: Vec<LearnedItem> = []
+    let k: u64 = 0
+    while k < take {
+        out.push(learned_readback(matched[order[k]].clone()))
+        k = k + 1
+    }
+    out
+}
+
+/// `prune_low_value`: deletes learned items retrieved before now - days with relevance below min_rel. usage_count is
+/// always 0 here, so that condition always holds. Returns the number deleted.
+pub fn SourceGovernance.prune_low_value(g: SourceGovernance, days: u64, min_rel: u64, now: u64) -> PruneResult {
+    let span = days * 86400
+    let out: Vec<LearnedItem> = []
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < g.learned.len() {
+        let old = now >= span && g.learned[i].retrieved_sec < now - span
+        if old && g.learned[i].relevance < min_rel {
+            count = count + 1
+        } else {
+            out.push(g.learned[i].clone())
+        }
+        i = i + 1
+    }
+    PruneResult {
+        gov: SourceGovernance { sources: g.sources.clone(), policies: g.policies.clone(), learned: out },
+        count: count,
+    }
+}
