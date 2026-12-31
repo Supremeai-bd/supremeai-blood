@@ -34,7 +34,7 @@ pub struct BridgeError {
 }
 
 priv fn failure(code: str, message: str) -> NodeResult {
-    NodeResult { ok: false, output: "", error_code: .Some(code), error_message: .Some(message) }
+    NodeResult { ok: false, output: "", error_code: .Some(code.clone()), error_message: .Some(message.clone()) }
 }
 
 priv fn has_handler(handlers: Vec<HandlerEntry>, sig: str) -> bool {
@@ -60,13 +60,13 @@ priv fn find_handler(handlers: Vec<HandlerEntry>, sig: str) -> Option<HandlerEnt
 }
 
 /// `CapabilityNodeBridge.register(capability, handler)`. The handler is stored before the registry insert, as upstream.
-pub fn register(mut reg: capability_registry.Registry, mut handlers: Vec<HandlerEntry>, cap: capability_registry.Capability, ok: bool, text: str) fails { BridgeError, capability_registry.CapabilityError } {
+pub fn register(mut reg: capability_registry.Registry, mut handlers: Vec<HandlerEntry>, move cap: capability_registry.Capability, ok: bool, text: str) fails { BridgeError, capability_registry.CapabilityError } {
     if has_handler(handlers.clone(), cap.signature.clone()) {
         fail BridgeError { why: "handler already registered" }
     }
-    handlers.push(HandlerEntry { signature: cap.signature.clone(), ok: ok, text: text })
+    handlers.push(HandlerEntry { signature: cap.signature.clone(), ok: ok, text: text.clone() })
     if capability_registry.Registry.find_by_signature(reg.clone(), cap.signature.clone()) is .None {
-        capability_registry.Registry.register(mut reg, cap)?
+        capability_registry.Registry.register(mut reg, move cap)?
     }
 }
 

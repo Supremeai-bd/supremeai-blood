@@ -39,7 +39,7 @@ priv fn make_cap(id: str, sig: str, tenant: Option<str>) -> capability_registry.
         name: "name-${id}",
         purpose: "purpose-${id}",
         version: "0.1.0",
-        signature: sig,
+        signature: sig.clone(),
         category: "general",
         execution_method: "in_process",
         security_level: "standard",
@@ -47,7 +47,7 @@ priv fn make_cap(id: str, sig: str, tenant: Option<str>) -> capability_registry.
         runtime_tier: .WARM,
         source: "internal",
         owner: "system",
-        tenant_id: tenant,
+        tenant_id: tenant.clone(),
         created_at: "",
         updated_at: "",
         promoted_at: .None,
@@ -57,13 +57,13 @@ priv fn make_cap(id: str, sig: str, tenant: Option<str>) -> capability_registry.
 
 priv fn op_reg(mut reg: capability_registry.Registry, mut handlers: Vec<capability_node.HandlerEntry>, f: [str]) -> str fails { capability_node.BridgeError, capability_registry.CapabilityError } {
     let c = make_cap(f[1].clone(), f[2].clone(), tenant_opt(f[3].clone()))
-    capability_node.register(mut reg, mut handlers, c, f[4] == "ok", f[5].clone())?
+    capability_node.register(mut reg, mut handlers, move c, f[4] == "ok", f[5].clone())?
     "reg=ok"
 }
 
 priv fn op_creg(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
     let c = make_cap(f[1].clone(), f[2].clone(), tenant_opt(f[3].clone()))
-    capability_registry.Registry.register(mut reg, c)?
+    capability_registry.Registry.register(mut reg, move c)?
     "creg=ok"
 }
 
