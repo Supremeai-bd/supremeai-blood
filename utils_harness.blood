@@ -1,0 +1,116 @@
+/// Parity harness for the utils ports (api_key_resolver, client_ip). Script lines are TAB-separated, one
+/// output line each. Format matches `compare/run_utils_python.py`. "-" means None. Blank lines are skipped.
+///   set<TAB>NAME<TAB>VALUE                      -> set
+///   unset<TAB>NAME                              -> unset
+///   iter<TAB>BASE<TAB>MAXN                      -> pairs=NAME=VAL,... | pairs=none
+///   resolve<TAB>BASE<TAB>MAXN                   -> val=V | val=none
+///   iter_alias<TAB>BASE<TAB>ALIASES|-<TAB>MAXN  -> pairs=... | pairs=none   (ALIASES comma-separated)
+///   resolve_alias<TAB>BASE<TAB>ALIASES|-<TAB>MAXN -> val=V | val=none
+///   route<TAB>MAXN                              -> route=ENDPOINT|TOKEN | route=none
+///   ip<TAB>PEER|-<TAB>XFF|-<TAB>TRUSTED         -> ip=X
+namespace utils_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+/// "-" is None.
+priv fn opt(v: str) -> Option<str> {
+    if v == "-" {
+        .None
+    } else {
+        .Some(v.clone())
+    }
+}
+
+/// Comma-separated alias list. "-" is the empty list.
+priv fn alias_list(v: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if v != "-" {
+        for a in v.split(",") {
+            out.push(a.clone())
+        }
+    }
+    out
+}
+
+priv fn pairs_text(xs: Vec<api_key_resolver.NamedValue>) -> str {
+    if xs.len() == 0 {
+        return "pairs=none"
+    }
+    let body = ""
+    let i: u64 = 0
+    while i < xs.len() {
+        let sep = if i == 0 { "" } else { "," }
+        let nm = xs[i].name.clone()
+        let vl = xs[i].value.clone()
+        body.push("${sep}${nm}=${vl}")
+        i = i + 1
+    }
+    "pairs=${body}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let env = utils_env.Env.empty()
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "set" {
+                env = utils_env.Env.set(env, f[1].clone(), f[2].clone())
+                out.push("set")
+            } else if op == "unset" {
+                env = utils_env.Env.unset(env, f[1].clone())
+                out.push("unset")
+            } else if op == "iter" {
+                out.push(pairs_text(api_key_resolver.iter_numbered_keys(env.clone(), f[1].clone(), inum(f[2]))))
+            } else if op == "resolve" {
+                match api_key_resolver.resolve_numbered_key(env.clone(), f[1].clone(), inum(f[2])) {
+                    .None => out.push("val=none"),
+                    .Some(v) => out.push("val=${v}"),
+                }
+            } else if op == "iter_alias" {
+                out.push(pairs_text(api_key_resolver.iter_key_with_aliases(env.clone(), f[1].clone(), alias_list(f[2]), inum(f[3]))))
+            } else if op == "resolve_alias" {
+                match api_key_resolver.resolve_key_with_aliases(env.clone(), f[1].clone(), alias_list(f[2]), inum(f[3])) {
+                    .None => out.push("val=none"),
+                    .Some(v) => out.push("val=${v}"),
+                }
+            } else if op == "route" {
+                match api_key_resolver.unified_llm_route(env.clone(), inum(f[1])) {
+                    .None => out.push("route=none"),
+                    .Some(r) => out.push("route=${r.endpoint}|${r.token}"),
+                }
+            } else if op == "ip" {
+                let ip = client_ip.get_client_ip(opt(f[1].clone()), opt(f[2].clone()), unum(f[3]))
+                out.push("ip=${ip}")
+            } else {
+                out.push("err")
+            }
+            out.push("\n")
+        }
+    }
+    out
+}

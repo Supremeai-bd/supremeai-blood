@@ -44,3 +44,6 @@ suite approval_workflow compare/corpus/approval_workflow.txt compare/run_approva
 
 # learning_loop (pure part: stage vocabulary, signals and opportunities in memory, advance_stage validation, list filters; SQLite schema, evidence JSON, uuid/datetime defaults and the EWC float stub out of slice).
 suite learning_loop compare/corpus/learning_loop.txt compare/run_learning_loop_python.py learning_loop_harness.main
+
+# utils (api_key_resolver, client_ip XFF part; env table passed explicitly; _trusted_proxy_count is an argument).
+suite utils compare/corpus/utils.txt compare/run_utils_python.py utils_harness.main

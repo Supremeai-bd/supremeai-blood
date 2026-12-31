@@ -1,0 +1,18 @@
+/// Unit tests for the utils ports. Expected values come from the upstream Python reference (see the corpus).
+namespace utils_tests
+
+test "the _1 slot is read when the base key is absent" {
+    let env = utils_env.Env.set(utils_env.Env.empty(), "GEMINI_API_KEY_1", "a")
+    assert api_key_resolver.resolve_numbered_key(env, "GEMINI_API_KEY", 12).is_some()
+}
+
+test "a value repeated across slots is returned once" {
+    let env = utils_env.Env.set(utils_env.Env.empty(), "GROQ_API_KEY", "same")
+    let e2 = utils_env.Env.set(env, "GROQ_API_KEY_2", "same")
+    assert api_key_resolver.iter_numbered_keys(e2, "GROQ_API_KEY", 12).len() == 1
+}
+
+test "X-Forwarded-For is trusted only at the outermost trusted hop" {
+    assert client_ip.get_client_ip(.Some("10.0.0.1"), .Some("1.2.3.4, 5.6.7.8"), 1) == "5.6.7.8"
+    assert client_ip.get_client_ip(.Some("10.0.0.1"), .Some("1.2.3.4, 5.6.7.8"), 0) == "10.0.0.1"
+}

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Reference side of the utils parity harness (upstream apps/core/utils, unchanged copies in reference/python/utils).
+
+Runs the real upstream `api_key_resolver` and `client_ip` functions on the operation script read from stdin.
+- `os.environ` is the real process environment; `set`/`unset` ops change it.
+- `client_ip._trusted_proxy_count` is the one stub: upstream reads env and `core.config.settings`; the Blood port
+  takes the count as an argument, so the driver sets it per op. Everything else in `get_client_ip` is real.
+- The request is a stub: `client.host` (or None) and a case-insensitive header lookup.
+"""
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REF = os.path.join(HERE, "..", "reference", "python", "utils")
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(REF, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+api_key_resolver = load("api_key_resolver")
+client_ip = load("client_ip")
+
+
+class _Client:
+    def __init__(self, host):
+        self.host = host
+
+
+class _Headers:
+    def __init__(self, xff):
+        self._h = {} if xff is None else {"x-forwarded-for": xff}
+
+    def get(self, key, default=None):
+        return self._h.get(key.lower(), default)
+
+
+class _Request:
+    def __init__(self, peer, xff):
+        self.client = None if peer is None else _Client(peer)
+        self.headers = _Headers(xff)
+
+
+def dash(v):
+    return None if v == "-" else v
+
+
+def alias_list(v):
+    return [] if v == "-" else v.split(",")
+
+
+def pairs_text(pairs):
+    if not pairs:
+        return "pairs=none"
+    return "pairs=" + ",".join(f"{n}={v}" for n, v in pairs)
+
+
+def val_text(v):
+    return "val=none" if v is None else f"val={v}"
+
+
+def run_op(line):
+    f = line.split("\t")
+    op = f[0]
+    if op == "set":
+        os.environ[f[1]] = f[2]
+        return "set"
+    if op == "unset":
+        os.environ.pop(f[1], None)
+        return "unset"
+    if op == "iter":
+        return pairs_text(api_key_resolver.iter_numbered_keys(f[1], int(f[2])))
+    if op == "resolve":
+        return val_text(api_key_resolver.resolve_numbered_key(f[1], int(f[2])))
+    if op == "iter_alias":
+        return pairs_text(api_key_resolver.iter_key_with_aliases(f[1], alias_list(f[2]), int(f[3])))
+    if op == "resolve_alias":
+        return val_text(api_key_resolver.resolve_key_with_aliases(f[1], alias_list(f[2]), int(f[3])))
+    if op == "route":
+        r = api_key_resolver.unified_llm_route(int(f[1]))
+        return "route=none" if r is None else f"route={r[0]}|{r[1]}"
+    if op == "ip":
+        client_ip._trusted_proxy_count = lambda n=int(f[3]): n
+        ip = client_ip.get_client_ip(_Request(dash(f[1]), dash(f[2])))
+        return f"ip={ip}"
+    return "err"
+
+
+def main():
+    for raw in sys.stdin.read().split("\n"):
+        if raw == "":
+            continue
+        sys.stdout.write(run_op(raw) + "\n")
+
+
+if __name__ == "__main__":
+    main()
