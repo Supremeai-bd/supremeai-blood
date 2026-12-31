@@ -82,17 +82,29 @@ test "a duplicate proposal id is refused" {
     }
 }
 
-test "an expired proposal can still be decided, and a decided one cannot be decided again" {
+test "a decision after expiry is refused; a decision before expiry works, and a second one is refused" {
     let w = Workflow.empty()
     let a = prop("p1", .None, "2026-01-01T00:00:01+00:00", "2026-01-01T00:00:05+00:00")
     let _s = Workflow.propose(mut w, move a, "2026-01-01T00:00:01+00:00")
     match Workflow.decide(mut w, "p1", .REJECTED, .None, "admin", "2026-01-01T00:01:00+00:00") {
+        .Expired => assert true,
+        .Decided(_) => assert false,
+        .NotFound => assert false,
+        .AlreadyResolved => assert false,
+    }
+    match Workflow.get(w, "p1") {
+        .Some(r) => assert r.state == .PENDING,
+        .None => assert false,
+    }
+    let b = prop("p2", .None, "2026-01-01T00:00:02+00:00", "2026-01-01T00:00:09+00:00")
+    let _t = Workflow.propose(mut w, move b, "2026-01-01T00:00:02+00:00")
+    match Workflow.decide(mut w, "p2", .REJECTED, .None, "admin", "2026-01-01T00:00:03+00:00") {
         .Decided(r) => assert r.state == .REJECTED,
         .NotFound => assert false,
         .AlreadyResolved => assert false,
         .Expired => assert false,
     }
-    match Workflow.decide(mut w, "p1", .APPROVED, .None, "admin", "2026-01-01T00:02:00+00:00") {
+    match Workflow.decide(mut w, "p2", .APPROVED, .None, "admin", "2026-01-01T00:00:04+00:00") {
         .AlreadyResolved => assert true,
         .Decided(_) => assert false,
         .NotFound => assert false,
