@@ -1,0 +1,267 @@
+/// Parity harness for the approval_workflow port. Script lines (TAB-separated), one output line each.
+/// Format matches `compare/run_approval_workflow_python.py`. "-" is None. Blank lines are skipped.
+///   reset                                      -> reset
+///   now<TAB>TS                                 -> now (sets the clock; starts at 2026-01-01T00:00:00+00:00)
+///   prop<TAB>PID<TAB>KIND<TAB>PRIO<TAB>RISK<TAB>DEDUP<TAB>TENANT<TAB>CREATED<TAB>EXPIRES<TAB>TITLE
+///                                              -> stored|REC | reused|REC | suppressed|REC | integrity_error | err
+///   decide<TAB>PID<TAB>DECISION<TAB>BY<TAB>REASON<TAB>SCOPE
+///                                              -> decided|REC | err=not_found | err=already_resolved
+///                                                 | err=proposal_expired | err
+///   execute<TAB>PID<TAB>BY                     -> executed|REC | none
+///   get<TAB>PID                                -> rec|REC | none
+///   pending<TAB>K=V...                         -> pending=ID,... | pending=none | err
+///                                                 (K: kind, priority, tenant_id, limit; default limit 50)
+///   decisions<TAB>K=V...                       -> decisions=PID:DEC:TIME,... | decisions=none
+///                                                 (K: dedup_key, proposal_id, limit; default limit 100)
+///   requires<TAB>RISK<TAB>KIND                 -> true | false | err
+/// REC: id|kind|priority|state|dedup|resolved_by|resolved_at|reason|created_at|expires_at
+namespace approval_workflow_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+/// "-" is None.
+priv fn opt(v: str) -> Option<str> {
+    if v == "-" {
+        .None
+    } else {
+        .Some(v.clone())
+    }
+}
+
+priv fn dash(move v: Option<str>) -> str {
+    match v {
+        .Some(s) => s,
+        .None => "-",
+    }
+}
+
+priv fn rec_line(move p: approval_workflow.Proposal) -> str {
+    let kd = approval_workflow.ProposalKind.wire(p.kind)
+    let pr = approval_workflow.ProposalPriority.wire(p.priority)
+    let st = approval_workflow.ProposalState.wire(p.state)
+    let dk = dash(p.dedup_key.clone())
+    let by = dash(p.resolved_by.clone())
+    let at = dash(p.resolved_at.clone())
+    let why = dash(p.decision_reason.clone())
+    "rec|${p.proposal_id}|${kd}|${pr}|${st}|${dk}|${by}|${at}|${why}|${p.created_at}|${p.expires_at}"
+}
+
+priv fn prop_of(f: Vec<str>) -> Option<approval_workflow.Proposal> {
+    match approval_workflow.ProposalKind.parse(f[2]) {
+        .None => .None,
+        .Some(k) => match approval_workflow.ProposalPriority.parse(f[3]) {
+            .None => .None,
+            .Some(pr) => .Some(approval_workflow.Proposal {
+                proposal_id: f[1].clone(),
+                kind: k,
+                priority: pr,
+                state: .PENDING,
+                risk_level: f[4].clone(),
+                dedup_key: opt(f[5]),
+                tenant_id: opt(f[6]),
+                created_at: f[7].clone(),
+                expires_at: f[8].clone(),
+                resolved_by: .None,
+                resolved_at: .None,
+                decision_reason: .None,
+            }),
+        },
+    }
+}
+
+priv fn pending_query(f: Vec<str>) -> Option<approval_workflow.PendingQuery> {
+    let q = approval_workflow.PendingQuery {
+        use_kind: false,
+        kind: .NEW_SOURCE,
+        use_priority: false,
+        priority: .LOW,
+        use_tenant: false,
+        tenant: "",
+        limit: 50,
+    }
+    let bad = false
+    let k: u64 = 1
+    while k < f.len() {
+        let kv = f[k].split("=")
+        if kv[0] == "kind" {
+            match approval_workflow.ProposalKind.parse(kv[1]) {
+                .Some(x) => {
+                    q.use_kind = true
+                    q.kind = x
+                },
+                .None => bad = true,
+            }
+        } else if kv[0] == "priority" {
+            match approval_workflow.ProposalPriority.parse(kv[1]) {
+                .Some(x) => {
+                    q.use_priority = true
+                    q.priority = x
+                },
+                .None => bad = true,
+            }
+        } else if kv[0] == "tenant_id" {
+            q.use_tenant = true
+            q.tenant = kv[1].clone()
+        } else if kv[0] == "limit" {
+            q.limit = inum(kv[1])
+        }
+        k = k + 1
+    }
+    if bad {
+        .None
+    } else {
+        .Some(q)
+    }
+}
+
+priv fn decision_query(f: Vec<str>) -> approval_workflow.DecisionQuery {
+    let q = approval_workflow.DecisionQuery {
+        use_dedup: false,
+        dedup: "",
+        use_proposal: false,
+        proposal: "",
+        limit: 100,
+    }
+    let k: u64 = 1
+    while k < f.len() {
+        let kv = f[k].split("=")
+        if kv[0] == "dedup_key" {
+            // Python truthiness: an empty value is no filter.
+            if kv[1] != "" {
+                q.use_dedup = true
+                q.dedup = kv[1].clone()
+            }
+        } else if kv[0] == "proposal_id" {
+            if kv[1] != "" {
+                q.use_proposal = true
+                q.proposal = kv[1].clone()
+            }
+        } else if kv[0] == "limit" {
+            q.limit = inum(kv[1])
+        }
+        k = k + 1
+    }
+    q
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    let wf = approval_workflow.Workflow.empty()
+    let clock = "2026-01-01T00:00:00+00:00"
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let f = line.split("\t")
+            let op = f[0].clone()
+            if op == "reset" {
+                approval_workflow.Workflow.clear(mut wf)
+                out.push("reset")
+            } else if op == "now" {
+                clock = f[1].clone()
+                out.push("now")
+            } else if op == "prop" {
+                match prop_of(f) {
+                    .None => out.push("err"),
+                    .Some(p) => match approval_workflow.Workflow.propose(mut wf, move p, clock.clone()) {
+                        .Stored(r) => out.push("stored|${rec_line(move r)}"),
+                        .Reused(r) => out.push("reused|${rec_line(move r)}"),
+                        .Suppressed(r) => out.push("suppressed|${rec_line(move r)}"),
+                        .Integrity => out.push("integrity_error"),
+                    },
+                }
+            } else if op == "decide" {
+                match approval_workflow.ProposalState.parse(f[2]) {
+                    .None => out.push("err"),
+                    .Some(dec) => {
+                        let reason = opt(f[4])
+                        match approval_workflow.Workflow.decide(mut wf, f[1].clone(), dec, move reason, f[3].clone(), clock.clone()) {
+                            .Decided(r) => out.push("decided|${rec_line(move r)}"),
+                            .NotFound => out.push("err=not_found"),
+                            .AlreadyResolved => out.push("err=already_resolved"),
+                            .Expired => out.push("err=proposal_expired"),
+                        }
+                    },
+                }
+            } else if op == "execute" {
+                match approval_workflow.Workflow.execute(mut wf, f[1].clone(), f[2].clone(), clock.clone()) {
+                    .None => out.push("none"),
+                    .Some(r) => out.push("executed|${rec_line(move r)}"),
+                }
+            } else if op == "get" {
+                match approval_workflow.Workflow.get(wf, f[1].clone()) {
+                    .None => out.push("none"),
+                    .Some(r) => out.push("rec|${rec_line(move r)}"),
+                }
+            } else if op == "pending" {
+                match pending_query(f) {
+                    .None => out.push("err"),
+                    .Some(q) => {
+                        let ids = approval_workflow.Workflow.list_pending(wf, q)
+                        if ids.len() == 0 {
+                            out.push("pending=none")
+                        } else {
+                            let body = ""
+                            let first = true
+                            for id in ids {
+                                if !first {
+                                    body.push(",")
+                                }
+                                first = false
+                                body.push(id)
+                            }
+                            out.push("pending=${body}")
+                        }
+                    },
+                }
+            } else if op == "decisions" {
+                let rows = approval_workflow.Workflow.list_decisions(wf, decision_query(f))
+                if rows.len() == 0 {
+                    out.push("decisions=none")
+                } else {
+                    let body = ""
+                    let first = true
+                    for r in rows {
+                        if !first {
+                            body.push(",")
+                        }
+                        first = false
+                        body.push(r)
+                    }
+                    out.push("decisions=${body}")
+                }
+            } else if op == "requires" {
+                match approval_workflow.ProposalKind.parse(f[2]) {
+                    .None => out.push("err"),
+                    .Some(kd) => {
+                        if approval_workflow.requires_approval(f[1], kd) {
+                            out.push("true")
+                        } else {
+                            out.push("false")
+                        }
+                    },
+                }
+            } else {
+                out.push("err")
+            }
+        }
+    }
+    out
+}

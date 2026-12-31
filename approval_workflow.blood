@@ -1,0 +1,681 @@
+/// Port of the pure part of `apps/core/adaptive_engine/approval_workflow.py` (supremeai @ 9d5065c).
+///
+/// In scope: the proposal and decision vocabularies, the proposal record, `propose` (dedup reuse, cooldown
+/// suppression, insert), `decide` (state check, expiry, decision memory), `mark_executed`, `get`, `list_pending`
+/// (filters, priority order, limit), `list_decisions` (filters, newest first, limit) and `requires_approval`.
+/// Out of scope (SQL and JSON): the SQLite schema and statements, `payload`, `evidence`, `cost_estimate`,
+/// `policy_generated`, `description`, `proposed_by`, `correlation_id`, `title`, the decision memory id (random),
+/// `policy_scope` / `policy_value` (stored only in the JSON column), and the singleton.
+///
+/// Differences and rules, all deliberate:
+/// - Timestamps are canonical UTC ISO strings `YYYY-MM-DDTHH:MM:SS+00:00`. `now` is an explicit argument.
+///   Python's `datetime.now(UTC) - timedelta(...)` and `+ timedelta(...)` become `iso_shift(now, secs)` (exact
+///   civil-date arithmetic). Comparisons are string comparisons, which equal datetime order for this format.
+/// - Created timestamps are unique within a scenario: pending proposals are ordered by `created_at` and ties are
+///   not defined upstream (SQL). Decision times are unique too, so `list_decisions` is defined.
+/// - `propose` with a dedup key: a pending proposal with the same key is returned (`reused`); otherwise a decision
+///   with the same key at or after `now - 3600s` suppresses the proposal (`suppressed`, returned but not stored,
+///   as upstream). Otherwise the proposal is stored; a duplicate `proposal_id` is refused (`integrity_error`,
+///   the sqlite3.IntegrityError of UB-027). An empty dedup key is no key (Python falsy).
+/// - `decide` does not validate the decision value (upstream writes any state, UB-029), and expiry is checked only
+///   for a PENDING proposal, after the state check (as upstream). Expired proposals stay PENDING (UB-026).
+/// - `list` limits: a negative limit returns every row (SQLite, as in UB-025).
+namespace approval_workflow
+
+@derive(Copy, Eq) pub enum ProposalKind {
+    NEW_SOURCE,
+    NEW_CAPABILITY,
+    CAPABILITY_PROMOTION,
+    CAPABILITY_ARCHIVE,
+    DEPLOYMENT,
+    DB_MIGRATION,
+    SECRET_ROTATION,
+    HIGH_RISK_ACTION,
+    LEARNING_PROPOSAL,
+}
+
+@derive(Copy, Eq) pub enum ProposalPriority {
+    LOW,
+    MEDIUM,
+    HIGH,
+    CRITICAL,
+}
+
+@derive(Copy, Eq) pub enum ProposalState {
+    PENDING,
+    APPROVED,
+    REJECTED,
+    DEFERRED,
+    EXECUTED,
+    SUPERSEDED,
+    EXPIRED,
+}
+
+pub fn ProposalKind.wire(k: ProposalKind) -> str {
+    match k {
+        .NEW_SOURCE => "NEW_SOURCE",
+        .NEW_CAPABILITY => "NEW_CAPABILITY",
+        .CAPABILITY_PROMOTION => "CAPABILITY_PROMOTION",
+        .CAPABILITY_ARCHIVE => "CAPABILITY_ARCHIVE",
+        .DEPLOYMENT => "DEPLOYMENT",
+        .DB_MIGRATION => "DB_MIGRATION",
+        .SECRET_ROTATION => "SECRET_ROTATION",
+        .HIGH_RISK_ACTION => "HIGH_RISK_ACTION",
+        .LEARNING_PROPOSAL => "LEARNING_PROPOSAL",
+    }
+}
+
+/// `ProposalKind(value)`: exact spellings only.
+pub fn ProposalKind.parse(s: str) -> Option<ProposalKind> {
+    if s == "NEW_SOURCE" {
+        .Some(.NEW_SOURCE)
+    } else if s == "NEW_CAPABILITY" {
+        .Some(.NEW_CAPABILITY)
+    } else if s == "CAPABILITY_PROMOTION" {
+        .Some(.CAPABILITY_PROMOTION)
+    } else if s == "CAPABILITY_ARCHIVE" {
+        .Some(.CAPABILITY_ARCHIVE)
+    } else if s == "DEPLOYMENT" {
+        .Some(.DEPLOYMENT)
+    } else if s == "DB_MIGRATION" {
+        .Some(.DB_MIGRATION)
+    } else if s == "SECRET_ROTATION" {
+        .Some(.SECRET_ROTATION)
+    } else if s == "HIGH_RISK_ACTION" {
+        .Some(.HIGH_RISK_ACTION)
+    } else if s == "LEARNING_PROPOSAL" {
+        .Some(.LEARNING_PROPOSAL)
+    } else {
+        .None
+    }
+}
+
+pub fn ProposalPriority.wire(p: ProposalPriority) -> str {
+    match p {
+        .LOW => "LOW",
+        .MEDIUM => "MEDIUM",
+        .HIGH => "HIGH",
+        .CRITICAL => "CRITICAL",
+    }
+}
+
+pub fn ProposalPriority.parse(s: str) -> Option<ProposalPriority> {
+    if s == "LOW" {
+        .Some(.LOW)
+    } else if s == "MEDIUM" {
+        .Some(.MEDIUM)
+    } else if s == "HIGH" {
+        .Some(.HIGH)
+    } else if s == "CRITICAL" {
+        .Some(.CRITICAL)
+    } else {
+        .None
+    }
+}
+
+pub fn ProposalState.wire(s: ProposalState) -> str {
+    match s {
+        .PENDING => "PENDING",
+        .APPROVED => "APPROVED",
+        .REJECTED => "REJECTED",
+        .DEFERRED => "DEFERRED",
+        .EXECUTED => "EXECUTED",
+        .SUPERSEDED => "SUPERSEDED",
+        .EXPIRED => "EXPIRED",
+    }
+}
+
+/// `ApprovalProposalState(value)`: exact spellings only.
+pub fn ProposalState.parse(s: str) -> Option<ProposalState> {
+    if s == "PENDING" {
+        .Some(.PENDING)
+    } else if s == "APPROVED" {
+        .Some(.APPROVED)
+    } else if s == "REJECTED" {
+        .Some(.REJECTED)
+    } else if s == "DEFERRED" {
+        .Some(.DEFERRED)
+    } else if s == "EXECUTED" {
+        .Some(.EXECUTED)
+    } else if s == "SUPERSEDED" {
+        .Some(.SUPERSEDED)
+    } else if s == "EXPIRED" {
+        .Some(.EXPIRED)
+    } else {
+        .None
+    }
+}
+
+/// One row of `ecosystem_proposals` (the JSON and free-text columns are out of this slice).
+pub struct Proposal {
+    pub proposal_id: str,
+    pub kind: ProposalKind,
+    pub priority: ProposalPriority,
+    pub state: ProposalState,
+    pub risk_level: str,
+    pub dedup_key: Option<str>,
+    pub tenant_id: Option<str>,
+    pub created_at: str,
+    pub expires_at: str,
+    pub resolved_by: Option<str>,
+    pub resolved_at: Option<str>,
+    pub decision_reason: Option<str>,
+}
+
+/// One row of `ecosystem_decision_memory` (the id is random upstream and the policy JSON is out of slice).
+pub struct DecisionRow {
+    pub proposal_id: str,
+    pub decision: ProposalState,
+    pub dedup_key: Option<str>,
+    pub time: str,
+}
+
+pub struct Workflow {
+    pub proposals: Vec<Proposal>,
+    pub decisions: Vec<DecisionRow>,
+}
+
+/// The filters of `list_pending`. `use_*` false means no filter (Python `None`).
+pub struct PendingQuery {
+    pub use_kind: bool,
+    pub kind: ProposalKind,
+    pub use_priority: bool,
+    pub priority: ProposalPriority,
+    pub use_tenant: bool,
+    pub tenant: str,
+    pub limit: i64,
+}
+
+/// The filters of `list_decisions`. `use_*` false means no filter (Python falsy/`None`).
+pub struct DecisionQuery {
+    pub use_dedup: bool,
+    pub dedup: str,
+    pub use_proposal: bool,
+    pub proposal: str,
+    pub limit: i64,
+}
+
+pub enum ProposeOutcome {
+    Stored(Proposal),
+    Reused(Proposal),
+    Suppressed(Proposal),
+    Integrity,
+}
+
+pub enum DecideOutcome {
+    Decided(Proposal),
+    NotFound,
+    AlreadyResolved,
+    Expired,
+}
+
+pub fn Workflow.empty() -> Workflow {
+    let proposals: Vec<Proposal> = []
+    let decisions: Vec<DecisionRow> = []
+    Workflow { proposals: proposals, decisions: decisions }
+}
+
+/// `DELETE` from both tables.
+pub fn Workflow.clear(mut w: Workflow) {
+    while w.proposals.len() > 0 {
+        let _gone = take_last_p(mut w.proposals)
+    }
+    while w.decisions.len() > 0 {
+        let _gone2 = take_last_d(mut w.decisions)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Time: canonical ISO strings, UTC.
+// ---------------------------------------------------------------------------
+
+/// Reads `n` decimal digits of `s` starting at byte `at`.
+priv fn digits(s: str, at: u64, n: u64) -> i64 {
+    let v: i64 = 0
+    let k: u64 = 0
+    while k < n {
+        let c = std.text.byte(s, at + k).to_u64().to_i64()
+        v = v * 10 + (c - 48)
+        k = k + 1
+    }
+    v
+}
+
+/// Days since 1970-01-01 (Howard Hinnant's civil algorithm; valid for years after 1970).
+priv fn days_from_civil(y0: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = y / 400
+    let yoe = y - era * 400
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+pub struct Ymd {
+    pub y: i64,
+    pub m: i64,
+    pub d: i64,
+}
+
+/// Inverse of `days_from_civil` for days after 1970-01-01.
+priv fn civil_from_days(z0: i64) -> Ymd {
+    let z = z0 + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let yy = if m <= 2 { y + 1 } else { y }
+    Ymd { y: yy, m: m, d: d }
+}
+
+priv fn two(n: i64) -> str {
+    if n < 10 {
+        "0${n}"
+    } else {
+        "${n}"
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM:SS+00:00` from epoch seconds (non-negative).
+priv fn iso_from_epoch(t: i64) -> str {
+    let days = t / 86400
+    let rem = t - days * 86400
+    let ymd = civil_from_days(days)
+    let h = rem / 3600
+    let mi = (rem - h * 3600) / 60
+    let s = rem - h * 3600 - mi * 60
+    "${ymd.y}-${two(ymd.m)}-${two(ymd.d)}T${two(h)}:${two(mi)}:${two(s)}+00:00"
+}
+
+/// `datetime.fromisoformat(s) + secs` as an ISO string (`secs` may be negative).
+priv fn iso_shift(s: str, secs: i64) -> str {
+    let days = days_from_civil(digits(s, 0, 4), digits(s, 5, 2), digits(s, 8, 2))
+    let t = days * 86400 + digits(s, 11, 2) * 3600 + digits(s, 14, 2) * 60 + digits(s, 17, 2) + secs
+    iso_from_epoch(t)
+}
+
+/// `str` ordering by bytes (SQL TEXT order for ASCII; equals datetime order for canonical timestamps).
+priv fn str_lt(a: str, b: str) -> bool {
+    let na = a.len()
+    let nb = b.len()
+    let i: u64 = 0
+    while i < na && i < nb {
+        let ca = std.text.byte(a, i).to_u64()
+        let cb = std.text.byte(b, i).to_u64()
+        if ca != cb {
+            return ca < cb
+        }
+        i = i + 1
+    }
+    na < nb
+}
+
+// ---------------------------------------------------------------------------
+// Vector helpers (move-preserving pop, replace and insert, as in resource_registry).
+// ---------------------------------------------------------------------------
+
+priv fn take_last_p(mut v: Vec<Proposal>) -> Option<Proposal> {
+    try {
+        .Some(v.pop()?)
+    } catch {
+        NotFound { .. } => .None,
+    }
+}
+
+priv fn take_last_d(mut v: Vec<DecisionRow>) -> Option<DecisionRow> {
+    try {
+        .Some(v.pop()?)
+    } catch {
+        NotFound { .. } => .None,
+    }
+}
+
+priv fn cut_tail_p(mut v: Vec<Proposal>, i: u64, mut tail: Vec<Proposal>) {
+    while v.len() > i + 1 {
+        match take_last_p(mut v) {
+            .Some(x) => tail.push(move x),
+            .None => {},
+        }
+    }
+}
+
+priv fn restore_tail_p(mut v: Vec<Proposal>, mut tail: Vec<Proposal>) {
+    while tail.len() > 0 {
+        match take_last_p(mut tail) {
+            .Some(x) => v.push(move x),
+            .None => {},
+        }
+    }
+}
+
+priv fn replace_at_p(mut v: Vec<Proposal>, i: u64, move fresh: Proposal) {
+    let tail: Vec<Proposal> = []
+    cut_tail_p(mut v, i, mut tail)
+    let _old = take_last_p(mut v)
+    v.push(move fresh)
+    restore_tail_p(mut v, mut tail)
+}
+
+priv fn idx_of(w: Workflow, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < w.proposals.len() {
+        if w.proposals[i].proposal_id == id {
+            return .Some(i)
+        }
+        i = i + 1
+    }
+    .None
+}
+
+/// The Python `dedup_key` is used only when truthy: a non-empty string.
+priv fn live_dedup(d: Option<str>) -> Option<str> {
+    match d {
+        .Some(x) => {
+            if x == "" {
+                .None
+            } else {
+                .Some(x)
+            }
+        },
+        .None => .None,
+    }
+}
+
+priv fn dedup_is(d: Option<str>, key: str) -> bool {
+    match d {
+        .Some(x) => x == key,
+        .None => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Operations
+// ---------------------------------------------------------------------------
+
+/// `propose(proposal)` at clock `now`.
+pub fn Workflow.propose(mut w: Workflow, move p: Proposal, now: str) -> ProposeOutcome {
+    let key = live_dedup(p.dedup_key.clone())
+    match key {
+        .Some(k) => {
+            // A pending proposal with the same key wins: the newest one (ORDER BY created_at DESC LIMIT 1).
+            let best: Option<u64> = .None
+            let i: u64 = 0
+            while i < w.proposals.len() {
+                if w.proposals[i].state == .PENDING && dedup_is(w.proposals[i].dedup_key.clone(), k) {
+                    match best {
+                        .None => {
+                            best = .Some(i)
+                        },
+                        .Some(b) => {
+                            if str_lt(w.proposals[b].created_at, w.proposals[i].created_at) {
+                                best = .Some(i)
+                            }
+                        },
+                    }
+                }
+                i = i + 1
+            }
+            match best {
+                .Some(b) => return .Reused(w.proposals[b].clone()),
+                .None => {},
+            }
+            // Recent decision with the same key suppresses the proposal (cutoff = now - 3600 s).
+            let cutoff = iso_shift(now, -3600)
+            let j: u64 = 0
+            while j < w.decisions.len() {
+                if dedup_is(w.decisions[j].dedup_key.clone(), k) && !str_lt(w.decisions[j].time, cutoff) {
+                    return .Suppressed(Proposal {
+                        proposal_id: p.proposal_id.clone(),
+                        kind: p.kind,
+                        priority: .LOW,
+                        state: .SUPERSEDED,
+                        risk_level: "medium",
+                        dedup_key: p.dedup_key.clone(),
+                        tenant_id: .None,
+                        created_at: now.clone(),
+                        expires_at: iso_shift(now, 86400),
+                        resolved_by: .None,
+                        resolved_at: .None,
+                        decision_reason: .None,
+                    })
+                }
+                j = j + 1
+            }
+        },
+        .None => {},
+    }
+    if idx_of(w, p.proposal_id).is_some() {
+        return .Integrity
+    }
+    let out = p.clone()
+    w.proposals.push(move p)
+    .Stored(out)
+}
+
+/// `decide(...)`: state must be PENDING, the proposal must not be expired, then the decision is recorded.
+pub fn Workflow.decide(mut w: Workflow, pid: str, decision: ProposalState, move reason: Option<str>, by: str, now: str) -> DecideOutcome {
+    match idx_of(w, pid) {
+        .None => .NotFound,
+        .Some(i) => {
+            if w.proposals[i].state != .PENDING {
+                return .AlreadyResolved
+            }
+            let exp = w.proposals[i].expires_at.clone()
+            if exp != "" && str_lt(exp, now) {
+                return .Expired
+            }
+            let nr = w.proposals[i].clone()
+            nr.state = decision
+            nr.resolved_by = .Some(by.clone())
+            nr.resolved_at = .Some(now.clone())
+            nr.decision_reason = reason
+            let out = nr.clone()
+            let memo_key = nr.dedup_key.clone()
+            replace_at_p(mut w.proposals, i, nr)
+            w.decisions.push(DecisionRow { proposal_id: pid.clone(), decision: decision, dedup_key: memo_key, time: now.clone() })
+            .Decided(out)
+        },
+    }
+}
+
+/// `mark_executed`: APPROVED becomes EXECUTED; any other state is returned unchanged. `None` when unknown.
+pub fn Workflow.execute(mut w: Workflow, pid: str, by: str, now: str) -> Option<Proposal> {
+    match idx_of(w, pid) {
+        .None => .None,
+        .Some(i) => {
+            if w.proposals[i].state == .APPROVED {
+                let nr = w.proposals[i].clone()
+                nr.state = .EXECUTED
+                nr.resolved_by = .Some(by.clone())
+                nr.resolved_at = .Some(now.clone())
+                replace_at_p(mut w.proposals, i, nr)
+            }
+            .Some(w.proposals[i].clone())
+        },
+    }
+}
+
+pub fn Workflow.get(w: Workflow, pid: str) -> Option<Proposal> {
+    match idx_of(w, pid) {
+        .None => .None,
+        .Some(i) => .Some(w.proposals[i].clone()),
+    }
+}
+
+priv fn priority_rank(p: ProposalPriority) -> u64 {
+    match p {
+        .CRITICAL => 0,
+        .HIGH => 1,
+        .MEDIUM => 2,
+        .LOW => 3,
+    }
+}
+
+/// Pending order: CRITICAL, HIGH, MEDIUM, LOW, then `created_at` ascending.
+priv fn pending_before(w: Workflow, a: u64, b: u64) -> bool {
+    let ra = priority_rank(w.proposals[a].priority)
+    let rb = priority_rank(w.proposals[b].priority)
+    if ra != rb {
+        return ra < rb
+    }
+    str_lt(w.proposals[a].created_at, w.proposals[b].created_at)
+}
+
+priv fn pending_matches(w: Workflow, i: u64, q: PendingQuery) -> bool {
+    if w.proposals[i].state != .PENDING {
+        return false
+    }
+    if q.use_kind && w.proposals[i].kind != q.kind {
+        return false
+    }
+    if q.use_priority && w.proposals[i].priority != q.priority {
+        return false
+    }
+    if q.use_tenant {
+        match w.proposals[i].tenant_id.clone() {
+            .Some(t) => {
+                if t != q.tenant {
+                    return false
+                }
+            },
+            .None => {},
+        }
+    }
+    true
+}
+
+/// `list_pending(...)`: ids in pending order, then `LIMIT` (negative means no limit).
+pub fn Workflow.list_pending(w: Workflow, q: PendingQuery) -> Vec<str> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < w.proposals.len() {
+        if pending_matches(w, i, q) {
+            order = insert_pending(move order, i, w)
+        }
+        i = i + 1
+    }
+    let out: Vec<str> = []
+    let take = take_count(q.limit, order.len())
+    let j: u64 = 0
+    while j < take {
+        out.push(w.proposals[order[j]].proposal_id.clone())
+        j = j + 1
+    }
+    out
+}
+
+priv fn insert_pending(move order: Vec<u64>, idx: u64, w: Workflow) -> Vec<u64> {
+    let pos = order.len()
+    let k: u64 = 0
+    let found = false
+    while k < order.len() && !found {
+        if pending_before(w, idx, order[k]) {
+            pos = k
+            found = true
+        }
+        k = k + 1
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    let placed = false
+    for x in move order {
+        if j == pos {
+            out.push(idx)
+            placed = true
+        }
+        out.push(x)
+        j = j + 1
+    }
+    if !placed {
+        out.push(idx)
+    }
+    out
+}
+
+/// How many of `n` rows a SQL `LIMIT limit` keeps (a negative limit keeps all).
+priv fn take_count(limit: i64, n0: u64) -> u64 {
+    let n = n0.to_i64()
+    let take = if limit < 0 {
+        n
+    } else if limit < n {
+        limit
+    } else {
+        n
+    }
+    take.to_u64()
+}
+
+priv fn decision_matches(w: Workflow, i: u64, q: DecisionQuery) -> bool {
+    if q.use_dedup && !dedup_is(w.decisions[i].dedup_key.clone(), q.dedup) {
+        return false
+    }
+    if q.use_proposal && w.decisions[i].proposal_id != q.proposal {
+        return false
+    }
+    true
+}
+
+/// `list_decisions(...)`: `proposal_id:decision:time`, newest first, then `LIMIT`.
+pub fn Workflow.list_decisions(w: Workflow, q: DecisionQuery) -> Vec<str> {
+    let order: Vec<u64> = []
+    let i: u64 = 0
+    while i < w.decisions.len() {
+        if decision_matches(w, i, q) {
+            order = insert_decision(move order, i, w)
+        }
+        i = i + 1
+    }
+    let out: Vec<str> = []
+    let take = take_count(q.limit, order.len())
+    let j: u64 = 0
+    while j < take {
+        let pid = w.decisions[order[j]].proposal_id.clone()
+        let dec = ProposalState.wire(w.decisions[order[j]].decision)
+        let tm = w.decisions[order[j]].time.clone()
+        out.push("${pid}:${dec}:${tm}")
+        j = j + 1
+    }
+    out
+}
+
+priv fn insert_decision(move order: Vec<u64>, idx: u64, w: Workflow) -> Vec<u64> {
+    let pos = order.len()
+    let k: u64 = 0
+    let found = false
+    while k < order.len() && !found {
+        if str_lt(w.decisions[order[k]].time, w.decisions[idx].time) {
+            pos = k
+            found = true
+        }
+        k = k + 1
+    }
+    let out: Vec<u64> = []
+    let j: u64 = 0
+    let placed = false
+    for x in move order {
+        if j == pos {
+            out.push(idx)
+            placed = true
+        }
+        out.push(x)
+        j = j + 1
+    }
+    if !placed {
+        out.push(idx)
+    }
+    out
+}
+
+/// `requires_approval(risk_level, kind)`: a mandatory risk level or a mandatory kind.
+pub fn requires_approval(risk: str, kind: ProposalKind) -> bool {
+    let r = risk.lower()
+    if r == "high" || r == "critical" || r == "privileged" || r == "production" || r == "destructive" {
+        return true
+    }
+    kind == .DEPLOYMENT || kind == .DB_MIGRATION || kind == .SECRET_ROTATION || kind == .HIGH_RISK_ACTION
+}
