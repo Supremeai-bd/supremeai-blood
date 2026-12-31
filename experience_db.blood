@@ -1,0 +1,134 @@
+/// Port of the SQLite experience store of `apps/core/adaptive_engine/experience_db.py` (supremeai @ 9d5065c): the
+/// `experiences` table (insert, newest-first listing with the SQLite LIMIT rule), the degraded pass-through store
+/// (no db_path and no fallback: writes return 0, reads return nothing), and the `:memory:` store (UB-140: every
+/// connection is a new empty database, so every query fails).
+///
+/// Kept: insertion with AUTOINCREMENT ids (1, 2, ...; nothing deletes rows), listing by id descending with
+/// `LIMIT` (negative means every row, UB-139), the optional text columns (None versus empty text), and the
+/// list columns (`what_worked`, `what_failed`, `suggested_improvements`), and the dict `context` (insertion order,
+/// duplicate keys not allowed by the corpus).
+///
+/// Out of slice: the embedding and the vector backends (`_embed`, pgvector, Chroma, Qdrant, SentenceTransformer) and
+/// the learning-loop promotion. With no embedding, upstream never writes a vector and `find_similar` returns [];
+/// the harness prints the empty result for `find` ops (there is no port function: the answer is always empty). The env-gated choice of backend (`LOW_MEMORY_MODE`,
+/// `USE_SUPABASE_VECTOR`, `EXPERIENCE_DB_PATH`), the `datetime.now` default for an empty timestamp (the caller
+/// passes the timestamp), the GCS sync, the JSON encoding of the list and dict columns (the port keeps the values),
+/// and the logging.
+namespace experience_db
+
+/// Store behaviour: a real file database, the degraded pass-through, or `:memory:` (broken, UB-140).
+@derive(Copy, Eq) pub enum StoreMode {
+    FILE,
+    DEGRADED,
+    MEMORY,
+}
+
+pub struct Experience {
+    pub id: u64,
+    pub timestamp: str,
+    pub user_id: str,
+    pub request: str,
+    pub context_keys: Vec<str>,
+    pub context_vals: Vec<str>,
+    pub action_taken: str,
+    pub result: str,
+    pub error_message: Option<str>,
+    pub user_feedback: Option<str>,
+    pub generated_code: Option<str>,
+    pub deployment_logs: Option<str>,
+    pub what_worked: Vec<str>,
+    pub what_failed: Vec<str>,
+    pub suggested_improvements: Vec<str>,
+}
+
+pub struct ExperienceStore {
+    pub rows: Vec<Experience>,
+    pub next_id: u64,
+    pub mode: StoreMode,
+}
+
+pub struct RecordOut {
+    pub store: ExperienceStore,
+    pub id: u64,
+    pub ok: bool,
+}
+
+pub struct GetOut {
+    pub rows: Vec<Experience>,
+    pub ok: bool,
+}
+
+/// A file-backed store with no rows.
+pub fn ExperienceStore.new_file() -> ExperienceStore {
+    let rows: Vec<Experience> = []
+    ExperienceStore { rows: rows, next_id: 1, mode: .FILE }
+}
+
+/// The degraded pass-through store (`ExperienceDatabase(None)` with no fallback allowed).
+pub fn ExperienceStore.new_degraded() -> ExperienceStore {
+    let rows: Vec<Experience> = []
+    ExperienceStore { rows: rows, next_id: 1, mode: .DEGRADED }
+}
+
+/// `ExperienceDatabase(":memory:")`: the table is created on a connection that is then dropped (UB-140).
+pub fn ExperienceStore.new_memory() -> ExperienceStore {
+    let rows: Vec<Experience> = []
+    ExperienceStore { rows: rows, next_id: 1, mode: .MEMORY }
+}
+
+/// `record_experience`: the new row id. The degraded store returns 0 (writes are dropped). The `:memory:` store fails.
+pub fn ExperienceStore.record(store: ExperienceStore, exp: Experience) -> RecordOut {
+    match store.mode {
+        .DEGRADED => RecordOut { store: store.clone(), id: 0, ok: true },
+        .MEMORY => RecordOut { store: store.clone(), id: 0, ok: false },
+        .FILE => {
+            let id = store.next_id
+            let rows = store.rows.clone()
+            rows.push(Experience {
+                id: id,
+                timestamp: exp.timestamp.clone(),
+                user_id: exp.user_id.clone(),
+                request: exp.request.clone(),
+                context_keys: exp.context_keys.clone(),
+                context_vals: exp.context_vals.clone(),
+                action_taken: exp.action_taken.clone(),
+                result: exp.result.clone(),
+                error_message: exp.error_message.clone(),
+                user_feedback: exp.user_feedback.clone(),
+                generated_code: exp.generated_code.clone(),
+                deployment_logs: exp.deployment_logs.clone(),
+                what_worked: exp.what_worked.clone(),
+                what_failed: exp.what_failed.clone(),
+                suggested_improvements: exp.suggested_improvements.clone(),
+            })
+            RecordOut {
+                store: ExperienceStore { rows: rows, next_id: id + 1, mode: .FILE },
+                id: id,
+                ok: true,
+            }
+        },
+    }
+}
+
+/// `get_experiences(limit)`: newest id first; a negative limit (`unlimited`) returns every row (UB-139).
+pub fn ExperienceStore.get(store: ExperienceStore, limit: u64, unlimited: bool) -> GetOut {
+    match store.mode {
+        .DEGRADED => {
+            let none: Vec<Experience> = []
+            GetOut { rows: none, ok: true }
+        },
+        .MEMORY => {
+            let none: Vec<Experience> = []
+            GetOut { rows: none, ok: false }
+        },
+        .FILE => {
+            let out: Vec<Experience> = []
+            let i: u64 = store.rows.len()
+            while i > 0 && (unlimited || out.len() < limit) {
+                i = i - 1
+                out.push(store.rows[i].clone())
+            }
+            GetOut { rows: out, ok: true }
+        },
+    }
+}

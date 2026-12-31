@@ -1,0 +1,401 @@
+new
+record	alice	summarize the logs	-	escalate	success	ok	~	print(1)	ok	clear error,retry logic,cache warm	clear error	-	2026-12-30T11:12:08+00:00
+record	bob	reset the queue	tier=x1,model=pro,trace=x1	scan	Success	stack trace line 3	retry later	pass	~	-	-	tests added,cache warm	2026-12-30T11:01:33+00:00
+get	-1
+get	5
+get	20
+record	alice	rotate the key	-	answer		~	~	SELECT 1	oops	retry logic	timeouts	faster build,retry logic	2026-12-30T11:09:25+00:00
+get	20
+get	2
+record	u-42	write a migration	trace=eu,tier=free,region=bn	escalate	Success	~	~	def f(): return 2	~	-	tests added	clear error	2026-12-30T11:28:31+00:00
+get	20
+get	3
+find	check the cache	5
+get	2
+record	svc-gateway	rotate the key	-	rollback	failure	oops	~	pass	~	tests added	-	tests added	2026-12-30T11:44:45+00:00
+record	ops_1	list the models	-	patch		~	oops	def f(): return 2	stack trace line 3	-	logging,tests added	clear error,faster build	2026-12-30T10:53:00+00:00
+record	ops_1	check the cache	-	escalate	success	~	built in 12s	print(1)	stack trace line 3	logging,timeouts	-	faster build	2026-12-30T11:01:30+00:00
+record	bob	write a migration	tier=x1,model=bn,lang=eu	patch	failure	stack trace line 3	~	SELECT 1	ok	cache warm	retry logic	-	2026-12-30T11:35:34+00:00
+get	5
+get	5
+get	20
+get	20
+record	bob	check the cache	model=eu	answer		retry later	~	SELECT 1	~	-	-	tests added	2026-12-30T11:40:59+00:00
+newdeg
+find	summarize the logs	5
+find	list the models	5
+get	5
+get	20
+get	5
+record	svc-gateway	write a migration	model=eu,tier=x1	deploy		code v2 done	oops	print(1)	~	timeouts,logging	retry logic	cache warm	2026-12-30T11:10:40+00:00
+get	20
+get	5
+get	5
+get	2
+record	bob	add a health check	-	scan	success	retry later	oops	def f(): return 2	ok	tests added,logging	faster build,logging	-	2026-12-30T10:02:33+00:00
+get	20
+record	svc-gateway	summarize the logs	tier=py,region=eu,lang=x1	deploy	partial	code v2 done	~	x = 3 + 4	oops	cache warm,clear error	faster build	-	2026-12-30T10:09:05+00:00
+get	2
+record	bob	check the cache	region=free,model=bn,lang=free	escalate		~	ok	SELECT 1	ok	faster build	timeouts	cache warm,faster build	2026-12-30T11:29:27+00:00
+record	svc-gateway	fix login bug	-	deploy	success	ok	~	print(1)	~	cache warm	clear error,logging	logging,timeouts	2026-12-30T11:09:03+00:00
+get	20
+find	add a health check	5
+get	20
+get	0
+record	ops_1	summarize the logs	trace=eu,model=pro,region=x1	deploy	Success	~	~	SELECT 1	~	-	faster build,clear error	-	2026-12-30T10:34:18+00:00
+get	10
+get	20
+get	5
+newmem
+get	3
+get	50
+newdeg
+record	ops_1	summarize the logs	-	patch	failure	~	ok	print(1)	oops	logging,faster build,retry logic	clear error	-	2026-12-30T11:00:58+00:00
+find	deploy the api	3
+get	20
+get	-1
+get	2
+record	alice	rotate the key	-	patch	success	code v2 done	stack trace line 3	pass	ok	logging,timeouts,retry logic	-	-	2026-12-30T11:00:47+00:00
+get	5
+record	u-42	fix login bug	tier=x1,region=eu	scan	partial	ok	~	SELECT 1	~	logging	timeouts	retry logic	2026-12-30T11:01:56+00:00
+get	0
+get	20
+record	bob	fix login bug	tier=x1	escalate	partial	oops	ok	x = 3 + 4	~	-	timeouts,tests added	-	2026-12-30T10:20:34+00:00
+record	svc-gateway	check the cache	-	deploy		~	~	SELECT 1	~	faster build,cache warm	-	-	2026-12-30T10:04:48+00:00
+get	5
+record	svc-gateway	scale the worker	tier=eu	escalate	success	~	ok	print(1)	~	logging,timeouts,faster build	cache warm	-	2026-12-30T11:30:10+00:00
+find	deploy the api	5
+record	ops_1	check the cache	-	escalate	failure	code v2 done	~	SELECT 1	~	logging,tests added,clear error	tests added,logging	cache warm	2026-12-30T10:14:55+00:00
+record	svc-gateway	check the cache	trace=eu,lang=pro	rollback	success	ok	retry later	def f(): return 2	stack trace line 3	retry logic,tests added,timeouts	-	retry logic,cache warm	2026-12-30T10:48:04+00:00
+get	5
+get	5
+find	reset the queue	1
+get	5
+get	5
+get	2
+record	bob	list the models	trace=pro,tier=x1,model=x1	answer	failure	~	built in 12s	SELECT 1	~	faster build,timeouts,cache warm	cache warm,clear error	logging,timeouts	2026-12-30T11:31:08+00:00
+record	svc-gateway	scale the worker	model=bn	scan	success	oops	code v2 done	def f(): return 2	stack trace line 3	timeouts	timeouts,retry logic	retry logic,clear error	2026-12-30T10:34:46+00:00
+record	bob	add a health check	lang=pro,trace=pro	escalate	partial	~	~	def f(): return 2	retry later	retry logic,faster build,cache warm	faster build,cache warm	-	2026-12-30T11:15:32+00:00
+get	5
+get	2
+record	ops_1	add a health check	tier=py,region=pro,lang=free	deploy	partial	~	stack trace line 3	def f(): return 2	code v2 done	timeouts	clear error,faster build	logging	2026-12-30T11:29:27+00:00
+find	write a migration	5
+record	bob	rotate the key	-	rollback	success	code v2 done	retry later	pass	~	timeouts	tests added,timeouts	cache warm,logging	2026-12-30T11:47:10+00:00
+record	bob	reset the queue	-	answer	partial	retry later	~	x = 3 + 4	ok	tests added,logging	-	retry logic,cache warm	2026-12-30T11:05:24+00:00
+newmem
+record	ops_1	rotate the key	-	answer	success	retry later	stack trace line 3	print(1)	oops	timeouts,cache warm	-	clear error	2026-12-30T11:39:48+00:00
+get	50
+find	check the cache	1
+newmem
+record	svc-gateway	deploy the api	model=py,trace=bn	answer	partial	~	stack trace line 3	x = 3 + 4	stack trace line 3	timeouts,retry logic	-	faster build,timeouts	2026-12-30T11:01:12+00:00
+get	2
+get	5
+get	50
+record	u-42	summarize the logs	model=py,region=x1,trace=pro	rollback	Success	code v2 done	~	~	ok	timeouts	logging	-	2026-12-30T11:18:57+00:00
+get	2
+get	2
+record	bob	rotate the key	region=x1,model=pro	patch	Success	code v2 done	~	print(1)	~	faster build,timeouts,tests added	-	faster build	2026-12-30T10:59:05+00:00
+record	ops_1	fix login bug	trace=x1,model=py	rollback		code v2 done	~	x = 3 + 4	~	timeouts,tests added,retry logic	cache warm,tests added	timeouts,retry logic	2026-12-30T11:28:20+00:00
+record	bob	rotate the key	tier=bn,trace=free,lang=pro	deploy	Success	code v2 done	~	print(1)	code v2 done	tests added	-	logging,tests added	2026-12-30T10:02:30+00:00
+record	u-42	write a migration	model=py,trace=py	answer		~	~	def f(): return 2	~	clear error	tests added	logging	2026-12-30T11:32:12+00:00
+get	5
+get	2
+record	ops_1	scale the worker	-	escalate	Success	~	retry later	~	~	tests added,cache warm	-	-	2026-12-30T11:02:23+00:00
+get	5
+find	list the models	5
+get	20
+find	summarize the logs	3
+get	10
+get	0
+find	fix login bug	3
+record	svc-gateway	list the models	-	scan		~	~	def f(): return 2	oops	-	-	-	2026-12-30T11:11:03+00:00
+record	u-42	add a health check	region=pro	answer	partial	~	~	SELECT 1	stack trace line 3	logging,faster build,retry logic	cache warm	tests added,cache warm	2026-12-30T11:55:23+00:00
+get	0
+find	check the cache	5
+get	5
+get	5
+record	ops_1	fix login bug	region=pro,tier=py	escalate	success	ok	code v2 done	print(1)	~	faster build,retry logic	retry logic	faster build,retry logic	2026-12-30T11:32:05+00:00
+record	alice	summarize the logs	-	rollback	partial	built in 12s	ok	x = 3 + 4	~	-	timeouts	-	2026-12-30T11:01:41+00:00
+find	reset the queue	1
+record	alice	check the cache	lang=bn	run_tests	success	retry later	~	print(1)	built in 12s	logging,cache warm,faster build	retry logic,tests added	retry logic	2026-12-30T11:54:11+00:00
+get	20
+get	2
+get	10
+record	alice	rotate the key	model=free,lang=x1,tier=x1	rollback		retry later	stack trace line 3	~	~	faster build,timeouts	cache warm,tests added	clear error,faster build	2026-12-30T11:26:35+00:00
+find	reset the queue	3
+get	1
+newdeg
+record	bob	reset the queue	region=py,tier=pro,trace=eu	run_tests	failure	stack trace line 3	~	pass	built in 12s	logging,timeouts	logging,timeouts	tests added	2026-12-30T11:45:55+00:00
+record	bob	rotate the key	-	escalate	partial	~	stack trace line 3	x = 3 + 4	built in 12s	-	clear error,tests added	tests added	2026-12-30T11:29:11+00:00
+get	20
+record	ops_1	reset the queue	lang=py	patch	success	~	~	x = 3 + 4	oops	tests added,logging,clear error	logging	-	2026-12-30T11:25:59+00:00
+get	5
+get	20
+get	5
+get	2
+find	fix login bug	5
+newdeg
+record	svc-gateway	deploy the api	tier=eu	answer	success	~	code v2 done	def f(): return 2	~	tests added,retry logic	-	-	2026-12-30T11:47:26+00:00
+newmem
+record	ops_1	reset the queue	trace=pro	answer		ok	~	SELECT 1	~	-	tests added,clear error	timeouts,retry logic	2026-12-30T11:20:44+00:00
+record	bob	check the cache	-	answer	failure	~	retry later	print(1)	code v2 done	tests added,cache warm	tests added	clear error	2026-12-30T11:28:12+00:00
+get	3
+get	5
+get	20
+record	svc-gateway	check the cache	region=py,tier=pro	deploy	failure	oops	built in 12s	~	~	tests added,cache warm,clear error	clear error,cache warm	retry logic	2026-12-30T11:37:51+00:00
+find	list the models	5
+record	u-42	reset the queue	model=bn,region=pro,tier=free	run_tests	success	~	retry later	pass	~	clear error,retry logic	clear error	-	2026-12-30T11:08:38+00:00
+get	0
+record	ops_1	scale the worker	region=pro,trace=free	rollback	success	retry later	ok	def f(): return 2	~	logging,clear error	logging	clear error,cache warm	2026-12-30T11:00:12+00:00
+get	5
+record	alice	reset the queue	region=py,model=eu	escalate	partial	~	built in 12s	SELECT 1	~	timeouts,clear error,faster build	faster build	-	2026-12-30T11:38:18+00:00
+record	u-42	reset the queue	trace=eu	scan		~	~	def f(): return 2	ok	logging	-	-	2026-12-30T10:21:08+00:00
+get	5
+get	20
+get	5
+get	2
+record	svc-gateway	check the cache	-	patch	success	~	ok	pass	~	-	faster build	retry logic,cache warm	2026-12-30T11:41:36+00:00
+record	u-42	scale the worker	-	run_tests	success	~	~	print(1)	built in 12s	clear error	cache warm,retry logic	retry logic,faster build	2026-12-30T11:13:23+00:00
+record	bob	rotate the key	tier=py,trace=eu,region=bn	escalate	Success	~	built in 12s	def f(): return 2	stack trace line 3	-	timeouts,tests added	retry logic,tests added	2026-12-30T10:04:23+00:00
+find	check the cache	3
+get	20
+record	bob	fix login bug	tier=x1,model=x1	answer	failure	built in 12s	~	x = 3 + 4	code v2 done	tests added	-	tests added,retry logic	2026-12-30T11:38:18+00:00
+get	5
+record	alice	scale the worker	trace=x1	run_tests	partial	~	~	def f(): return 2	oops	retry logic	retry logic,cache warm	-	2026-12-30T11:27:00+00:00
+record	bob	check the cache	region=eu,lang=bn	deploy	success	retry later	oops	print(1)	retry later	cache warm,faster build,logging	faster build	retry logic	2026-12-30T10:09:24+00:00
+record	svc-gateway	write a migration	-	deploy	partial	retry later	code v2 done	print(1)	ok	logging	timeouts,clear error	clear error	2026-12-30T11:25:57+00:00
+get	20
+get	10
+record	bob	fix login bug	tier=pro	answer	success	oops	~	x = 3 + 4	retry later	retry logic,tests added,cache warm	-	tests added,cache warm	2026-12-30T11:09:44+00:00
+record	ops_1	list the models	model=free,region=x1	patch		stack trace line 3	code v2 done	pass	~	-	cache warm	-	2026-12-30T10:42:44+00:00
+record	ops_1	scale the worker	region=py,lang=free	escalate	failure	stack trace line 3	ok	x = 3 + 4	retry later	logging,tests added,cache warm	cache warm,timeouts	-	2026-12-30T11:55:17+00:00
+record	bob	rotate the key	lang=x1,model=eu	patch	success	stack trace line 3	code v2 done	def f(): return 2	stack trace line 3	clear error,cache warm	faster build,retry logic	-	2026-12-30T11:01:48+00:00
+get	5
+find	add a health check	3
+get	20
+get	2
+get	2
+get	20
+record	u-42	deploy the api	trace=pro,model=bn,tier=free	scan	success	~	~	~	~	logging,tests added,faster build	-	-	2026-12-30T11:27:09+00:00
+get	5
+get	20
+get	20
+get	3
+get	20
+record	bob	check the cache	lang=free,tier=eu,region=bn	scan	failure	stack trace line 3	stack trace line 3	SELECT 1	retry later	clear error	-	-	2026-12-30T10:13:24+00:00
+get	50
+record	svc-gateway	scale the worker	lang=x1,model=x1	patch	Success	retry later	retry later	pass	retry later	faster build	cache warm,clear error	-	2026-12-30T10:32:07+00:00
+get	10
+record	alice	fix login bug	trace=eu,region=eu	escalate	success	retry later	stack trace line 3	print(1)	~	clear error,tests added	cache warm,faster build	tests added,retry logic	2026-12-30T10:54:11+00:00
+get	20
+get	1
+get	3
+find	write a migration	5
+get	20
+get	10
+record	alice	summarize the logs	tier=x1	patch	partial	retry later	retry later	pass	~	faster build,tests added	-	clear error,timeouts	2026-12-30T11:20:37+00:00
+get	20
+get	50
+get	20
+get	5
+get	2
+newmem
+get	10
+get	20
+record	alice	rotate the key	lang=pro	scan	partial	stack trace line 3	oops	def f(): return 2	built in 12s	cache warm,tests added,faster build	retry logic	-	2026-12-30T11:52:42+00:00
+get	50
+get	2
+find	write a migration	3
+get	20
+get	5
+record	bob	summarize the logs	region=eu	answer		~	built in 12s	pass	oops	-	clear error,tests added	clear error,logging	2026-12-30T10:14:44+00:00
+get	2
+get	20
+record	ops_1	rotate the key	-	answer	success	built in 12s	ok	pass	oops	cache warm	tests added	-	2026-12-30T10:10:09+00:00
+find	write a migration	1
+record	bob	add a health check	region=x1,lang=x1,model=pro	answer	success	~	~	pass	~	timeouts,tests added	timeouts	faster build,logging	2026-12-30T10:37:30+00:00
+get	3
+get	20
+get	20
+record	ops_1	check the cache	trace=free,tier=py	patch	partial	~	code v2 done	SELECT 1	ok	faster build	timeouts	-	2026-12-30T10:07:36+00:00
+get	20
+get	0
+get	2
+record	alice	write a migration	tier=bn	scan	success	ok	built in 12s	pass	code v2 done	retry logic,faster build	logging	-	2026-12-30T10:04:48+00:00
+record	ops_1	write a migration	trace=py	rollback	success	~	~	~	ok	-	-	clear error,logging	2026-12-30T11:43:56+00:00
+record	ops_1	scale the worker	tier=py	rollback	failure	~	retry later	print(1)	ok	-	-	-	2026-12-30T11:31:56+00:00
+find	summarize the logs	1
+get	2
+get	1
+get	3
+record	bob	scale the worker	region=pro,model=py,tier=py	scan	success	built in 12s	~	SELECT 1	~	retry logic	tests added,cache warm	retry logic,logging	2026-12-30T11:47:28+00:00
+get	10
+get	5
+get	20
+find	fix login bug	5
+get	5
+get	10
+record	svc-gateway	rotate the key	-	rollback	failure	oops	~	def f(): return 2	~	tests added,clear error	faster build	retry logic,clear error	2026-12-30T11:33:50+00:00
+get	10
+find	rotate the key	5
+get	20
+record	ops_1	list the models	-	answer	partial	~	ok	def f(): return 2	ok	timeouts,retry logic,faster build	retry logic	faster build	2026-12-30T10:27:51+00:00
+record	alice	summarize the logs	model=x1,tier=py	rollback	partial	~	oops	SELECT 1	retry later	logging	cache warm	-	2026-12-30T10:57:37+00:00
+find	write a migration	3
+get	0
+record	bob	scale the worker	-	rollback		oops	code v2 done	~	oops	clear error,cache warm,tests added	retry logic,faster build	-	2026-12-30T11:17:14+00:00
+get	-1
+get	5
+get	-1
+get	5
+record	bob	add a health check	tier=py,model=eu,region=pro	run_tests	partial	built in 12s	retry later	def f(): return 2	ok	-	retry logic,timeouts	-	2026-12-30T11:06:17+00:00
+record	alice	fix login bug	model=pro,region=pro	rollback	failure	~	~	def f(): return 2	~	timeouts	-	-	2026-12-30T11:35:02+00:00
+get	1
+record	ops_1	reset the queue	model=x1	run_tests	failure	ok	oops	SELECT 1	~	retry logic,clear error	-	clear error	2026-12-30T11:07:02+00:00
+record	ops_1	scale the worker	tier=py	scan		~	stack trace line 3	print(1)	stack trace line 3	logging	-	clear error,timeouts	2026-12-30T11:41:20+00:00
+get	0
+find	summarize the logs	1
+get	-1
+get	20
+get	2
+get	20
+record	alice	check the cache	trace=x1,lang=eu	run_tests	success	ok	~	SELECT 1	code v2 done	-	tests added	-	2026-12-30T11:24:15+00:00
+find	add a health check	5
+record	bob	fix login bug	region=x1,lang=pro,trace=py	rollback	failure	~	code v2 done	def f(): return 2	~	retry logic,cache warm,clear error	timeouts	logging	2026-12-30T11:56:26+00:00
+get	3
+get	5
+find	summarize the logs	3
+get	2
+get	5
+find	fix login bug	5
+get	2
+get	20
+record	ops_1	check the cache	-	answer	partial	code v2 done	~	print(1)	~	-	-	faster build	2026-12-30T10:38:14+00:00
+record	svc-gateway	add a health check	trace=x1,lang=pro	scan	Success	~	~	pass	~	logging,tests added	timeouts,tests added	timeouts,retry logic	2026-12-30T10:53:38+00:00
+get	1
+find	fix login bug	5
+get	2
+get	2
+get	20
+get	5
+record	u-42	scale the worker	tier=x1	scan	success	ok	built in 12s	print(1)	stack trace line 3	faster build	tests added,retry logic	faster build	2026-12-30T11:07:47+00:00
+find	check the cache	1
+get	2
+get	5
+record	svc-gateway	write a migration	trace=py,region=eu	escalate	failure	~	ok	def f(): return 2	~	-	timeouts,retry logic	clear error	2026-12-30T10:09:54+00:00
+get	2
+get	20
+record	bob	summarize the logs	-	answer		~	~	SELECT 1	code v2 done	-	-	logging,timeouts	2026-12-30T11:07:47+00:00
+record	svc-gateway	rotate the key	model=bn,trace=py,lang=py	run_tests	failure	built in 12s	~	def f(): return 2	~	-	-	cache warm	2026-12-30T11:43:32+00:00
+find	rotate the key	5
+newdeg
+get	5
+get	10
+record	u-42	deploy the api	lang=pro,trace=bn	deploy	failure	~	~	~	~	-	retry logic,tests added	retry logic,timeouts	2026-12-30T11:42:38+00:00
+record	svc-gateway	check the cache	tier=py,region=py	patch	partial	retry later	stack trace line 3	~	ok	cache warm,faster build,logging	clear error,retry logic	logging,clear error	2026-12-30T10:14:23+00:00
+record	svc-gateway	list the models	-	patch	success	~	oops	def f(): return 2	oops	clear error,faster build,tests added	retry logic	faster build	2026-12-30T11:12:12+00:00
+get	50
+record	ops_1	scale the worker	region=py,trace=x1	patch	success	~	built in 12s	def f(): return 2	ok	timeouts,retry logic,cache warm	retry logic	cache warm,timeouts	2026-12-30T11:31:17+00:00
+newdeg
+newdeg
+get	20
+get	20
+get	20
+get	20
+find	write a migration	5
+record	alice	list the models	-	run_tests		ok	code v2 done	x = 3 + 4	ok	cache warm	tests added,faster build	-	2026-12-30T11:53:40+00:00
+get	20
+get	2
+get	20
+get	5
+record	u-42	rotate the key	lang=x1,model=free	patch		~	~	~	~	retry logic,tests added	cache warm	logging,faster build	2026-12-30T10:55:51+00:00
+get	20
+get	5
+get	5
+find	deploy the api	1
+get	5
+get	20
+get	50
+record	alice	reset the queue	model=pro,region=eu,trace=py	patch	success	~	code v2 done	def f(): return 2	~	-	logging	faster build,logging	2026-12-30T11:01:00+00:00
+record	alice	check the cache	model=bn,tier=bn	patch		code v2 done	oops	print(1)	code v2 done	clear error,timeouts	retry logic,tests added	-	2026-12-30T11:16:53+00:00
+get	2
+record	ops_1	reset the queue	lang=x1,trace=py,model=free	answer	success	~	~	x = 3 + 4	~	-	-	cache warm	2026-12-30T11:41:06+00:00
+get	20
+get	2
+get	0
+record	ops_1	add a health check	model=eu,lang=x1,trace=eu	answer	success	~	stack trace line 3	print(1)	ok	faster build,timeouts	clear error,retry logic	retry logic,timeouts	2026-12-30T11:46:35+00:00
+get	5
+get	50
+get	2
+get	5
+record	svc-gateway	reset the queue	model=pro,lang=py,trace=bn	answer	partial	~	~	def f(): return 2	code v2 done	tests added	-	-	2026-12-30T11:00:28+00:00
+record	ops_1	scale the worker	-	deploy	partial	built in 12s	~	print(1)	~	tests added	-	logging	2026-12-30T11:05:32+00:00
+get	10
+find	write a migration	3
+record	u-42	rotate the key	lang=free,tier=py,trace=bn	answer	success	built in 12s	oops	x = 3 + 4	stack trace line 3	tests added,clear error	tests added	retry logic	2026-12-30T10:32:35+00:00
+get	20
+get	20
+record	ops_1	fix login bug	trace=free,model=x1	run_tests	Success	oops	~	pass	~	clear error,logging	faster build,tests added	retry logic,clear error	2026-12-30T11:52:50+00:00
+get	20
+record	alice	reset the queue	model=free,trace=eu	deploy	success	oops	stack trace line 3	~	code v2 done	-	clear error,tests added	cache warm,logging	2026-12-30T10:14:57+00:00
+get	20
+record	u-42	check the cache	trace=eu,model=bn,region=bn	patch	Success	~	~	pass	built in 12s	-	tests added	logging	2026-12-30T10:27:37+00:00
+get	5
+get	20
+record	svc-gateway	add a health check	trace=eu	scan	partial	retry later	~	~	~	logging	timeouts,retry logic	timeouts	2026-12-30T10:06:06+00:00
+record	bob	list the models	region=x1,model=x1	deploy	failure	ok	~	SELECT 1	retry later	retry logic,clear error,logging	faster build,clear error	timeouts	2026-12-30T11:00:52+00:00
+get	5
+find	check the cache	3
+get	20
+find	scale the worker	5
+newdeg
+get	20
+record	alice	rotate the key	trace=x1,model=pro	answer	partial	retry later	built in 12s	~	~	retry logic,timeouts,faster build	-	faster build	2026-12-30T10:40:30+00:00
+record	ops_1	deploy the api	-	deploy	success	~	~	SELECT 1	~	timeouts	-	clear error,faster build	2026-12-30T10:57:55+00:00
+get	0
+get	2
+record	alice	summarize the logs	tier=eu	patch	partial	retry later	~	~	built in 12s	timeouts,cache warm	-	-	2026-12-30T11:32:44+00:00
+record	u-42	rotate the key	tier=pro,lang=py	scan	partial	~	retry later	print(1)	~	retry logic,logging,faster build	-	cache warm	2026-12-30T11:14:39+00:00
+record	svc-gateway	scale the worker	lang=eu	deploy	Success	~	oops	SELECT 1	stack trace line 3	cache warm,tests added,timeouts	-	logging	2026-12-30T10:51:55+00:00
+newdeg
+get	2
+find	rotate the key	3
+get	3
+get	20
+get	5
+record	alice	reset the queue	model=py,tier=py	deploy	success	~	code v2 done	x = 3 + 4	~	-	-	-	2026-12-30T11:10:48+00:00
+get	50
+get	5
+find	check the cache	3
+get	50
+find	add a health check	3
+get	5
+record	u-42	check the cache	trace=py,tier=pro,model=free	escalate	Success	retry later	~	SELECT 1	built in 12s	clear error,cache warm,tests added	timeouts,tests added	faster build	2026-12-30T11:40:53+00:00
+get	2
+get	5
+get	20
+record	u-42	rotate the key	trace=eu,tier=free	run_tests		ok	~	def f(): return 2	~	-	timeouts	timeouts	2026-12-30T11:41:00+00:00
+get	3
+get	5
+find	rotate the key	3
+get	5
+get	2
+record	ops_1	check the cache	region=eu	run_tests	success	oops	~	pass	code v2 done	clear error	retry logic	timeouts	2026-12-30T10:45:30+00:00
+get	20
+get	-1
+get	20
+record	ops_1	summarize the logs	-	patch	Success	stack trace line 3	~	SELECT 1	ok	clear error,tests added	faster build	tests added,cache warm	2026-12-30T11:52:01+00:00
+get	2
+record	ops_1	add a health check	trace=py,region=py	rollback	failure	~	~	x = 3 + 4	~	tests added,logging,clear error	cache warm	-	2026-12-30T11:36:13+00:00
+find	deploy the api	1
+get	5
+get	20
+get	20
+get	0
+record	svc-gateway	deploy the api	region=pro,model=eu	deploy	success	~	~	~	~	-	clear error,faster build	logging,retry logic	2026-12-30T11:43:48+00:00
+get	3
+get	5
+get	5
+record	alice	fix login bug	region=eu	patch	Success	code v2 done	~	def f(): return 2	stack trace line 3	logging,cache warm	logging,faster build	logging,timeouts	2026-12-30T10:44:55+00:00
+record	alice	list the models	region=py,trace=eu	deploy	failure	~	ok	def f(): return 2	oops	clear error,timeouts,faster build	cache warm,retry logic	cache warm,logging	2026-12-30T11:16:39+00:00
+get	2

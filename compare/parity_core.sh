@@ -43,6 +43,9 @@ suite task_engine compare/corpus/task_engine.txt compare/run_task_engine_python.
 # source_governance (in-memory core: discover, sources, transition, is_allowed, policies and match, learned items, prune; SQLite schema, uuid defaults, provenance, singleton out of slice).
 suite source_governance compare/corpus/source_governance.txt compare/run_source_governance_python.py source_governance_harness.main
 
+# experience_db (SQLite store: record and newest-first get; degraded and :memory: modes; vector side out of slice, find is always empty).
+suite experience_db compare/corpus/experience_db.txt compare/run_experience_db_python.py experience_db_harness.main
+
 # mcp_skeleton (dispatch core: categories, manifest, ACT TypeError per UB-016, pure analyze handlers).
 suite mcp_skeleton compare/corpus/mcp_skeleton.txt compare/run_mcp_skeleton_python.py mcp_skeleton_harness.main
 
