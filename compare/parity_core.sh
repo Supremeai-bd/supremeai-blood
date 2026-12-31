@@ -41,3 +41,6 @@ suite resource_registry compare/corpus/resource_registry.txt compare/run_resourc
 
 # approval_workflow (pure part: propose/dedup/cooldown, decide, execute, lists, requires_approval; SQL schema and JSON columns out of slice).
 suite approval_workflow compare/corpus/approval_workflow.txt compare/run_approval_workflow_python.py approval_workflow_harness.main
+
+# learning_loop (pure part: stage vocabulary, signals and opportunities in memory, advance_stage validation, list filters; SQLite schema, evidence JSON, uuid/datetime defaults and the EWC float stub out of slice).
+suite learning_loop compare/corpus/learning_loop.txt compare/run_learning_loop_python.py learning_loop_harness.main
