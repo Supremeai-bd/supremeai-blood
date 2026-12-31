@@ -5,55 +5,55 @@ namespace metrics_exporter_tests
 
 test "normalize_route_path applies all 4 canonical rules in order" {
     let p1 = metrics_exporter.normalize_route_path("/v1/users/550e8400-e29b-41d4-a716-446655440000/profile?foo=bar")
-    assert(p1 == "/v1/users/{id}/profile")
+    assert p1 == "/v1/users/{id}/profile"
 
     let p2 = metrics_exporter.normalize_route_path("/v1/usr_abc-1/task_XYZ_2/key_99")
-    assert(p2 == "/v1/{id}/{id}/{id}")
+    assert p2 == "/v1/{id}/{id}/{id}"
 
     let p3 = metrics_exporter.normalize_route_path("/v1/blob/0123456789abcdef0123456789abcdef/meta")
-    assert(p3 == "/v1/blob/{hash}/meta")
+    assert p3 == "/v1/blob/{hash}/meta"
 
     let p4 = metrics_exporter.normalize_route_path("/v1/orders/123/items/456")
-    assert(p4 == "/v1/orders/{id}/items/{id}")
+    assert p4 == "/v1/orders/{id}/items/{id}"
 }
 
 test "UB-077 empty path vs query-only path normalization" {
-    assert(metrics_exporter.normalize_route_path("") == "/")
-    assert(metrics_exporter.normalize_route_path("?token=secret") == "")
+    assert metrics_exporter.normalize_route_path("") == "/"
+    assert metrics_exporter.normalize_route_path("?token=secret") == ""
     // Underscore breaks \b word boundary so hex_token is NOT replaced
-    assert(metrics_exporter.normalize_route_path("/v1/deadbeef_0123456789abcdef") == "/v1/deadbeef_0123456789abcdef")
+    assert metrics_exporter.normalize_route_path("/v1/deadbeef_0123456789abcdef") == "/v1/deadbeef_0123456789abcdef"
 }
 
 test "UB-075 fallback record_request appends to latency journal twice" {
     let exp = metrics_exporter.MetricsExporter.new()
     exp.record_request("GET", "/v1/models", 200, 0.25)
-    assert(exp.journal_len("GET", "/v1/models") == 2)
+    assert exp.journal_len("GET", "/v1/models") == 2
     exp.record_request("GET", "/v1/models", 200, 0.75)
-    assert(exp.journal_len("GET", "/v1/models") == 4)
+    assert exp.journal_len("GET", "/v1/models") == 4
     let p95s = exp.p95_gauge_values()
-    assert(p95s.len() == 1)
-    assert(p95s[0].p95 == 0.75)
+    assert p95s.len() == 1
+    assert p95s[0].p95 == 0.75
 }
 
 test "UB-076 render_metrics interpolates labels without escaping" {
     let exp = metrics_exporter.MetricsExporter.new()
     exp.record_request("GET", "/v1/a\"b", 200, 0.1)
     let body = exp.render_metrics()
-    assert(body.contains("path=\"/v1/a\"b\""))
-    assert(body.contains("gateway_http_requests_total{method=\"GET\",path=\"/v1/a\"b\",status=\"200\"} 1"))
+    assert body.contains("path=\"/v1/a\"b\"")
+    assert body.contains("gateway_http_requests_total{method=\"GET\",path=\"/v1/a\"b\",status=\"200\"} 1")
 }
 
 test "UB-078 parse_otlp_headers, build_otlp_request, and background pusher guard" {
     let hdrs = metrics_exporter.parse_otlp_headers("Authorization=Basic abc==, =ignored, X-Key = val1 , Authorization=Basic new==")
-    assert(hdrs.len() == 2)
-    assert(hdrs[0].key == "Authorization")
-    assert(hdrs[0].value == "Basic new==")
-    assert(hdrs[1].key == "X-Key")
-    assert(hdrs[1].value == "val1")
+    assert hdrs.len() == 2
+    assert hdrs[0].key == "Authorization"
+    assert hdrs[0].value == "Basic new=="
+    assert hdrs[1].key == "X-Key"
+    assert hdrs[1].value == "val1"
 
     let exp = metrics_exporter.MetricsExporter.new()
     let empty_req = exp.build_otlp_request("https://otlp.example", "svc", "prod", "", "1", "2")
-    assert(empty_req is .None)
+    assert empty_req is .None
 
     exp.record_request("POST", "/v1/chat/completions", 200, 0.5)
     let built = exp.build_otlp_request("https://otlp.example/", "", "production", "Content-Type=text/plain, X-A=1", "10", "20")
@@ -61,9 +61,9 @@ test "UB-078 parse_otlp_headers, build_otlp_request, and background pusher guard
         .Some(r) => r.target_url == "https://otlp.example/v1/metrics" && r.headers[0].value == "text/plain" && r.headers.len() == 2,
         .None => false,
     }
-    assert(ok_url)
+    assert ok_url
 
-    assert(!metrics_exporter.should_start_background_pusher("test_x", "https://otlp.example", false))
-    assert(!metrics_exporter.should_start_background_pusher("", "   ", false))
-    assert(metrics_exporter.should_start_background_pusher("", "https://otlp.example", false))
+    assert !metrics_exporter.should_start_background_pusher("test_x", "https://otlp.example", false)
+    assert !metrics_exporter.should_start_background_pusher("", "   ", false)
+    assert metrics_exporter.should_start_background_pusher("", "https://otlp.example", false)
 }

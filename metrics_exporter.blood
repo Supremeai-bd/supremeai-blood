@@ -357,7 +357,8 @@ priv fn encode_count_key(method: str, path: str, status: str) -> str {
 
 priv fn append_journal_sample(mut exp: MetricsExporter, method: str, path: str, duration_s: f64) {
     let mk = encode_lat_key(method, path)
-    let samples: Vec<f64> = match exp.journals.lookup_str(mk) {
+    let j_opt = exp.journals.lookup_str(mk)
+    let samples: Vec<f64> = match move j_opt {
         .Some(v) => move v,
         .None => {
             exp.journal_keys.push(LatKey {
@@ -502,18 +503,21 @@ pub fn MetricsExporter.p95_gauge_values(exp: MetricsExporter) -> Vec<P95Entry> {
     let out: Vec<P95Entry> = []
     for i in 0..union_keys.len() {
         let mk = union_keys[i].map_key.clone()
-        match exp.journals.lookup_str(mk) {
-            .Some(samples) => if samples.len() > 0 {
+        let j_opt = exp.journals.lookup_str(mk)
+        match move j_opt {
+            .Some(samples) => {
                 let ordered = move samples
-                sort_f64s(mut ordered)
-                let raw_idx = (0.95 * ordered.len().to_f64()).to_i64()
-                let idx_u = if raw_idx < 0 { 0u64 } else { raw_idx.to_u64() }
-                let idx = if idx_u >= ordered.len() { ordered.len() - 1 } else { idx_u }
-                out.push(P95Entry {
-                    method: union_keys[i].method.clone(),
-                    path: union_keys[i].path.clone(),
-                    p95: ordered[idx],
-                })
+                if ordered.len() > 0 {
+                    sort_f64s(mut ordered)
+                    let raw_idx = (0.95 * ordered.len().to_f64()).to_i64()
+                    let idx_u = if raw_idx < 0 { 0u64 } else { raw_idx.to_u64() }
+                    let idx = if idx_u >= ordered.len() { ordered.len() - 1 } else { idx_u }
+                    out.push(P95Entry {
+                        method: union_keys[i].method.clone(),
+                        path: union_keys[i].path.clone(),
+                        p95: ordered[idx],
+                    })
+                }
             },
             .None => {},
         }

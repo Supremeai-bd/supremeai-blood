@@ -266,8 +266,8 @@ priv fn clone_tool(t: ToolSchema) -> ToolSchema {
 priv fn build_result(
     query: str,
     tools: [ToolSchema],
-    retained: Vec<ToolSchema>,
-    pruned: Vec<ToolSchema>,
+    move retained: Vec<ToolSchema>,
+    move pruned: Vec<ToolSchema>,
     threshold: f64,
 ) -> PruneResult {
     let q_toks = unigrams(query).len()

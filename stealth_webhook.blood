@@ -199,6 +199,14 @@ priv fn split_lines_py(s: str) -> Vec<str> {
 // 1. Target URL normalization (_normalize_target)
 // ---------------------------------------------------------------------------
 
+priv fn strip_last_segment(s: str) -> str {
+    let sb: [u8] = s
+    match rfind_byte(sb, 47u8) {
+        .Some(sl) => rstrip_slashes(std.text.from_utf8_lossy(sb[0..sl])),
+        .None => s.clone(),
+    }
+}
+
 /// Port of `_normalize_target(url)`.
 /// Preserves UB-079: `/api/chat` strips only `/chat` via `rsplit("/", 1)[0]`,
 /// producing `<host>/api/v1/chat/completions`.
@@ -221,12 +229,7 @@ pub fn normalize_target(url: str) -> str {
         || base.ends_with("/dispatch")
         || base.ends_with("/mcp")
     {
-        let bb: [u8] = base
-        let stripped = match rfind_byte(bb, 47u8) {
-            .Some(sl) => rstrip_slashes(std.text.from_utf8_lossy(bb[0..sl])),
-            .None => base.clone(),
-        }
-        base = move stripped
+        base = strip_last_segment(base)
     }
     let final_base = if base.ends_with("/v1/chat/completions") {
         base.clone()
@@ -288,15 +291,19 @@ pub fn assemble_sse_completion(text: str) -> Option<str> {
                         while ci < items.len() {
                             let ch = items.get(ci).clone()
                             if ch.is_object() {
-                                let delta_opt: Option<std.json.Value> = match obj_get(ch, "delta") {
+                                let dv_opt = obj_get(ch, "delta")
+                                let delta_opt: Option<std.json.Value> = match move dv_opt {
                                     .Some(dv) => if is_py_truthy(dv) { Option.Some(move dv) } else { Option.None },
                                     .None => Option.None,
                                 }
                                 let chosen: std.json.Value = match move delta_opt {
                                     .Some(dv) => move dv,
-                                    .None => match obj_get(ch, "message") {
-                                        .Some(mv) => if is_py_truthy(mv) { move mv } else { std.json.Value.Null },
-                                        .None => std.json.Value.Null,
+                                    .None => {
+                                        let mv_opt = obj_get(ch, "message")
+                                        match move mv_opt {
+                                            .Some(mv) => if is_py_truthy(mv) { move mv } else { std.json.Value.Null },
+                                            .None => std.json.Value.Null,
+                                        }
                                     },
                                 }
                                 if chosen.is_object() {
@@ -379,6 +386,30 @@ pub fn parse_relay_response_body(raw_body: str) -> Option<str> {
 // 3. Stdlib endpoint parser, HTTP/1.1 framing & response parser
 // ---------------------------------------------------------------------------
 
+priv fn after_scheme(full: str) -> Option<str> {
+    let fb: [u8] = full
+    match find_scheme_sep(fb) {
+        .Some(idx) => Option.Some(std.text.from_utf8_lossy(fb[(idx + 3)..fb.len()])),
+        .None => Option.None,
+    }
+}
+
+priv fn split_before_byte(s: str, b: u8) -> str {
+    let sb: [u8] = s
+    match find_byte(sb, b) {
+        .Some(pos) => std.text.from_utf8_lossy(sb[0..pos]),
+        .None => s.clone(),
+    }
+}
+
+priv fn split_after_byte(s: str, b: u8) -> str {
+    let sb: [u8] = s
+    match find_byte(sb, b) {
+        .Some(pos) => std.text.from_utf8_lossy(sb[(pos + 1)..sb.len()]),
+        .None => "",
+    }
+}
+
 /// Port of URL/host/port/path extraction in `_forward_stdlib`.
 /// Preserves UB-081 (`full.startswith("https")`, partition on first `:`).
 pub fn parse_stdlib_endpoint(url: str) -> Option<StdlibEndpoint> {
@@ -386,32 +417,15 @@ pub fn parse_stdlib_endpoint(url: str) -> Option<StdlibEndpoint> {
         return Option.None
     }
     let full = normalize_target(url)
-    let fb: [u8] = full
-    let sep = match find_scheme_sep(fb) {
-        .Some(idx) => idx,
+    let rest_opt = after_scheme(full)
+    let rest = match move rest_opt {
+        .Some(r) => move r,
         .None => return Option.None,
     }
-    let rest = std.text.from_utf8_lossy(fb[(sep + 3)..fb.len()])
-    let rb: [u8] = rest
-    let slash_opt = find_byte(rb, 47u8)
-    let host_port = match slash_opt {
-        .Some(sl) => std.text.from_utf8_lossy(rb[0..sl]),
-        .None => rest.clone(),
-    }
-    let path_tail = match slash_opt {
-        .Some(sl) => std.text.from_utf8_lossy(rb[(sl + 1)..rb.len()]),
-        .None => "",
-    }
-    let hpb: [u8] = host_port
-    let colon_opt = find_byte(hpb, 58u8)
-    let host = match colon_opt {
-        .Some(c) => std.text.from_utf8_lossy(hpb[0..c]),
-        .None => host_port.clone(),
-    }
-    let port_s = match colon_opt {
-        .Some(c) => std.text.from_utf8_lossy(hpb[(c + 1)..hpb.len()]),
-        .None => "",
-    }
+    let host_port = split_before_byte(rest, 47u8)
+    let path_tail = split_after_byte(rest, 47u8)
+    let host = split_before_byte(host_port, 58u8)
+    let port_s = split_after_byte(host_port, 58u8)
     let secure = full.starts_with("https")
     let port = if !port_s.is_empty() {
         match parse_ascii_int(port_s) {
@@ -437,7 +451,8 @@ pub fn parse_stdlib_endpoint(url: str) -> Option<StdlibEndpoint> {
 /// Port of `_forward_stdlib` HTTP/1.1 request wire builder.
 /// Preserves UB-080: sends `X-Stealth-Secret` only (no `Authorization: Bearer`).
 pub fn build_stdlib_http_request(url: str, secret: Option<str>, body: str) -> Option<str> {
-    let ep = match parse_stdlib_endpoint(url) {
+    let ep_opt = parse_stdlib_endpoint(url)
+    let ep = match move ep_opt {
         .Some(e) => move e,
         .None => return Option.None,
     }
@@ -481,8 +496,7 @@ pub fn parse_stdlib_http_response(
         0i64
     }
     let content_len: Option<i64> = Option.None
-    for i in 0..header_lines.len() {
-        let line = header_lines[i]
+    for line in header_lines {
         if line == "\r\n" || line == "\n" || line.is_empty() {
             break
         }
