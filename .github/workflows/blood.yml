@@ -43,8 +43,8 @@ jobs:
       - name: TEMP debug lint output
         if: failure()
         run: |
-          echo "::error::LINT_HEAD $(head -c 2400 build/blood-lint.log | tr '\n' ';')"
-          echo "::error::LINT_TAIL $(tail -c 2400 build/blood-lint.log | tr '\n' ';')"
+          echo "::error::NONADV $(grep -v 'advice lint' build/blood-lint.log | grep -E 'warning|error' | head -30 | cut -c1-300 | tr '\n' ';' | cut -c1-2500)"
+          echo "::error::CNT $(grep -c 'warning lint' build/blood-lint.log) $(grep -c 'error' build/blood-lint.log)"
 
       - name: Unit tests
         run: |
