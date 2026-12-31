@@ -50,6 +50,14 @@ jobs:
           set -o pipefail
           bash compare/run_parity.sh 2>&1 | tee build/blood-parity.log
 
+      - name: TEMP debug parity output
+        if: failure()
+        run: |
+          echo "::error::CNT $(grep -c 'PARITY FAIL' build/blood-parity.log) $(grep -E 'PARITY FAIL' build/blood-parity.log | tr '\n' ' ')"
+          echo "::error::DIFF $(awk '/parity: approval_workflow/{f=1} /PARITY (OK|FAIL) \(approval/{f=0} f' build/blood-parity.log | grep -E '^[-+][^-+]' | head -14 | cut -c1-160 | tr '\n' ';')"
+          echo "::error::PY $(head -3 build/out_approval_workflow_python.txt | cut -c1-160 | tr '\n' ';')"
+          echo "::error::BL $(head -3 build/out_approval_workflow_blood.txt | cut -c1-160 | tr '\n' ';') LINES $(wc -l < build/out_approval_workflow_blood.txt)"
+
       - name: Upload logs and outputs
         if: always()
         uses: actions/upload-artifact@v4
