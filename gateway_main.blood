@@ -34,12 +34,8 @@
 ///   a trailing comma makes the last `X-Forwarded-For` hop blank.
 namespace gateway_main
 
-pub const GATEWAY_VERSION: str = "1.0.0";
 pub const DEFAULT_MAX_REQUEST_BYTES: i64 = 1048576;
 pub const DEFAULT_MAX_MESSAGES: i64 = 200;
-pub const SSE_CHUNK_EVENT: str = "chat.completion.chunk";
-pub const SSE_ERROR_EVENT: str = "error";
-pub const SSE_DONE_EVENT: str = "done";
 
 pub struct HeaderPair {
     pub name: str,
@@ -199,7 +195,7 @@ priv fn has_str(xs: [str], target: str) -> bool {
 }
 
 priv fn trim_ascii_and_ws(s: str) -> str {
-    std.text.trim(s).clone()
+    std.text.trim(s)
 }
 
 priv fn is_blank(s: str) -> bool {
@@ -225,7 +221,7 @@ priv fn parse_py_int(raw: str) -> Option<i64> {
     let clean = if start == 1 {
         std.text.from_utf8_lossy(sb[1..sb.len()])
     } else {
-        trimmed.clone()
+        std.text.trim(raw)
     }
     try {
         Option.Some(std.num.parse_i64(clean)?)
@@ -396,7 +392,7 @@ pub fn GatewayRouter.make_error(
     }
 }
 
-pub fn GatewayRouter.too_large(r: GatewayRouter, limit: i64) -> ErrorEnvelope {
+priv fn GatewayRouter.too_large(r: GatewayRouter, limit: i64) -> ErrorEnvelope {
     r.make_error(
         413,
         "invalid_request_error",
@@ -674,14 +670,14 @@ pub fn build_cors_origins(studio_frontend_url: str, extra_csv: str) -> Vec<str> 
     ]
     let studio = trim_ascii_and_ws(studio_frontend_url)
     if !studio.is_empty() && !has_str(origins, studio) {
-        origins.push(studio.clone())
+        origins.push(trim_ascii_and_ws(studio_frontend_url))
     }
     // UB-065: extra CSV origins are extended without deduplication.
     if !extra_csv.is_empty() {
         for part in extra_csv.split(",") {
             let trimmed = trim_ascii_and_ws(part)
             if !trimmed.is_empty() {
-                origins.push(trimmed.clone())
+                origins.push(trim_ascii_and_ws(part))
             }
         }
     }
@@ -845,7 +841,7 @@ pub fn GatewayRouter.relay_stream(
                             delta_json,
                             clone_opt_str(finish_reason),
                         )
-                        frames.push(SseOutputFrame { event: SSE_CHUNK_EVENT.clone(), data: move data })
+                        frames.push(SseOutputFrame { event: "chat.completion.chunk", data: move data })
                     },
                     .ProviderError { message } => {
                         if !opened {
@@ -858,7 +854,7 @@ pub fn GatewayRouter.relay_stream(
                             r.sanitizer.redact(message)
                         }
                         let data = make_stream_err_json(msg, "provider_stream_error", clone_opt_str(served_by))
-                        frames.push(SseOutputFrame { event: SSE_ERROR_EVENT.clone(), data: move data })
+                        frames.push(SseOutputFrame { event: "error", data: move data })
                         return frames
                     },
                     .TransportException { message } => {
@@ -870,7 +866,7 @@ pub fn GatewayRouter.relay_stream(
                         let red = r.sanitizer.redact(raw_msg)
                         let trunc = user_memory_engine.slice_chars(red, 300)
                         let data = make_stream_err_json(trunc, "provider_stream_interrupted", clone_opt_str(served_by))
-                        frames.push(SseOutputFrame { event: SSE_ERROR_EVENT.clone(), data: move data })
+                        frames.push(SseOutputFrame { event: "error", data: move data })
                         return frames
                     },
                 }
@@ -878,7 +874,7 @@ pub fn GatewayRouter.relay_stream(
             }
         }
         if opened {
-            frames.push(SseOutputFrame { event: SSE_DONE_EVENT.clone(), data: "[DONE]" })
+            frames.push(SseOutputFrame { event: "done", data: "[DONE]" })
             return frames
         }
         idx = idx + 1
@@ -889,8 +885,8 @@ pub fn GatewayRouter.relay_stream(
         "chain_exhausted",
         Option.None,
     )
-    frames.push(SseOutputFrame { event: SSE_ERROR_EVENT.clone(), data: move exh })
-    frames.push(SseOutputFrame { event: SSE_DONE_EVENT.clone(), data: "[DONE]" })
+    frames.push(SseOutputFrame { event: "error", data: move exh })
+    frames.push(SseOutputFrame { event: "done", data: "[DONE]" })
     frames
 }
 
@@ -985,9 +981,7 @@ pub fn GatewayRouter.decide_chat_request(
     let sz_res = r.check_body_size(content_length_opt, chunks, max_request_bytes)
     match move sz_res {
         .Err { error } => return ChatRouteResult.Err { error: move error },
-        .Ok { total_bytes } => {
-            let _tb = total_bytes
-        },
+        .Ok { .. } => {},
     }
     // 4. JSON parse
     let parsed: Option<std.json.Value> = try {
@@ -1074,8 +1068,8 @@ pub fn GatewayRouter.decide_chat_request(
         .None => false,
     }
 
-    // 7. Capability router resolution (if model is str & capabilities non-empty)
-    let resolved_chain: Vec<gateway_config.Endpoint> = []
+    // 7-8. Capability router resolution + static chain_for fallback
+    let final_chain: Vec<gateway_config.Endpoint> = []
     let resolved_cap: Option<str> = Option.None
     let resolved_alias: Option<str> = Option.None
     if model_is_str && capabilities.len() > 0 {
@@ -1091,37 +1085,40 @@ pub fn GatewayRouter.decide_chat_request(
             model_str.clone()
         }
         if !cap_name.is_empty() {
-            for slot in capabilities {
-                if slot.name == cap_name {
-                    resolved_chain.push(gateway_config.Endpoint {
-                        provider: slot.provider.clone(),
-                        model: slot.model.clone(),
-                    })
-                    resolved_cap = Option.Some(cap_name.clone())
-                    resolved_alias = Option.Some(slot.alias.clone())
+            let matched_idx: Option<u64> = Option.None
+            for ci in 0..capabilities.len() {
+                if capabilities[ci].name == cap_name {
+                    matched_idx = Option.Some(ci)
                     break
                 }
+            }
+            match matched_idx {
+                .Some(ci) => if ci < capabilities.len() {
+                    final_chain.push(gateway_config.Endpoint {
+                        provider: capabilities[ci].provider.clone(),
+                        model: capabilities[ci].model.clone(),
+                    })
+                    resolved_cap = Option.Some(capabilities[ci].name.clone())
+                    resolved_alias = Option.Some(capabilities[ci].alias.clone())
+                },
+                .None => {},
             }
         }
     }
 
-    // 8. Static chain_for fallback
-    let final_chain: Vec<gateway_config.Endpoint> = []
-    if resolved_chain.len() > 0 {
-        for ep in resolved_chain {
-            final_chain.push(gateway_config.Endpoint { provider: ep.provider.clone(), model: ep.model.clone() })
+    if final_chain.len() == 0 {
+        let cres = if model_is_str {
+            cfg.chain_for(model_str)
+        } else {
+            cfg.chain_for("auto")
         }
-    } else {
-        let lookup_model = if model_is_str { model_str.clone() } else { "auto" }
-        let cres = cfg.chain_for(lookup_model)
         match cres {
             .Ok { endpoints } => {
                 for ep in endpoints {
                     final_chain.push(gateway_config.Endpoint { provider: ep.provider.clone(), model: ep.model.clone() })
                 }
             },
-            .Err { message } => {
-                let _m = message
+            .Err { .. } => {
                 return ChatRouteResult.Err {
                     error: r.make_error(
                         400,
@@ -1289,33 +1286,25 @@ pub fn GatewayRouter.validate_memory_search_post(
         },
     }
     let top_k: i64 = if obj_has_key(body, "top_k") {
-        match obj_get(body, "top_k") {
+        let valid_k: Option<i64> = match obj_get(body, "top_k") {
             .Some(kv) => match kv {
                 .Number { value } => if is_json_int_text(value.text) {
                     match parse_py_int(value.text) {
-                        .Some(n) => if n >= 1 && n <= 256 {
-                            n
-                        } else {
-                            return MemorySearchPostResult.Err {
-                                error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer in [1,256].", Option.None, empty_headers()),
-                            }
-                        },
-                        .None => return MemorySearchPostResult.Err {
-                            error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer in [1,256].", Option.None, empty_headers()),
-                        },
+                        .Some(n) => if n >= 1 && n <= 256 { Option.Some(n) } else { Option.None },
+                        .None => Option.None,
                     }
                 } else {
-                    return MemorySearchPostResult.Err {
-                        error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer in [1,256].", Option.None, empty_headers()),
-                    }
+                    Option.None
                 },
-                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
-                    return MemorySearchPostResult.Err {
-                        error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer in [1,256].", Option.None, empty_headers()),
-                    }
-                },
+                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
             },
-            .None => 5,
+            .None => Option.Some(5),
+        }
+        match valid_k {
+            .Some(n) => n,
+            .None => return MemorySearchPostResult.Err {
+                error: r.make_error(400, "invalid_request_error", "invalid_top_k", "'top_k' must be an integer in [1,256].", Option.None, empty_headers()),
+            },
         }
     } else {
         5
@@ -1333,22 +1322,22 @@ pub fn GatewayRouter.validate_memory_search_post(
         .None => Option.None,
     }
     let threshold: f64 = if obj_has_key(body, "score_threshold") {
-        match obj_get(body, "score_threshold") {
+        let valid_t: Option<f64> = match obj_get(body, "score_threshold") {
             .Some(tv) => match tv {
                 .Number { value } => try {
-                    std.num.parse_f64(value.text)?
+                    Option.Some(std.num.parse_f64(value.text)?)
                 } catch {
-                    std.Malformed { .. } => return MemorySearchPostResult.Err {
-                        error: r.make_error(400, "invalid_request_error", "invalid_threshold", "'score_threshold' must be a number.", Option.None, empty_headers()),
-                    },
+                    std.Malformed { .. } => Option.None,
                 },
-                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
-                    return MemorySearchPostResult.Err {
-                        error: r.make_error(400, "invalid_request_error", "invalid_threshold", "'score_threshold' must be a number.", Option.None, empty_headers()),
-                    }
-                },
+                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
             },
-            .None => 0.0,
+            .None => Option.Some(0.0),
+        }
+        match valid_t {
+            .Some(f) => f,
+            .None => return MemorySearchPostResult.Err {
+                error: r.make_error(400, "invalid_request_error", "invalid_threshold", "'score_threshold' must be a number.", Option.None, empty_headers()),
+            },
         }
     } else {
         0.0
@@ -1361,6 +1350,13 @@ pub fn GatewayRouter.validate_memory_search_post(
     }
 }
 
+priv fn non_empty_opt_str(opt: Option<str>) -> str {
+    match opt {
+        .Some(s) => if !s.is_empty() { s.clone() } else { "" },
+        .None => "",
+    }
+}
+
 pub fn GatewayRouter.validate_memory_search_get(
     r: GatewayRouter,
     q_param: Option<str>,
@@ -1368,17 +1364,9 @@ pub fn GatewayRouter.validate_memory_search_get(
     top_k_param: Option<str>,
     ns_param: Option<str>,
 ) -> MemorySearchGetResult {
-    let q = match q_param {
-        .Some(s) => if !s.is_empty() { s.clone() } else { "" },
-        .None => "",
-    }
-    let query = if !q.is_empty() {
-        q.clone()
-    } else {
-        match query_param {
-            .Some(s) => if !s.is_empty() { s.clone() } else { "" },
-            .None => "",
-        }
+    let query = match q_param {
+        .Some(s) => if !s.is_empty() { s.clone() } else { non_empty_opt_str(query_param) },
+        .None => non_empty_opt_str(query_param),
     }
     if query.is_empty() {
         return MemorySearchGetResult.Err {
@@ -1419,10 +1407,7 @@ pub fn pick_consensus_endpoint(
             }
             Option.None
         },
-        .Err { message } => {
-            let _m = message
-            Option.None
-        },
+        .Err { .. } => Option.None,
     }
 }
 

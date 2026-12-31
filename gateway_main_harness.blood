@@ -118,10 +118,9 @@ priv fn parse_env(v: std.json.Value, key: str) -> Vec<gateway_config.EnvEntry> {
                 let n = if keys.len() < values.len() { keys.len() } else { values.len() }
                 let i: u64 = 0
                 while i < n {
-                    let k = keys.get(i).clone()
                     let val = values.get(i).clone()
                     match val {
-                        .Str { value } => out.push(gateway_config.EnvEntry { key: k.clone(), value: value.clone() }),
+                        .Str { value } => out.push(gateway_config.EnvEntry { key: keys.get(i).clone(), value: value.clone() }),
                         .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
                     }
                     i = i + 1
@@ -141,10 +140,7 @@ priv fn parse_cfg(v: std.json.Value) -> Option<gateway_config.GatewayConfig> {
             let res = gateway_config.parse_routing_policy(pv, env)
             match move res {
                 .Ok { config } => Option.Some(move config),
-                .Err { message } => {
-                    let _m = message
-                    Option.None
-                },
+                .Err { .. } => Option.None,
             }
         },
         .None => Option.None,
@@ -686,8 +682,8 @@ priv fn dispatch(r: gateway_main.GatewayRouter, line: str) -> str {
                     get_opt_str(req, "key_header"),
                     get_opt_str(req, "content_length"),
                     get_str(req, "body", ""),
-                    get_i64(req, "max_request_bytes", 1048576),
-                    get_i64(req, "max_messages", 200),
+                    get_i64(req, "max_request_bytes", gateway_main.DEFAULT_MAX_REQUEST_BYTES),
+                    get_i64(req, "max_messages", gateway_main.DEFAULT_MAX_MESSAGES),
                     caps,
                 )
                 w.begin_object()

@@ -10,17 +10,14 @@ priv fn sample_cfg() -> gateway_config.GatewayConfig {
     let res = gateway_config.parse_routing_policy_json(raw, env)
     match move res {
         .Ok { config } => move config,
-        .Err { message } => {
-            let _m = message
-            gateway_config.GatewayConfig {
-                chains: [],
-                default_chain: "",
-                rate_limit_window_s: 60,
-                rate_limit_max_requests: 1,
-                api_keys: [],
-                skipped_endpoints: [],
-                uncredentialed_chains: [],
-            }
+        .Err { .. } => gateway_config.GatewayConfig {
+            chains: [],
+            default_chain: "",
+            rate_limit_window_s: 60,
+            rate_limit_max_requests: 1,
+            api_keys: [],
+            skipped_endpoints: [],
+            uncredentialed_chains: [],
         },
     }
 }
@@ -35,26 +32,25 @@ test "parse_limit and check_body_size" {
 
     let r = gateway_main.GatewayRouter.new()?
     let c1: Vec<u64> = [10, 20]
-    match r.check_body_size(Option.Some("30"), c1, 100) {
-        .Ok { total_bytes } => assert total_bytes == 30,
-        .Err { .. } => assert false,
+    let ok1: bool = match r.check_body_size(Option.Some("30"), c1, 100) {
+        .Ok { total_bytes } => total_bytes == 30,
+        .Err { .. } => false,
     }
+    assert ok1
+
     let c2: Vec<u64> = [10]
-    match r.check_body_size(Option.Some("abc"), c2, 100) {
-        .Err { error } => {
-            assert error.status == 400
-            assert error.code == "invalid_content_length"
-        },
-        .Ok { .. } => assert false,
+    let ok2: bool = match r.check_body_size(Option.Some("abc"), c2, 100) {
+        .Err { error } => error.status == 400 && error.code == "invalid_content_length",
+        .Ok { .. } => false,
     }
+    assert ok2
+
     let c3: Vec<u64> = [60, 50]
-    match r.check_body_size(Option.None, c3, 100) {
-        .Err { error } => {
-            assert error.status == 413
-            assert error.code == "request_too_large"
-        },
-        .Ok { .. } => assert false,
+    let ok3: bool = match r.check_body_size(Option.None, c3, 100) {
+        .Err { error } => error.status == 413 && error.code == "request_too_large",
+        .Ok { .. } => false,
     }
+    assert ok3
 }
 
 test "authenticate, require_scope, client_ip, and UB-064 rate_limit_bucket" {
@@ -63,27 +59,22 @@ test "authenticate, require_scope, client_ip, and UB-064 rate_limit_bucket" {
 
     // No key -> guest with chat scope
     let g_auth = r.authenticate(Option.None, cfg)
-    match move g_auth {
+    let guest_ok: bool = match move g_auth {
         .Ok { identity } => {
-            assert identity.owner == "guest"
-            assert identity.is_guest
+            let is_g = identity.owner == "guest" && identity.is_guest
             let id_opt: Option<gateway_main.AuthIdentity> = Option.Some(move identity)
-            assert r.require_scope(id_opt, "models") is .Some(_)
+            is_g && (r.require_scope(id_opt, "models") is .Some(_))
         },
-        .Err { error } => {
-            let _e = error
-            assert false
-        },
+        .Err { .. } => false,
     }
+    assert guest_ok
 
     // Invalid key -> 401
-    match r.authenticate(Option.Some("wrong-key"), cfg) {
-        .Err { error } => {
-            assert error.status == 401
-            assert error.code == "invalid_api_key"
-        },
-        .Ok { .. } => assert false,
+    let bad_ok: bool = match r.authenticate(Option.Some("wrong-key"), cfg) {
+        .Err { error } => error.status == 401 && error.code == "invalid_api_key",
+        .Ok { .. } => false,
     }
+    assert bad_ok
 
     // X-Forwarded-For right-most hop + UB-065 trailing comma fallback
     assert gateway_main.client_ip(Option.Some("1.1.1.1, 2.2.2.2"), Option.Some("9.9.9.9")) == "2.2.2.2"
@@ -104,21 +95,23 @@ test "authenticate, require_scope, client_ip, and UB-064 rate_limit_bucket" {
 }
 
 test "parse_completion_response pins UB-062 TypeError vs ValueError" {
-    match gateway_main.parse_completion_response("[1,2,3]") {
-        .TypeErr { msg } => assert msg == "provider returned a non-object completion body",
-        .Ok { .. } | .ValueErr { .. } => assert false,
+    let ok1: bool = match gateway_main.parse_completion_response("[1,2,3]") {
+        .TypeErr { msg } => msg == "provider returned a non-object completion body",
+        .Ok { .. } | .ValueErr { .. } => false,
     }
-    match gateway_main.parse_completion_response("{\"choices\":[]}") {
-        .ValueErr { msg } => assert msg == "provider completion body has no choices",
-        .Ok { .. } | .TypeErr { .. } => assert false,
+    assert ok1
+
+    let ok2: bool = match gateway_main.parse_completion_response("{\"choices\":[]}") {
+        .ValueErr { msg } => msg == "provider completion body has no choices",
+        .Ok { .. } | .TypeErr { .. } => false,
     }
-    match gateway_main.parse_completion_response("{\"choices\":[{\"message\":{\"content\":\"hi\"}}],\"usage\":{\"total_tokens\":5}}") {
-        .Ok { first_content, usage_json, .. } => {
-            assert first_content == "hi"
-            assert usage_json is .Some(_)
-        },
-        .ValueErr { .. } | .TypeErr { .. } => assert false,
+    assert ok2
+
+    let ok3: bool = match gateway_main.parse_completion_response("{\"choices\":[{\"message\":{\"content\":\"hi\"}}],\"usage\":{\"total_tokens\":5}}") {
+        .Ok { first_content, usage_json, .. } => first_content == "hi" && (usage_json is .Some(_)),
+        .ValueErr { .. } | .TypeErr { .. } => false,
     }
+    assert ok3
 }
 
 test "relay_stream failover before first chunk and mid-stream error" {
@@ -148,17 +141,17 @@ test "relay_stream failover before first chunk and mid-stream error" {
 
 test "memory validation pins UB-063 GET top_k=-1 and POST top_k range" {
     let r = gateway_main.GatewayRouter.new()?
-    match r.validate_memory_search_get(Option.Some("hello"), Option.None, Option.Some("-1"), Option.None) {
-        .Ok { top_k, .. } => assert top_k == -1,
-        .Err { .. } => assert false,
+    let ok1: bool = match r.validate_memory_search_get(Option.Some("hello"), Option.None, Option.Some("-1"), Option.None) {
+        .Ok { top_k, .. } => top_k == -1,
+        .Err { .. } => false,
     }
-    match r.validate_memory_search_post("{\"query\":\"hello\",\"top_k\":-1}") {
-        .Err { error } => {
-            assert error.status == 400
-            assert error.code == "invalid_top_k"
-        },
-        .Ok { .. } => assert false,
+    assert ok1
+
+    let ok2: bool = match r.validate_memory_search_post("{\"query\":\"hello\",\"top_k\":-1}") {
+        .Err { error } => error.status == 400 && error.code == "invalid_top_k",
+        .Ok { .. } => false,
     }
+    assert ok2
 }
 
 test "CORS origins pin UB-065 dedup asymmetry and metrics gate" {
@@ -177,18 +170,19 @@ test "chat_route capability override and forwarded keys" {
         gateway_main.CapabilitySlot { name: "coding", provider: "anthropic", model: "claude-3.7", alias: "cap-coding" },
     ]
     let body = "{\"model\":\"capability:coding\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":true,\"temperature\":0.2,\"max_tokens\":null,\"seed\":7}"
-    match r.decide_chat_request(cfg, Option.None, Option.None, body, 1048576, 200, caps) {
+    let ok: bool = match r.decide_chat_request(cfg, Option.None, Option.None, body, 1048576, 200, caps) {
         .Ok { chain, wants_stream, forwarded_keys, capability_name, capability_alias, message_count } => {
-            assert chain.len() == 1
-            assert chain[0].provider == "anthropic"
-            assert wants_stream
-            assert forwarded_keys.len() == 2
-            assert forwarded_keys[0] == "temperature"
-            assert forwarded_keys[1] == "seed"
-            assert capability_name is .Some(_)
-            assert capability_alias is .Some(_)
-            assert message_count == 1
+            chain.len() == 1
+                && chain[0].provider == "anthropic"
+                && wants_stream
+                && forwarded_keys.len() == 2
+                && forwarded_keys[0] == "temperature"
+                && forwarded_keys[1] == "seed"
+                && (capability_name is .Some(_))
+                && (capability_alias is .Some(_))
+                && message_count == 1
         },
-        .Err { .. } => assert false,
+        .Err { .. } => false,
     }
+    assert ok
 }
