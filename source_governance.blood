@@ -614,7 +614,7 @@ pub fn SourceGovernance.match_policy(g: SourceGovernance, domain: str, category:
     let k: u64 = 0
     while k < order.len() {
         let idx = order[k]
-        let spec = spec_of(g.policies[idx].scope.clone(), g.policies[idx].scope_value.clone(), domain.clone(), category.clone(), provider.clone())
+        let spec = spec_of(g.policies[idx].scope.clone(), g.policies[idx].scope_value.clone(), domain, category, provider)
         if spec > 0 && (!have || spec > best_spec) {
             have = true
             best_spec = spec
