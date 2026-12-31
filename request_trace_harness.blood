@@ -1,0 +1,165 @@
+/// Differential parity harness for `request_trace.blood` vs
+/// `reference/python/gateway_pkg/service/request_trace.py`.
+namespace request_trace_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn dispatch(mut tr: request_trace.RequestTrace, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "new" {
+        tr = request_trace.RequestTrace.new(
+            get_f64(req, "now", 0.0),
+            get_str(req, "model", ""),
+        )
+        return "{\"ok\":true}"
+    }
+    if op == "set_meta" {
+        match obj_get(req, "model") {
+            .Some(v) => {
+                let s_opt = v.as_str()
+                match move s_opt {
+                    .Some(s) => { tr.model = move s },
+                    .None => { tr.model = "" },
+                }
+            },
+            .None => {},
+        }
+        match obj_get(req, "lane") {
+            .Some(v) => {
+                let s_opt = v.as_str()
+                match move s_opt {
+                    .Some(s) => { tr.lane = move s },
+                    .None => { tr.lane = "" },
+                }
+            },
+            .None => {},
+        }
+        match obj_get(req, "provider") {
+            .Some(v) => {
+                let s_opt = v.as_str()
+                match move s_opt {
+                    .Some(s) => { tr.provider = move s },
+                    .None => { tr.provider = "" },
+                }
+            },
+            .None => {},
+        }
+        return "{\"ok\":true}"
+    }
+    if op == "mark" {
+        let dur = tr.mark(get_str(req, "stage", ""), get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("elapsed_ms", std.text.fmt_f64_fixed_ties_even(dur, 3u64))
+        w.field_u64("stage_count", tr.stages.len())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "total_ms" {
+        let t = tr.total_ms(get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("total_ms", std.text.fmt_f64_fixed_ties_even(t, 3u64))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "mark_finished" {
+        tr.mark_finished()
+        return "{\"ok\":true}"
+    }
+    if op == "server_timing" {
+        let hdr = tr.server_timing(get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("header", hdr)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "log" {
+        let res = tr.emit_log(get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .Some(msg) => w.field_str("log", msg),
+            .None => w.field_null("log"),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let tr = request_trace.RequestTrace.new(0.0, "")
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut tr, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

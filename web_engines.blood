@@ -1,0 +1,598 @@
+/// Port of `apps/gateway/service/providers/web_engines.py` (supremeai @ 9d5065c):
+/// SSOT mapping between gateway web-engine providers and the browser relay,
+/// operator URL normalizer (`normalize_web_base_url`), 5-env transport resolution
+/// with rejection diagnostics (`resolve_transport`, `relay_base_url`, `transport_for`,
+/// `transport_report`, `provider_config`, `provider_configs`, `is_web_engine`,
+/// `engines_requiring_cookie`).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-118 (`web_engines.py:165-184, 214-275`):
+///   (a) Production fail-visible fallback reads `(source.get("ENV") or source.get("ENVIRONMENT") or "").strip().lower()` —
+///       whitespace-only `ENV="   "` is truthy and shadows `ENVIRONMENT="production"`,
+///       silently falling back to `http://127.0.0.1:8788` in production!
+///   (b) `_unusable_reason()` calls `urlsplit(base)` without catching `ValueError`, so a
+///       malformed bracketed IPv6 in any relay env var (`GHOST_TOWER_URL="https://[::1/api"`)
+///       crashes `resolve_transport()` / `transport_report()` instead of recording a rejection
+///       and continuing to the next env var. Blood returns a typed `TransportError` instead of
+///       crashing.
+///   (c) `normalize_web_base_url()` checks `value.startswith("localhost")` case-sensitively
+///       (`LOCALHOST:8788` and `127.0.0.1:8788` get `https://`; `localhost.evil.com` gets `http://`)
+///       and never strips `#fragment` (so `/v1/chat/completions#frag` fails suffix stripping).
+namespace web_engines
+
+pub const DEFAULT_RELAY_BASE_URL: str = "http://127.0.0.1:8788"
+pub const TRANSPORT_RELAY: str = "relay"
+
+pub struct WebEngine {
+    pub provider: str,
+    pub engine: str,
+    pub default_model: str,
+    pub requires_cookie: bool,
+}
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct RejectedEnv {
+    pub name: str,
+    pub reason: str,
+}
+
+pub struct Transport {
+    pub kind: str,
+    pub base_url: str,
+    pub source_env: str,
+}
+
+pub struct ResolveOutcome {
+    pub ok: bool,
+    pub transport: Transport,
+    pub rejected: Vec<RejectedEnv>,
+}
+
+pub struct EngineGroup {
+    pub engine: str,
+    pub providers: Vec<str>,
+    pub requires_cookie: bool,
+}
+
+pub struct ProviderConfigEntry {
+    pub provider: str,
+    pub base_url: str,
+    pub default_model: str,
+}
+
+// ---------------------------------------------------------------------------
+// Canonical WEB_ENGINES catalogue (SSOT, also consumed by `web_engine_health`)
+// ---------------------------------------------------------------------------
+
+pub fn all_engines() -> Vec<WebEngine> {
+    let out: Vec<WebEngine> = []
+    out.push(WebEngine {
+        provider: "claude_web",
+        engine: "duck",
+        default_model: "duck-claude",
+        requires_cookie: false,
+    })
+    out.push(WebEngine {
+        provider: "chatgpt_web",
+        engine: "duck",
+        default_model: "duck-gpt",
+        requires_cookie: false,
+    })
+    out.push(WebEngine {
+        provider: "gemini_v0_web",
+        engine: "gemini-web",
+        default_model: "gemini-web",
+        requires_cookie: true,
+    })
+    out.push(WebEngine {
+        provider: "ghost_gemini",
+        engine: "gemini-web",
+        default_model: "gemini-web",
+        requires_cookie: true,
+    })
+    out.push(WebEngine {
+        provider: "web_session",
+        engine: "gemini-web",
+        default_model: "web-session-auto",
+        requires_cookie: false,
+    })
+    move out
+}
+
+pub fn find_engine(provider: str) -> Option<WebEngine> {
+    let list = all_engines()
+    for e in list {
+        if e.provider == provider {
+            return Option.Some(WebEngine {
+                provider: e.provider.clone(),
+                engine: e.engine.clone(),
+                default_model: e.default_model.clone(),
+                requires_cookie: e.requires_cookie,
+            })
+        }
+    }
+    Option.None
+}
+
+pub fn is_web_engine(provider: str) -> bool {
+    find_engine(provider) is .Some(_)
+}
+
+pub fn engines_requiring_cookie() -> Vec<str> {
+    let out: Vec<str> = []
+    for e in all_engines() {
+        if e.requires_cookie {
+            out.push(e.provider.clone())
+        }
+    }
+    move out
+}
+
+pub fn Transport.configured(t: Transport) -> bool {
+    !t.source_env.is_empty()
+}
+
+// ---------------------------------------------------------------------------
+// String / URL normalization helpers
+// ---------------------------------------------------------------------------
+
+priv fn slice_bytes_str(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < sb.len() {
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn outer_quote_match(s: str) -> bool {
+    let sb: [u8] = s
+    let n = sb.len()
+    if n < 2 {
+        return false
+    }
+    let first = sb[0]
+    first == sb[n - 1] && (first == '"' || first == '\'')
+}
+
+priv fn strip_all_whitespace(s: str) -> str {
+    let out = ""
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        let cp: u32 = ch
+        let is_ws = cp == 32u32
+            || (cp >= 9u32 && cp <= 13u32)
+            || cp == 0x85u32
+            || cp == 0xA0u32
+            || cp == 0x1680u32
+            || (cp >= 0x2000u32 && cp <= 0x200Au32)
+            || cp == 0x2028u32
+            || cp == 0x2029u32
+            || cp == 0x202Fu32
+            || cp == 0x205Fu32
+            || cp == 0x3000u32
+        if !is_ws {
+            std.text.push_char(mut out, ch)
+        }
+    }
+    move out
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let sb: [u8] = s
+    let end = sb.len()
+    while end > 0 && sb[end - 1] == '/' {
+        end = end - 1
+    }
+    slice_bytes_str(s, 0, end)
+}
+
+priv fn find_first_byte(s: str, target: u8) -> Option<u64> {
+    let sb: [u8] = s
+    for i in 0u64..sb.len() {
+        if sb[i] == target {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_scheme_sep(s: str) -> Option<u64> {
+    let sb: [u8] = s
+    let n = sb.len()
+    if n < 3 {
+        return Option.None
+    }
+    for i in 0u64..(n - 2) {
+        if sb[i] == ':' && sb[i + 1] == '/' && sb[i + 2] == '/' {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn strip_doubled_scheme(value: str) -> str {
+    let low = std.text.ascii_lower_str(value)
+    let doubled = [
+        "https://https://",
+        "https://http://",
+        "http://https://",
+        "http://http://",
+    ]
+    for p in doubled {
+        if low.starts_with(p) {
+            match find_scheme_sep(value) {
+                .Some(idx) => return slice_bytes_str(value, idx + 3, std.text.len(value)),
+                .None => {},
+            }
+        }
+    }
+    value.clone()
+}
+
+/// Reduces any operator spelling of the relay URL to a base URL.
+/// Reproduces UB-118(c): case-sensitive `localhost` prefix check and `#fragment` retained.
+pub fn normalize_web_base_url(raw: str) -> str {
+    let value = std.text.trim(raw)
+    while outer_quote_match(value) {
+        let inner = slice_bytes_str(value, 1, std.text.len(value) - 1)
+        value = std.text.trim(inner)
+    }
+    value = strip_all_whitespace(value)
+    if value.is_empty() {
+        return ""
+    }
+    value = strip_doubled_scheme(value)
+    if !std.text.contains(value, "://") {
+        if value.starts_with("localhost") {
+            value = "http://${value}"
+        } else {
+            value = "https://${value}"
+        }
+    }
+    let before_q = match find_first_byte(value, '?') {
+        .Some(q) => slice_bytes_str(value, 0, q),
+        .None => move value,
+    }
+    let base = rstrip_slashes(before_q)
+    let low_base = std.text.ascii_lower_str(base)
+    if low_base.ends_with("/v1/chat/completions") {
+        let cut = std.text.len(base) - std.text.len("/v1/chat/completions")
+        return rstrip_slashes(slice_bytes_str(base, 0, cut))
+    }
+    if low_base.ends_with("/chat/completions") {
+        let cut = std.text.len(base) - std.text.len("/chat/completions")
+        return rstrip_slashes(slice_bytes_str(base, 0, cut))
+    }
+    move base
+}
+
+// ---------------------------------------------------------------------------
+// `_unusable_reason` (matching Python `urlsplit`)
+// ---------------------------------------------------------------------------
+
+priv fn is_valid_scheme(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return false
+    }
+    if !std.text.is_ascii_alpha(sb[0]) {
+        return false
+    }
+    for i in 1u64..sb.len() {
+        let b = sb[i]
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '-' || b == '.') {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_auth_end(s: str, start: u64) -> u64 {
+    let sb: [u8] = s
+    let i = start
+    while i < sb.len() {
+        let b = sb[i]
+        if b == '/' || b == '?' || b == '#' {
+            return i
+        }
+        i = i + 1
+    }
+    sb.len()
+}
+
+priv fn find_path_end(s: str, start: u64) -> u64 {
+    let sb: [u8] = s
+    let i = start
+    while i < sb.len() {
+        let b = sb[i]
+        if b == '?' || b == '#' {
+            return i
+        }
+        i = i + 1
+    }
+    sb.len()
+}
+
+priv fn strip_userinfo(netloc: str) -> str {
+    let nb: [u8] = netloc
+    let last_at: Option<u64> = Option.None
+    for i in 0u64..nb.len() {
+        if nb[i] == '@' {
+            last_at = Option.Some(i)
+        }
+    }
+    match last_at {
+        .Some(pos) => slice_bytes_str(netloc, pos + 1, nb.len()),
+        .None => netloc.clone(),
+    }
+}
+
+/// Returns `(valid_url, host)` — `valid_url == false` corresponds to Python `urlsplit`
+/// raising `ValueError: Invalid IPv6 URL` (UB-118(b)).
+priv fn parse_hostname(hp: str) -> (bool, str) {
+    let hb: [u8] = hp
+    let n = hb.len()
+    let has_lb = false
+    let has_rb = false
+    let rb_pos: u64 = 0
+    for i in 0u64..n {
+        if hb[i] == '[' { has_lb = true }
+        if hb[i] == ']' {
+            if !has_rb { rb_pos = i }
+            has_rb = true
+        }
+    }
+    if has_lb || has_rb {
+        if n == 0 || hb[0] != '[' || !has_rb {
+            return (false, "")
+        }
+        for i in 1u64..n {
+            if hb[i] == '[' || (hb[i] == ']' && i != rb_pos) {
+                return (false, "")
+            }
+        }
+        return (true, std.text.ascii_lower_str(slice_bytes_str(hp, 1, rb_pos)))
+    }
+    let colon: Option<u64> = Option.None
+    for i in 0u64..n {
+        if hb[i] == ':' {
+            colon = Option.Some(i)
+            break
+        }
+    }
+    match colon {
+        .None => (true, std.text.ascii_lower_str(hp)),
+        .Some(cpos) => (true, std.text.ascii_lower_str(slice_bytes_str(hp, 0, cpos))),
+    }
+}
+
+/// Returns `(urlsplit_ok, reason)`: when `urlsplit_ok == false`, upstream Python raises `ValueError` (UB-118(b)).
+pub fn unusable_reason(base: str) -> (bool, str) {
+    let sep = match find_scheme_sep(base) {
+        .Some(i) => i,
+        .None => return (true, "scheme must be http or https, not <none>"),
+    }
+    let raw_scheme = slice_bytes_str(base, 0, sep)
+    if !is_valid_scheme(raw_scheme) {
+        return (true, "scheme must be http or https, not <none>")
+    }
+    let scheme = std.text.ascii_lower_str(raw_scheme)
+    let auth_start = sep + 3
+    let auth_end = find_auth_end(base, auth_start)
+    let netloc = slice_bytes_str(base, auth_start, auth_end)
+    let path_end = find_path_end(base, auth_end)
+    let raw_path = slice_bytes_str(base, auth_end, path_end)
+    let hp = strip_userinfo(netloc)
+    let (url_ok, host) = parse_hostname(hp)
+    if !url_ok {
+        return (false, "Invalid IPv6 URL")
+    }
+    if scheme != "http" && scheme != "https" {
+        return (true, "scheme must be http or https, not ${scheme}")
+    }
+    if host.is_empty() {
+        return (true, "no host")
+    }
+    let path = std.text.ascii_lower_str(rstrip_slashes(raw_path))
+    if path.ends_with("/health") {
+        return (true, "points at the /health endpoint, not the base URL")
+    }
+    if path.ends_with("/models") {
+        return (true, "points at the /models endpoint, not the base URL")
+    }
+    (true, "")
+}
+
+// ---------------------------------------------------------------------------
+// Transport resolution & operator report
+// ---------------------------------------------------------------------------
+
+priv fn lookup_env(env: Vec<EnvPair>, name: str) -> str {
+    let i = env.len()
+    while i > 0 {
+        i = i - 1
+        if env[i].name == name {
+            return env[i].value.clone()
+        }
+    }
+    ""
+}
+
+pub fn resolve_transport(env: Vec<EnvPair>) -> ResolveOutcome {
+    let names = [
+        "GHOST_TOWER_URL",
+        "WEB_SESSION_URL",
+        "SUPREMEAI_WEB_RELAY_URL",
+        "STEALTH_WEBHOOK_URL",
+        "UPSTREAM_WEBHOOK_URL",
+    ]
+    let rejected: Vec<RejectedEnv> = []
+    for name in names {
+        let raw = std.text.trim(lookup_env(env, name))
+        if raw.is_empty() {
+            continue
+        }
+        let candidate = normalize_web_base_url(raw)
+        if candidate.is_empty() {
+            rejected.push(RejectedEnv { name: name.clone(), reason: "empty after normalization" })
+            continue
+        }
+        let (url_ok, reason) = unusable_reason(candidate)
+        if !url_ok {
+            // UB-118(b): upstream raises ValueError here; Blood reports typed `ok: false`.
+            return ResolveOutcome {
+                ok: false,
+                transport: Transport { kind: TRANSPORT_RELAY, base_url: "", source_env: "" },
+                rejected: move rejected,
+            }
+        }
+        if !reason.is_empty() {
+            rejected.push(RejectedEnv { name: name.clone(), reason: move reason })
+            continue
+        }
+        return ResolveOutcome {
+            ok: true,
+            transport: Transport {
+                kind: TRANSPORT_RELAY,
+                base_url: move candidate,
+                source_env: name.clone(),
+            },
+            rejected: move rejected,
+        }
+    }
+    // UB-118(a): checks raw truthiness of ENV BEFORE .strip()!
+    let raw_env = lookup_env(env, "ENV")
+    let raw_rt = if !raw_env.is_empty() {
+        move raw_env
+    } else {
+        lookup_env(env, "ENVIRONMENT")
+    }
+    let runtime_env = std.text.ascii_lower_str(std.text.trim(raw_rt))
+    if runtime_env == "production" || runtime_env == "staging" {
+        return ResolveOutcome {
+            ok: true,
+            transport: Transport { kind: TRANSPORT_RELAY, base_url: "", source_env: "" },
+            rejected: move rejected,
+        }
+    }
+    ResolveOutcome {
+        ok: true,
+        transport: Transport {
+            kind: TRANSPORT_RELAY,
+            base_url: DEFAULT_RELAY_BASE_URL,
+            source_env: "",
+        },
+        rejected: move rejected,
+    }
+}
+
+pub fn relay_base_url(env: Vec<EnvPair>) -> (bool, str) {
+    let out = resolve_transport(env)
+    if !out.ok {
+        return (false, "")
+    }
+    (true, move out.transport.base_url)
+}
+
+pub fn transport_for(provider: str, env: Vec<EnvPair>) -> (bool, Option<Transport>) {
+    if !is_web_engine(provider) {
+        return (true, Option.None)
+    }
+    let out = resolve_transport(env)
+    if !out.ok {
+        return (false, Option.None)
+    }
+    (true, Option.Some(move out.transport))
+}
+
+pub fn grouped_engines() -> Vec<EngineGroup> {
+    let groups: Vec<EngineGroup> = []
+    for e in all_engines() {
+        let found: Option<u64> = Option.None
+        for i in 0u64..groups.len() {
+            if groups[i].engine == e.engine {
+                found = Option.Some(i)
+                break
+            }
+        }
+        match found {
+            .Some(idx) => {
+                groups[idx].providers.push(e.provider.clone())
+                if e.requires_cookie {
+                    groups[idx].requires_cookie = true
+                }
+            },
+            .None => {
+                let ps: Vec<str> = []
+                ps.push(e.provider.clone())
+                groups.push(EngineGroup {
+                    engine: e.engine.clone(),
+                    providers: move ps,
+                    requires_cookie: e.requires_cookie,
+                })
+            },
+        }
+    }
+    move groups
+}
+
+pub fn provider_config(provider: str, env: Vec<EnvPair>) -> (bool, Option<ProviderConfigEntry>) {
+    let eng_opt = find_engine(provider)
+    let eng = match move eng_opt {
+        .Some(e) => move e,
+        .None => return (true, Option.None),
+    }
+    let (ok, t_opt) = transport_for(provider, env)
+    if !ok {
+        return (false, Option.None)
+    }
+    match move t_opt {
+        .Some(tr) => (true, Option.Some(ProviderConfigEntry {
+            provider: move eng.provider,
+            base_url: move tr.base_url,
+            default_model: move eng.default_model,
+        })),
+        .None => (true, Option.None),
+    }
+}
+
+pub fn provider_configs(env: Vec<EnvPair>) -> (bool, Vec<ProviderConfigEntry>) {
+    let (ok, base) = relay_base_url(env)
+    if !ok {
+        return (false, [])
+    }
+    let out: Vec<ProviderConfigEntry> = []
+    out.push(ProviderConfigEntry {
+        provider: "claude_web",
+        base_url: base.clone(),
+        default_model: "duck-claude",
+    })
+    out.push(ProviderConfigEntry {
+        provider: "chatgpt_web",
+        base_url: base.clone(),
+        default_model: "duck-gpt",
+    })
+    out.push(ProviderConfigEntry {
+        provider: "gemini_v0_web",
+        base_url: base.clone(),
+        default_model: "gemini-web",
+    })
+    out.push(ProviderConfigEntry {
+        provider: "ghost_gemini",
+        base_url: base.clone(),
+        default_model: "gemini-web",
+    })
+    out.push(ProviderConfigEntry {
+        provider: "web_session",
+        base_url: move base,
+        default_model: "web-session-auto",
+    })
+    (true, move out)
+}

@@ -1,0 +1,238 @@
+/// Differential parity harness for `web_engines.blood` vs
+/// `reference/python/gateway_pkg/service/providers/web_engines.py`.
+namespace web_engines_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<web_engines.EnvPair> {
+    let out: Vec<web_engines.EnvPair> = []
+    match obj_get(v, "env") {
+        .Some(ev) => match ev {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    let v_opt = values.get(i).as_str()
+                    match move v_opt {
+                        .Some(sv) => {
+                            out.push(web_engines.EnvPair {
+                                name: keys.get(i).clone(),
+                                value: move sv,
+                            })
+                        },
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn write_transport_fields(mut w: std.json.Writer, tr: web_engines.Transport) {
+    w.field_str("kind", tr.kind)
+    w.field_str("base_url", tr.base_url)
+    w.field_str("source_env", tr.source_env)
+    w.field_bool("configured", tr.configured())
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "normalize" {
+        let res = web_engines.normalize_web_base_url(get_str(req, "raw", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("base", res)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "resolve" {
+        let env = parse_env(req)
+        let out = web_engines.resolve_transport(env)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        if !out.ok {
+            w.field_str("exc", "ValueError")
+        } else {
+            w.key("transport")
+            w.begin_object()
+            write_transport_fields(mut w, out.transport)
+            w.end_object()
+            w.key("rejected")
+            w.begin_object()
+            for r in out.rejected {
+                w.field_str(r.name, r.reason)
+            }
+            w.end_object()
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "report" {
+        let env = parse_env(req)
+        let out = web_engines.resolve_transport(env)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        if !out.ok {
+            w.field_str("exc", "ValueError")
+        } else {
+            write_transport_fields(mut w, out.transport)
+            w.key("engines")
+            w.begin_object()
+            for grp in web_engines.grouped_engines() {
+                w.key(grp.engine)
+                w.begin_object()
+                w.field_str("engine", grp.engine)
+                w.key("providers")
+                w.begin_array()
+                for p in grp.providers {
+                    w.str(p)
+                }
+                w.end_array()
+                w.field_bool("requires_cookie", grp.requires_cookie)
+                w.end_object()
+            }
+            w.end_object()
+            w.key("rejected_envs")
+            w.begin_object()
+            for r in out.rejected {
+                w.field_str(r.name, r.reason)
+            }
+            w.end_object()
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "provider_config" {
+        let env = parse_env(req)
+        let (ok, cfg_opt) = web_engines.provider_config(get_str(req, "provider", ""), env)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        if !ok {
+            w.field_str("exc", "ValueError")
+        } else {
+            match cfg_opt {
+                .Some(cfg) => {
+                    w.key("config")
+                    w.begin_object()
+                    w.field_str("base_url", cfg.base_url)
+                    w.field_str("default_model", cfg.default_model)
+                    w.end_object()
+                },
+                .None => w.field_null("config"),
+            }
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "provider_configs" {
+        let env = parse_env(req)
+        let (ok, list) = web_engines.provider_configs(env)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        if !ok {
+            w.field_str("exc", "ValueError")
+        } else {
+            w.key("configs")
+            w.begin_object()
+            for c in list {
+                w.key(c.provider)
+                w.begin_object()
+                w.field_str("base_url", c.base_url)
+                w.field_str("default_model", c.default_model)
+                w.end_object()
+            }
+            w.end_object()
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "is_web_engine" {
+        let res = web_engines.is_web_engine(get_str(req, "provider", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("is_web", res)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "cookie_engines" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("providers")
+        w.begin_array()
+        for p in web_engines.engines_requiring_cookie() {
+            w.str(p)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

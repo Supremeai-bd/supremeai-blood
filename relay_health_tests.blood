@@ -1,0 +1,36 @@
+/// Unit tests for `relay_health.blood`.
+namespace relay_health_tests
+
+test "relay_key and mask_host match urlsplit including IPv6 (UB-116a) and port 0 (UB-116b)" {
+    assert relay_health.relay_key("https://Relay.Example.COM/api/chat") == "https://relay.example.com:443/api/chat"
+    assert relay_health.relay_key("relay.example.com/path") == "http://relay.example.com:80/path"
+    assert relay_health.relay_key("http://host:0/chat") == "http://host:80/chat"
+    assert relay_health.relay_key("http://[::1]:8080/chat") == "http://::1:8080/chat"
+    assert relay_health.relay_key("http://::1:8080/chat") == ""
+    assert relay_health.mask_host("http://[::1]:8080/chat") == "::1"
+    assert relay_health.mask_host("http://::1:8080/chat") == "(unparseable-host)"
+    assert relay_health.mask_host("http://bad:notport/a") == "bad"
+    assert relay_health.relay_key("http://bad:notport/a") == ""
+}
+
+test "404 quarantines immediately, 502 requires consecutive threshold within 90s, purge counts expired (UB-116c)" {
+    let rh = relay_health.RelayHealth.new(64u64)
+    let env: Vec<relay_health.EnvPair> = []
+    rh.note_failure("https://a.example.com/chat", 502, "bad gateway", 100.0, env)
+    assert !rh.is_down("https://a.example.com/chat", 100.0)
+    // Past 90s failure window resets streak
+    rh.note_failure("https://a.example.com/chat", 502, "bad gateway 2", 191.0, env)
+    assert !rh.is_down("https://a.example.com/chat", 191.0)
+    // Within 90s opens cooldown
+    rh.note_failure("https://a.example.com/chat", 502, "bad gateway 3", 200.0, env)
+    assert rh.is_down("https://a.example.com/chat", 250.0)
+    assert !rh.is_down("https://a.example.com/chat", 320.0)
+    // UB-116(c): purge counts expired down_until > 0
+    assert rh.purge() == 1
+    // 404 opens immediately
+    rh.note_failure("https://b.example.com/chat", 404, "not found", 10.0, env)
+    assert rh.is_down("https://b.example.com/chat", 10.0)
+    rh.note_success("https://b.example.com/chat", 20.0)
+    assert !rh.is_down("https://b.example.com/chat", 20.0)
+    assert rh.purge() == 0
+}

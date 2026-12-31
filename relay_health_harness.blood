@@ -1,0 +1,217 @@
+/// Differential parity harness for `relay_health.blood` vs
+/// `reference/python/gateway_pkg/service/relay_health.py`.
+namespace relay_health_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_i64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_u64(v: std.json.Value, key: str, fallback: u64) -> u64 {
+    let n = get_i64(v, key, fallback.to_i64())
+    if n < 0 { fallback } else { n.to_u64() }
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<relay_health.EnvPair> {
+    let out: Vec<relay_health.EnvPair> = []
+    match obj_get(v, "env") {
+        .Some(ev) => match ev {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    let v_opt = values.get(i).as_str()
+                    match move v_opt {
+                        .Some(sv) => {
+                            out.push(relay_health.EnvPair {
+                                name: keys.get(i).clone(),
+                                value: move sv,
+                            })
+                        },
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn write_state_view(mut w: std.json.Writer, st: relay_health.RelayStateView) {
+    w.begin_object()
+    w.field_str("relay", st.relay)
+    w.field_str("state", st.state)
+    w.field_str("down_remaining_s", std.text.fmt_f64_fixed_ties_even(st.down_remaining_s, 1u64))
+    if st.known {
+        w.field_i64("consecutive_failures", st.consecutive_failures)
+        w.field_i64("last_status", st.last_status)
+        w.field_str("last_reason", st.last_reason)
+        w.field_i64("total_failures", st.total_failures)
+        w.field_i64("total_successes", st.total_successes)
+    }
+    w.end_object()
+}
+
+priv fn dispatch(mut rh: relay_health.RelayHealth, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "reset" {
+        rh.reset()
+        rh.max_entries = get_u64(req, "max_entries", relay_health.DEFAULT_MAX_ENTRIES)
+        return "{\"ok\":true}"
+    }
+    if op == "relay_key" {
+        let k = relay_health.relay_key(get_str(req, "url", ""))
+        let mh = relay_health.mask_host(get_str(req, "url", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("key", k)
+        w.field_str("mask", mh)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "fail" {
+        let env = parse_env(req)
+        rh.note_failure(
+            get_str(req, "url", ""),
+            get_i64(req, "status", 0),
+            get_str(req, "reason", ""),
+            get_f64(req, "now", 0.0),
+            env,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_u64("count", rh.entries.len())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "success" {
+        rh.note_success(get_str(req, "url", ""), get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_u64("count", rh.entries.len())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "is_down" {
+        let d = rh.is_down(get_str(req, "url", ""), get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("down", d)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "state" {
+        let st = rh.relay_state(get_str(req, "url", ""), get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        write_state_view(mut w, st)
+        return w.finish()
+    }
+    if op == "snapshot" {
+        let list = rh.snapshot(get_f64(req, "now", 0.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("items")
+        w.begin_array()
+        for st in list {
+            write_state_view(mut w, st)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "purge" {
+        let cleared = rh.purge()
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("cleared", cleared)
+        w.field_u64("count", rh.entries.len())
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let rh = relay_health.RelayHealth.new(relay_health.DEFAULT_MAX_ENTRIES)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut rh, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

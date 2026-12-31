@@ -1,0 +1,237 @@
+/// Differential parity harness for `gateway_middleware.blood` vs
+/// `reference/python/gateway_pkg/middleware/{correlation_id,http_header_middleware,security_headers,server_timing}.py`.
+namespace gateway_middleware_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv.as_f64() {
+            .Some(n) => n,
+            .None => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_f64(v: std.json.Value, key: str) -> Option<f64> {
+    match obj_get(v, key) {
+        .Some(fv) => fv.as_f64(),
+        .None => Option.None,
+    }
+}
+
+priv fn parse_headers(v: std.json.Value, key: str) -> Vec<gateway_middleware.Header> {
+    let out: Vec<gateway_middleware.Header> = []
+    match obj_get(v, key) {
+        .Some(lv) => match lv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    match items.get(i) {
+                        .List { items: pair } => {
+                            if pair.len() >= 2 {
+                                let k_opt = pair.get(0).as_str()
+                                let k = match move k_opt {
+                                    .Some(s) => move s,
+                                    .None => "",
+                                }
+                                let v_opt = pair.get(1).as_str()
+                                let val = match move v_opt {
+                                    .Some(s) => move s,
+                                    .None => "",
+                                }
+                                out.push(gateway_middleware.Header { name: move k, value: move val })
+                            }
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    }
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn write_headers(mut w: std.json.Writer, headers: Vec<gateway_middleware.Header>) {
+    w.begin_array()
+    for h in headers {
+        w.begin_array()
+        w.str(h.name)
+        w.str(h.value)
+        w.end_array()
+    }
+    w.end_array()
+}
+
+priv fn dispatch(mut ctx: gateway_middleware.CorrelationContext, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    if op == "corr_reset" {
+        ctx.current = get_str(req, "value", "")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("current", ctx.current)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "corr_dispatch" {
+        let req_h = parse_headers(req, "req_headers")
+        let resp_h = parse_headers(req, "resp_headers")
+        let res = gateway_middleware.dispatch_correlation(
+            mut ctx,
+            req_h,
+            get_str(req, "minted_id", "00000000000000000000000000000000"),
+            resp_h,
+            get_bool(req, "raises", false),
+            get_bool(req, "headers_immutable", false),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("during", res.cid_during_handler)
+        w.field_str("after", res.cid_after)
+        w.field_bool("raised", res.raised)
+        w.key("resp_headers")
+        write_headers(mut w, res.resp_headers)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "sec_apply" {
+        let hdrs = parse_headers(req, "headers")
+        let out = gateway_middleware.apply_security_headers(
+            get_str(req, "scope_type", "http"),
+            get_str(req, "message_type", "http.response.start"),
+            hdrs,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("headers")
+        write_headers(mut w, out)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "timing_apply" {
+        let hdrs = parse_headers(req, "headers")
+        let res = gateway_middleware.apply_server_timing(
+            get_str(req, "scope_type", "http"),
+            get_str(req, "message_type", "http.response.start"),
+            hdrs,
+            get_f64(req, "now_before", 0.0),
+            get_f64(req, "now_stamp", 0.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res.scope_started {
+            .Some(v) => w.field_str("scope_started", std.text.fmt_f64_fixed_ties_even(v, 3u64)),
+            .None => w.field_null("scope_started"),
+        }
+        w.key("headers")
+        write_headers(mut w, res.headers)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "timing_scope" {
+        let res = gateway_middleware.timing_header_for_scope(
+            get_opt_f64(req, "started"),
+            get_f64(req, "now", 0.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .Some(v) => w.field_str("header", v),
+            .None => w.field_null("header"),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "find_header" {
+        let hdrs = parse_headers(req, "headers")
+        let res = gateway_middleware.find_header(hdrs, get_str(req, "name", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .Some(v) => w.field_str("value", v),
+            .None => w.field_null("value"),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let ctx = gateway_middleware.CorrelationContext.new()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut ctx, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

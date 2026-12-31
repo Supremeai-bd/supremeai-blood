@@ -1,0 +1,286 @@
+/// Port of `apps/gateway/service/auth_rate_limit.py` (supremeai @ 9d5065c):
+/// sliding-window dual-bucket login brute-force guard (caller IP + SHA-256 hashed
+/// email buckets, live env threshold overrides, bounded bucket table with stale-sweep
+/// + insertion-order FIFO eviction).
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-115 (`auth_rate_limit.py:22-30, 56-59, 76-80`):
+///   (a) `check_login_attempt` consumes from BOTH `ip_key` AND `email_key` unconditionally
+///       even when `ip_allowed` is already `false`, allowing a single blocked attacker IP
+///       to exhaust a victim's email bucket across all legitimate IPs.
+///   (b) Stale-entry pruning uses strict `<` (`dq[0] < now - window_s`), so at exact
+///       boundary `now - dq[0] == window_s` the entry is NOT evicted and `max(1.0, 0.0)`
+///       enforces an extra `1.0s` cooldown.
+///   (c) `_env_int` clamps non-positive integers (`0`, `-5`) to `1` (`max(1, int(raw))`)
+///       instead of falling back to the default or rejecting invalid config.
+namespace auth_rate_limit
+
+pub const DEFAULT_WINDOW_SECONDS: i64 = 60
+pub const DEFAULT_MAX_PER_IP: i64 = 20
+pub const DEFAULT_MAX_PER_EMAIL: i64 = 20
+pub const DEFAULT_BUCKET_CAP: u64 = 10000
+
+pub struct Bucket {
+    pub key: str,
+    pub hits: Vec<f64>,
+}
+
+pub struct AuthRateLimiter {
+    pub buckets: Vec<Bucket>,
+    pub bucket_cap: u64,
+}
+
+pub struct RateLimits {
+    pub window_s: f64,
+    pub max_per_ip: i64,
+    pub max_per_email: i64,
+}
+
+pub struct AttemptResult {
+    pub allowed: bool,
+    pub retry_after_s: f64,
+}
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+// ---------------------------------------------------------------------------
+// SHA-256 hex helper (native `std.crypto.sha256`)
+// ---------------------------------------------------------------------------
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+priv fn sha256_hex_prefix32(s: str) -> str {
+    let sb: [u8] = s
+    let digest = std.crypto.sha256(sb)
+    let out: Vec<u8> = []
+    for i in 0u64..16u64 {
+        let b = digest[i]
+        out.push(hex_nibble(b >> 4u8))
+        out.push(hex_nibble(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+// ---------------------------------------------------------------------------
+// Env parsing (`_env_int`, `_limits`)
+// ---------------------------------------------------------------------------
+
+priv fn lookup_env(env: Vec<EnvPair>, name: str) -> str {
+    let i = env.len()
+    while i > 0 {
+        i = i - 1
+        if env[i].name == name {
+            return env[i].value.clone()
+        }
+    }
+    ""
+}
+
+priv fn strip_leading_plus(s: str) -> Option<str> {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return Option.None
+    }
+    if sb[0] == '+' {
+        if sb.len() == 1 {
+            return Option.None
+        }
+        let rem: Vec<u8> = []
+        for i in 1u64..sb.len() {
+            rem.push(sb[i])
+        }
+        return Option.Some(std.text.from_utf8_lossy(rem))
+    }
+    Option.Some(s.clone())
+}
+
+priv fn parse_py_int(raw: str) -> Option<i64> {
+    let t = std.text.trim(raw)
+    let norm_opt = strip_leading_plus(t)
+    let slice_str = match move norm_opt {
+        .Some(s) => move s,
+        .None => return Option.None,
+    }
+    try {
+        Option.Some(std.text.parse_i64(slice_str)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+pub fn env_int(env: Vec<EnvPair>, name: str, fallback: i64) -> i64 {
+    let raw = std.text.trim(lookup_env(env, name))
+    if raw.is_empty() {
+        return fallback
+    }
+    match parse_py_int(raw) {
+        .Some(v) => if v < 1 { 1 } else { v },
+        .None => fallback,
+    }
+}
+
+pub fn resolve_limits(env: Vec<EnvPair>) -> RateLimits {
+    let win = env_int(env, "LOGIN_RATE_WINDOW_SECONDS", DEFAULT_WINDOW_SECONDS)
+    let mip = env_int(env, "LOGIN_RATE_MAX_PER_IP", DEFAULT_MAX_PER_IP)
+    let mem = env_int(env, "LOGIN_RATE_MAX_PER_EMAIL", DEFAULT_MAX_PER_EMAIL)
+    RateLimits {
+        window_s: win.to_f64(),
+        max_per_ip: mip,
+        max_per_email: mem,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Bucket key helpers
+// ---------------------------------------------------------------------------
+
+pub fn email_bucket(email: str) -> str {
+    let norm = std.text.lower(std.text.trim(email))
+    let prefix = sha256_hex_prefix32(norm)
+    "email:${prefix}"
+}
+
+pub fn ip_bucket(client_ip: str) -> str {
+    if client_ip.is_empty() {
+        "ip:unknown"
+    } else {
+        "ip:${client_ip}"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Limiter state machine
+// ---------------------------------------------------------------------------
+
+pub fn AuthRateLimiter.new(bucket_cap: u64) -> AuthRateLimiter {
+    AuthRateLimiter {
+        buckets: [],
+        bucket_cap: bucket_cap,
+    }
+}
+
+pub fn AuthRateLimiter.reset(mut lim: AuthRateLimiter) {
+    let empty: Vec<Bucket> = []
+    lim.buckets = move empty
+}
+
+priv fn find_bucket_idx(buckets: Vec<Bucket>, key: str) -> Option<u64> {
+    for i in 0u64..buckets.len() {
+        if buckets[i].key == key {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn clone_f64_vec(src: Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for x in src {
+        out.push(x)
+    }
+    move out
+}
+
+priv fn evict_if_full(mut lim: AuthRateLimiter, cutoff: f64) {
+    if lim.buckets.len() < lim.bucket_cap {
+        return
+    }
+    // Pass 1: drop expired/empty buckets (strict `<` on last hit)
+    let kept: Vec<Bucket> = []
+    for b in lim.buckets {
+        let keep = if b.hits.is_empty() {
+            false
+        } else {
+            !(b.hits[b.hits.len() - 1] < cutoff)
+        }
+        if keep {
+            kept.push(Bucket { key: b.key.clone(), hits: clone_f64_vec(b.hits) })
+        }
+    }
+    // Pass 2: FIFO evict oldest inserted keys while still >= bucket_cap
+    if kept.len() >= lim.bucket_cap {
+        let drop_n = if lim.bucket_cap == 0 {
+            kept.len()
+        } else {
+            kept.len() - lim.bucket_cap + 1
+        }
+        let trimmed: Vec<Bucket> = []
+        for i in drop_n..kept.len() {
+            trimmed.push(Bucket {
+                key: kept[i].key.clone(),
+                hits: clone_f64_vec(kept[i].hits),
+            })
+        }
+        lim.buckets = move trimmed
+    } else {
+        lim.buckets = move kept
+    }
+}
+
+priv fn consume_bucket(
+    mut lim: AuthRateLimiter,
+    key: str,
+    limit: i64,
+    window_s: f64,
+    now: f64,
+) -> AttemptResult {
+    let cutoff = now - window_s
+    let idx = match find_bucket_idx(lim.buckets, key) {
+        .Some(i) => i,
+        .None => {
+            evict_if_full(mut lim, cutoff)
+            let new_idx = lim.buckets.len()
+            lim.buckets.push(Bucket { key: key.clone(), hits: [] })
+            new_idx
+        },
+    }
+    // Drop leading hits strictly older than `now - window_s` (UB-115(b))
+    let kept_hits: Vec<f64> = []
+    let dropping = true
+    for ts in lim.buckets[idx].hits {
+        if dropping && ts < cutoff {
+            // drop
+        } else {
+            dropping = false
+            kept_hits.push(ts)
+        }
+    }
+    lim.buckets[idx].hits = move kept_hits
+
+    let lim_u64 = if limit < 0 { 0u64 } else { limit.to_u64() }
+    if lim.buckets[idx].hits.len() >= lim_u64 {
+        let oldest = lim.buckets[idx].hits[0]
+        let retry = std.f64.max(1.0, window_s - (now - oldest))
+        return AttemptResult { allowed: false, retry_after_s: retry }
+    }
+    lim.buckets[idx].hits.push(now)
+    AttemptResult { allowed: true, retry_after_s: 0.0 }
+}
+
+/// Consumes one attempt from BOTH IP and email buckets (reproducing UB-115(a)).
+pub fn AuthRateLimiter.check_login_attempt(
+    mut lim: AuthRateLimiter,
+    client_ip: str,
+    email: str,
+    now: f64,
+    env: Vec<EnvPair>,
+) -> AttemptResult {
+    let cfg = resolve_limits(env)
+    let ik = ip_bucket(client_ip)
+    let ek = email_bucket(email)
+    let ip_res = consume_bucket(mut lim, ik, cfg.max_per_ip, cfg.window_s, now)
+    let em_res = consume_bucket(mut lim, ek, cfg.max_per_email, cfg.window_s, now)
+    if !ip_res.allowed || !em_res.allowed {
+        return AttemptResult {
+            allowed: false,
+            retry_after_s: std.f64.max(ip_res.retry_after_s, em_res.retry_after_s),
+        }
+    }
+    AttemptResult { allowed: true, retry_after_s: 0.0 }
+}

@@ -1,0 +1,63 @@
+{"op":"email_bucket","email":""}
+{"op":"email_bucket","email":"   "}
+{"op":"email_bucket","email":"alice@example.com"}
+{"op":"email_bucket","email":"  ALICE@Example.COM\t\n"}
+{"op":"email_bucket","email":"user+tag@sub.domain.co"}
+{"op":"email_bucket","email":"বাংলা@example.com"}
+{"op":"email_bucket","email":"Üser@Example.DE"}
+{"op":"limits","env":{}}
+{"op":"limits","env":{"LOGIN_RATE_WINDOW_SECONDS":"","LOGIN_RATE_MAX_PER_IP":"  ","LOGIN_RATE_MAX_PER_EMAIL":"15"}}
+{"op":"limits","env":{"LOGIN_RATE_WINDOW_SECONDS":"0","LOGIN_RATE_MAX_PER_IP":"-5","LOGIN_RATE_MAX_PER_EMAIL":"+7"}}
+{"op":"limits","env":{"LOGIN_RATE_WINDOW_SECONDS":"abc","LOGIN_RATE_MAX_PER_IP":"3.14","LOGIN_RATE_MAX_PER_EMAIL":"999"}}
+{"op":"limits","env":{"LOGIN_RATE_WINDOW_SECONDS":" 120 ","LOGIN_RATE_MAX_PER_IP":" 1 ","LOGIN_RATE_MAX_PER_EMAIL":" +42 "}}
+{"op":"reset","cap":100}
+{"op":"check","ip":"1.2.3.4","email":"victim@ex.com","now":100.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"1.2.3.4","email":"VICTIM@ex.com ","now":101.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"1.2.3.4","email":"victim@ex.com","now":102.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"9.9.9.9","email":"victim@ex.com","now":102.5,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"9.9.9.9","email":"victim@ex.com","now":109.7,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"8.8.8.8","email":"victim@ex.com","now":110.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"7.7.7.7","email":"victim@ex.com","now":110.001,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"","email":"other@ex.com","now":111.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"","email":"other2@ex.com","now":111.5,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"check","ip":"","email":"other3@ex.com","now":112.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"2","LOGIN_RATE_MAX_PER_EMAIL":"3"}}
+{"op":"keys"}
+{"op":"reset","cap":100}
+{"op":"check","ip":"10.0.0.1","email":"a@b.com","now":200.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"20","LOGIN_RATE_MAX_PER_IP":"1","LOGIN_RATE_MAX_PER_EMAIL":"1"}}
+{"op":"check","ip":"10.0.0.2","email":"c@d.com","now":205.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"20","LOGIN_RATE_MAX_PER_IP":"1","LOGIN_RATE_MAX_PER_EMAIL":"1"}}
+{"op":"check","ip":"10.0.0.1","email":"c@d.com","now":210.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"20","LOGIN_RATE_MAX_PER_IP":"1","LOGIN_RATE_MAX_PER_EMAIL":"1"}}
+{"op":"check","ip":"10.0.0.2","email":"a@b.com","now":210.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"20","LOGIN_RATE_MAX_PER_IP":"1","LOGIN_RATE_MAX_PER_EMAIL":"1"}}
+{"op":"reset","cap":4}
+{"op":"check","ip":"1.1.1.1","email":"u1@ex.com","now":100.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"5","LOGIN_RATE_MAX_PER_EMAIL":"5"}}
+{"op":"check","ip":"2.2.2.2","email":"u2@ex.com","now":105.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"5","LOGIN_RATE_MAX_PER_EMAIL":"5"}}
+{"op":"keys"}
+{"op":"check","ip":"3.3.3.3","email":"u3@ex.com","now":108.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"5","LOGIN_RATE_MAX_PER_EMAIL":"5"}}
+{"op":"keys"}
+{"op":"check","ip":"4.4.4.4","email":"u4@ex.com","now":120.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"5","LOGIN_RATE_MAX_PER_EMAIL":"5"}}
+{"op":"keys"}
+{"op":"check","ip":"5.5.5.5","email":"u5@ex.com","now":125.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"5","LOGIN_RATE_MAX_PER_EMAIL":"5"}}
+{"op":"check","ip":"6.6.6.6","email":"u6@ex.com","now":130.0,"env":{"LOGIN_RATE_WINDOW_SECONDS":"10","LOGIN_RATE_MAX_PER_IP":"5","LOGIN_RATE_MAX_PER_EMAIL":"5"}}
+{"op":"keys"}
+{"op":"reset","cap":10000}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1000.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1000.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1001.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1001.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1002.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1002.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1003.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1003.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1004.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1004.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1005.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1005.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1006.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1006.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1007.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1007.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1008.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1008.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1009.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1009.5}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1010.0}
+{"op":"check","ip":"192.0.2.1","email":"smoke@ex.com","now":1010.5}

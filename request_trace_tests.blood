@@ -1,0 +1,31 @@
+/// Unit tests for `request_trace.blood`.
+namespace request_trace_tests
+
+test "RequestTrace accumulates repeated marks, formats Server-Timing, and seals only log (UB-117a)" {
+    let tr = request_trace.RequestTrace.new(10.0, "supreme-spark")
+    let e1 = tr.mark("auth", 10.002)
+    let e2 = tr.mark("persist", 10.005)
+    let e3 = tr.mark("persist", 10.010)
+    assert e1 > 1.9 && e1 < 2.1
+    assert e2 > 2.9 && e2 < 3.1
+    assert e3 > 4.9 && e3 < 5.1
+    assert tr.stages.len() == 2
+    assert tr.server_timing(10.012) == "auth;dur=2.0, persist;dur=8.0, total;dur=12.0"
+
+    tr.lane = "stealth-webhook"
+    tr.provider = "ghost_gemini"
+    let log1 = tr.emit_log(10.012)
+    assert log1 == Option.Some("chat_timing model=supreme-spark lane=stealth-webhook provider=ghost_gemini auth_ms=2 persist_ms=8 total_ms=12")
+    assert tr.emit_log(10.020) is .None
+    // UB-117(a): mark still records after finish!
+    let _ = tr.mark("route", 10.025)
+    assert tr.stages.len() == 3
+}
+
+test "sanitize_stage_name matches Python isalnum parity including Unicode (UB-117b)" {
+    assert request_trace.sanitize_stage_name("a b;c,d-e_f") == "abcd-e_f"
+    assert request_trace.sanitize_stage_name("!!!") == "stage"
+    assert request_trace.sanitize_stage_name("") == "stage"
+    assert request_trace.sanitize_stage_name("α_β-1") == "α_β-1"
+    assert request_trace.sanitize_stage_name("বাংলা") == "বল"
+}
