@@ -1,0 +1,122 @@
+/// Unit tests for the capability_registry port. Expected values come from the upstream Python reference.
+namespace capability_registry
+
+priv fn mk(move id: str, move sig: str, st: LifecycleState) -> Capability {
+    Capability {
+        capability_id: id,
+        name: "name-${id}",
+        purpose: "purpose-${id}",
+        version: "0.1.0",
+        signature: sig,
+        category: "general",
+        execution_method: "in_process",
+        security_level: "standard",
+        lifecycle_state: st,
+        runtime_tier: .WARM,
+        source: "internal",
+        owner: "system",
+        tenant_id: .None,
+        created_at: "t0",
+        updated_at: "t0",
+        promoted_at: .None,
+        archived_at: .None,
+    }
+}
+
+priv fn reg_ok(mut r: Registry, move c: Capability) -> bool {
+    try {
+        Registry.register(mut r, move c)?
+        true
+    } catch {
+        CapabilityError { .. } => false,
+    }
+}
+
+priv fn promote_fails(mut r: Registry, id: str, now: str) -> bool {
+    try {
+        Registry.promote(mut r, id, now)?
+        false
+    } catch {
+        CapabilityError { .. } => true,
+    }
+}
+
+priv fn delete_errs(mut r: Registry, id: str) -> bool {
+    try {
+        Registry.delete(mut r, id)?
+        false
+    } catch {
+        CapabilityError { .. } => true,
+    }
+}
+
+priv fn opt_eq(v: Option<str>, s: str) -> bool {
+    match v {
+        .Some(x) => x == s,
+        .None => false,
+    }
+}
+
+priv fn is_none(r: Registry, id: str) -> bool {
+    match Registry.get(r, id) {
+        .Some(_c) => false,
+        .None => true,
+    }
+}
+
+priv fn tr(mut r: Registry, id: str, to: LifecycleState, now: str) -> str {
+    try {
+        let c = Registry.transition(mut r, id, to, now)?
+        LifecycleState.as_str(c.lifecycle_state)
+    } catch {
+        CapabilityError { .. } => "err",
+    }
+}
+
+test "a duplicate signature and a duplicate id are both rejected" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("c1", "sig.a", .IDEA))
+    assert !reg_ok(mut r, mk("c2", "sig.a", .IDEA))
+    assert !reg_ok(mut r, mk("c1", "sig.b", .IDEA))
+    assert reg_ok(mut r, mk("c3", "sig.c", .IDEA))
+}
+
+test "only the table's transitions are legal" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("c1", "sig.a", .IDEA))
+    assert tr(mut r, "c1", .ACTIVE, "t1") == "err"
+    assert tr(mut r, "c1", .PROPOSED, "t2") == "PROPOSED"
+    assert tr(mut r, "c1", .ACTIVE, "t3") == "err"
+    assert tr(mut r, "c1", .APPROVAL_PENDING, "t4") == "APPROVAL_PENDING"
+}
+
+test "promote needs MEASURED or ACTIVE and moves the tier to HOT" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("c1", "sig.a", .IDEA))
+    assert tr(mut r, "c1", .PROPOSED, "t1") == "PROPOSED"
+    assert promote_fails(mut r, "c1", "t2")
+    assert reg_ok(mut r, mk("c2", "sig.b", .MEASURED))
+    let p = Registry.promote(mut r, "c2", "t3")?
+    assert RuntimeTier.as_str(p.runtime_tier) == "HOT"
+    assert p.updated_at == "t3"
+}
+
+test "archived capabilities keep archived_at after going back to IDEA (UB-020)" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("c1", "sig.a", .DEPRECATED))
+    let a = Registry.archive(mut r, "c1", "t5")?
+    assert opt_eq(a.archived_at, "t5")
+    assert tr(mut r, "c1", .IDEA, "t6") == "IDEA"
+    assert !is_none(r, "c1")
+}
+
+test "delete needs ARCHIVED and reports unknown ids as false" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("c1", "sig.a", .ACTIVE))
+    assert delete_errs(mut r, "c1")
+    assert Registry.delete(mut r, "nope")? == false
+    assert reg_ok(mut r, mk("c2", "sig.b", .DEPRECATED))
+    Registry.archive(mut r, "c2", "t7")?
+    assert Registry.delete(mut r, "c2")? == true
+    assert is_none(r, "c2")
+}

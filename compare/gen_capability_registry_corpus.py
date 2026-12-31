@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Generates compare/corpus/capability_registry.txt (committed, deterministic).
+
+Every (from, to) lifecycle pair gets its own capability, so legal and illegal transitions are checked
+independently of earlier ops. Then: promote and archive per state, delete per state, signature dedup,
+tenant values, invalid enum names, unknown ids, and a few full lifecycle chains.
+Format: see compare/run_capability_registry_python.py and capability_registry_harness.blood.
+"""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATES = [
+    "IDEA", "DISCOVERED", "PROPOSED", "APPROVAL_PENDING", "APPROVED", "BUILDING",
+    "VALIDATING", "ACTIVE", "MEASURED", "DEPRECATED", "ARCHIVED", "BLOCKED",
+]
+TIERS = ["HOT", "WARM", "COLD"]
+T0 = "2026-01-01T00:00:00+00:00"
+
+
+def ts(i: int) -> str:
+    return f"2026-02-{i:02d}T10:00:00+00:00"
+
+
+ops: list[str] = []
+clock = [1]
+
+
+def now() -> str:
+    clock[0] += 1
+    return ts(clock[0] % 28 + 1)
+
+
+def reg(cid, sig, state, tier="WARM", tenant="-"):
+    ops.append("\t".join(["reg", cid, sig, state, tier, tenant, T0]))
+
+
+# 1. every (from, to) transition on its own capability
+for i, s in enumerate(STATES):
+    for j, t in enumerate(STATES):
+        cid = f"tr{i:02d}{j:02d}"
+        reg(cid, f"sig.tr.{i}.{j}", s)
+        ops.append(f"trans\t{cid}\t{t}\t{now()}")
+        ops.append(f"get\t{cid}")
+
+# 2. promote and archive per starting state
+for i, s in enumerate(STATES):
+    for tier in TIERS:
+        cid = f"pr{i:02d}{TIERS.index(tier)}"
+        reg(cid, f"sig.pr.{i}.{tier}", s, tier)
+        ops.append(f"promote\t{cid}\t{now()}")
+        ops.append(f"get\t{cid}")
+    cid = f"ar{i:02d}"
+    reg(cid, f"sig.ar.{i}", s)
+    ops.append(f"archive\t{cid}\t{now()}")
+    ops.append(f"get\t{cid}")
+
+# 3. delete per starting state (only ARCHIVED may be deleted)
+for i, s in enumerate(STATES):
+    cid = f"dl{i:02d}"
+    reg(cid, f"sig.dl.{i}", s)
+    ops.append(f"delete\t{cid}")
+    ops.append(f"get\t{cid}")
+    ops.append(f"delete\t{cid}")
+
+# 4. signature dedup: duplicate signature rejected, lookup returns the first owner
+reg("dup1", "sig.shared", "IDEA")
+reg("dup2", "sig.shared", "ACTIVE")
+ops.append("sig\tsig.shared")
+ops.append("sig\tsig.missing")
+ops.append("get\tdup2")
+
+# 5. duplicate capability id rejected; invalid enum names rejected
+reg("dupid", "sig.dupid.a", "IDEA")
+reg("dupid", "sig.dupid.b", "IDEA")
+reg("badstate", "sig.bad.state", "idea")
+reg("badstate2", "sig.bad.state2", "BOGUS")
+reg("badtier", "sig.bad.tier", "IDEA", tier="HOTTEST")
+ops.append("get\tbadstate")
+ops.append("get\tbadtier")
+
+# 6. unknown ids
+ops.append(f"trans\tnope\tPROPOSED\t{now()}")
+ops.append(f"promote\tnope\t{now()}")
+ops.append(f"archive\tnope\t{now()}")
+ops.append("delete\tnope")
+ops.append("get\tnope")
+ops.append("sig\tnope")
+
+# 7. tenant values and a bad target name
+reg("tn1", "sig.tn.1", "MEASURED", "HOT", "tenant-a")
+reg("tn2", "sig.tn.2", "IDEA", "COLD", "-")
+ops.append(f"promote\ttn1\t{now()}")
+ops.append("get\ttn1")
+ops.append("get\ttn2")
+ops.append(f"trans\ttn2\tBOGUS\t{now()}")
+
+# 8. full lifecycle chains, including a re-activation from ARCHIVED back to IDEA
+chain = ["IDEA", "PROPOSED", "APPROVAL_PENDING", "APPROVED", "BUILDING", "VALIDATING", "ACTIVE", "MEASURED"]
+reg("ch1", "sig.ch.1", "IDEA")
+for t in chain[1:]:
+    ops.append(f"trans\tch1\t{t}\t{now()}")
+ops.append(f"promote\tch1\t{now()}")
+ops.append(f"trans\tch1\tDEPRECATED\t{now()}")
+ops.append(f"archive\tch1\t{now()}")
+ops.append(f"trans\tch1\tIDEA\t{now()}")
+ops.append("get\tch1")
+ops.append("delete\tch1")
+
+# 9. blocked path with recovery
+reg("bl1", "sig.bl.1", "APPROVED")
+ops.append(f"trans\tbl1\tBLOCKED\t{now()}")
+ops.append(f"trans\tbl1\tPROPOSED\t{now()}")
+ops.append(f"trans\tbl1\tARCHIVED\t{now()}")
+ops.append(f"trans\tbl1\tIDEA\t{now()}")
+ops.append("get\tbl1")
+
+with open(os.path.join(HERE, "corpus", "capability_registry.txt"), "w", encoding="utf-8") as f:
+    f.write("\n".join(ops) + "\n")
+print(f"wrote {len(ops)} ops")
