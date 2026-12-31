@@ -28,7 +28,39 @@ def pick(pool):
     return pool[rng.randrange(len(pool))]
 
 
+ENV_NAMES = ["ENV", "TESTING", "ADMIN_AUTHORIZED", "AUTOFIX_AUTHORIZED", "SUPABASE_URL",
+             "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY", "DATABASE_URL"]
+ENV_VALUES = ["production", "Production", "staging", "test", "TRUE", "True", "1", "yes", "no", "0", "",
+              "  true  ", "   ", "  production", "https://x.supabase.co//", "https://x.supabase.co/",
+              " svc-key ", "postgres://u@h/db", " postgres://u@h/db ", " x/ ", "/"]
+
+
+def env_op_line():
+    r = rng.random()
+    if r < 0.30:
+        return f"set\t{pick(ENV_NAMES)}\t{pick(ENV_VALUES)}"
+    if r < 0.36:
+        return f"unset\t{pick(ENV_NAMES)}"
+    if r < 0.44:
+        return f"pytest\t{rng.randrange(2)}"
+    if r < 0.52:
+        return f"settings\t{rng.randrange(2)}\t{rng.randrange(2)}"
+    if r < 0.62:
+        return "is_test"
+    if r < 0.72:
+        return "is_admin"
+    if r < 0.80:
+        return "is_autofix"
+    if r < 0.88:
+        return "supa_url"
+    if r < 0.94:
+        return "supa_key"
+    return "db_url"
+
+
 def op_line():
+    if rng.random() < 0.4:
+        return env_op_line()
     r = rng.random()
     if r < 0.25:
         name = pick(NAME_POOL)
@@ -70,6 +102,15 @@ def main():
         "ip\t10.0.0.1\t1.2.3.4\t2",
         "ip\t-\t1.2.3.4, 5.6.7.8\t1",
         "ip\t10.0.0.1\t-\t1",
+    ]
+    ops += [
+        "pytest\t0", "settings\t0\t0", "is_test", "is_admin", "is_autofix", "supa_url", "supa_key", "db_url",
+        "set\tENV\tproduction", "is_test", "pytest\t1", "set\tENV\ttest", "is_test", "unset\tENV", "is_test",
+        "pytest\t0", "set\tADMIN_AUTHORIZED\tyes", "is_admin", "set\tADMIN_AUTHORIZED\t", "is_admin",
+        "settings\t1\t0", "is_admin", "is_autofix", "unset\tADMIN_AUTHORIZED", "is_admin",
+        "set\tSUPABASE_URL\t   ", "supa_url", "set\tSUPABASE_URL\t https://a.b/ ", "supa_url",
+        "set\tSUPABASE_SERVICE_ROLE_KEY\t  ", "set\tSUPABASE_SERVICE_KEY\t legacy ", "supa_key",
+        "set\tDATABASE_URL\t  postgres://h/d  ", "db_url",
     ]
     ops += [op_line() for _ in range(N)]
     sys.stdout.write("\n".join(ops) + "\n")

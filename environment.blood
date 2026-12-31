@@ -1,0 +1,90 @@
+/// Port of `apps/core/utils/environment.py` (supremeai @ 9d5065c).
+///
+/// Explicit inputs replace the process state upstream reads:
+/// - the environment is the `utils_env.Env` table (upstream: `os.environ`);
+/// - `pytest_loaded` replaces `"pytest" in sys.modules`;
+/// - `settings_admin` / `settings_autofix` replace `getattr(settings, ..., False)` (`core.config.settings`).
+/// Out of slice: the `sys.modules` aliasing at import time.
+namespace environment
+
+/// `value.strip().lower() in ("true", "1", "yes")`.
+priv fn truthy_flag(v: str) -> bool {
+    let raw = v.trim()
+    let t = raw.lower()
+    t == "true" || t == "1" || t == "yes"
+}
+
+/// `value.lower() in {"1", "true", "yes"}` (no strip, as upstream TESTING check).
+priv fn testing_flag(v: str) -> bool {
+    let t = v.lower()
+    t == "1" || t == "true" || t == "yes"
+}
+
+/// `is_test_environment()`.
+pub fn is_test_environment(env: utils_env.Env, pytest_loaded: bool) -> bool {
+    let raw_env = utils_env.Env.get_or_empty(env, "ENV")
+    let e = raw_env.lower()
+    if e == "production" || e == "staging" {
+        return false
+    }
+    if pytest_loaded {
+        return true
+    }
+    let raw_testing = utils_env.Env.get_or_empty(env, "TESTING")
+    testing_flag(raw_testing)
+}
+
+/// `is_admin_authorized()`: `ADMIN_AUTHORIZED` when set (even if empty), otherwise the settings value.
+pub fn is_admin_authorized(env: utils_env.Env, settings_admin: bool) -> bool {
+    match utils_env.Env.get(env, "ADMIN_AUTHORIZED") {
+        .Some(v) => truthy_flag(v),
+        .None => settings_admin,
+    }
+}
+
+/// `is_autofix_authorized()`: `AUTOFIX_AUTHORIZED` when set (even if empty), otherwise the settings value.
+pub fn is_autofix_authorized(env: utils_env.Env, settings_autofix: bool) -> bool {
+    match utils_env.Env.get(env, "AUTOFIX_AUTHORIZED") {
+        .Some(v) => truthy_flag(v),
+        .None => settings_autofix,
+    }
+}
+
+/// `_read_env(*names)`: the first name whose raw value is non-empty, stripped. A whitespace-only value counts
+/// as set and yields "" (upstream checks truthiness before stripping). Unset everywhere gives "".
+priv fn read_env(env: utils_env.Env, names: Vec<str>) -> str {
+    let i: u64 = 0
+    while i < names.len() {
+        match utils_env.Env.get(env, names[i].clone()) {
+            .Some(v) => {
+                if v != "" {
+                    return v.trim().clone()
+                }
+            },
+            .None => {},
+        }
+        i = i + 1
+    }
+    ""
+}
+
+/// `supabase_url()`: `SUPABASE_URL`, stripped, no trailing `/`.
+pub fn supabase_url(env: utils_env.Env) -> str {
+    let names: Vec<str> = []
+    names.push("SUPABASE_URL")
+    let raw = read_env(env, names)
+    utils_env.rstrip_slash(raw)
+}
+
+/// `supabase_service_key()`: `SUPABASE_SERVICE_ROLE_KEY`, else legacy `SUPABASE_SERVICE_KEY`.
+pub fn supabase_service_key(env: utils_env.Env) -> str {
+    let names: Vec<str> = []
+    names.push("SUPABASE_SERVICE_ROLE_KEY")
+    names.push("SUPABASE_SERVICE_KEY")
+    read_env(env, names)
+}
+
+/// `database_url()`: raw `DATABASE_URL` (not stripped), "" when unset.
+pub fn database_url(env: utils_env.Env) -> str {
+    utils_env.Env.get_or_empty(env, "DATABASE_URL")
+}
