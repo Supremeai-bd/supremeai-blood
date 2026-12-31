@@ -38,19 +38,32 @@ test "unknown and near-miss operation names are unknown" {
     assert cat_name("manifest") == "none"
 }
 
+priv fn forecast_signal_is(tokens: [str], want: str) -> bool {
+    match call("forecast_capability", tokens) {
+        .Forecast(s) => opt_eq(s, want),
+        _ => false,
+    }
+}
+
+priv fn correlate_ref_is(tokens: [str], want: str) -> bool {
+    match call("correlate_error", tokens) {
+        .Correlate(r) => opt_eq(r, want),
+        _ => false,
+    }
+}
+
 test "forecast and correlate pass their argument through, and None when absent" {
-    match call("forecast_capability", ["signal=gpu"]) {
-        .Forecast(s) => assert opt_eq(s, "gpu"),
-        _ => assert false,
+    assert forecast_signal_is(["signal=gpu"], "gpu")
+    assert !forecast_signal_is([], "gpu")
+    assert correlate_ref_is(["error_ref=E1"], "E1")
+}
+
+test "an absent forecast signal is None, not an empty string" {
+    let absent = match call("forecast_capability", []) {
+        .Forecast(s) => s.is_none(),
+        _ => false,
     }
-    match call("forecast_capability", []) {
-        .Forecast(s) => assert s is .None,
-        _ => assert false,
-    }
-    match call("correlate_error", ["error_ref=E1"]) {
-        .Correlate(r) => assert opt_eq(r, "E1"),
-        _ => assert false,
-    }
+    assert absent
 }
 
 test "categories and the sorted manifest match the upstream tables" {

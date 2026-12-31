@@ -31,10 +31,15 @@ priv fn opt_or_null(move v: Option<str>) -> str {
     }
 }
 
-priv fn tokens_from(f: [str], from: u64) -> Vec<str> {
+/// The tokens after the first `from` fields. Consumes the split line, so no element is cloned in the loop.
+priv fn tokens_from(move f: Vec<str>, from: u64) -> Vec<str> {
     let out: Vec<str> = []
-    for i in from..f.len() {
-        out.push(f[i].clone())
+    let i: u64 = 0
+    for x in move f {
+        if i >= from {
+            out.push(move x)
+        }
+        i = i + 1
     }
     out
 }
@@ -62,7 +67,7 @@ priv fn run(text: str) -> str {
                 out.push("observe=${obs} analyze=${ana} act=${act}")
             } else if op == "call" {
                 let name = f[1].clone()
-                let o = mcp_skeleton.call(name.clone(), tokens_from(f, 2))
+                let o = mcp_skeleton.call(name, tokens_from(move f, 2))
                 out.push(render(name, o))
             } else {
                 out.push("err")
