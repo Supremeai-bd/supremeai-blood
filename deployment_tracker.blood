@@ -152,7 +152,7 @@ pub fn DeploymentTracker.start(t: DeploymentTracker, deployment_id: str, resourc
 
 /// `finish`: sets status, health, rollback, and replaces the artifacts; updated and completed are `now`.
 /// An unknown id changes nothing.
-pub fn DeploymentTracker.finish(mut t: DeploymentTracker, deployment_id: str, status: DeploymentStatus, health: Option<str>, rollback: Option<str>, artifacts: Vec<str>, now: u64) -> DeploymentTracker {
+pub fn DeploymentTracker.finish(t: DeploymentTracker, deployment_id: str, status: DeploymentStatus, health: Option<str>, rollback: Option<str>, artifacts: Vec<str>, now: u64) -> DeploymentTracker {
     let out: Vec<DeploymentRecord> = []
     let i: u64 = 0
     while i < t.records.len() {
