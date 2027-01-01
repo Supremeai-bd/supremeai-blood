@@ -650,7 +650,7 @@ pub struct CustomerValidationResult {
     pub token_limit: i64,
     pub connected_repos: i64,
     pub github_handle: Option<str>,
-    pub region: Option<str>,
+    pub cust_region: Option<str>,
     pub is_developer_eligible: bool,
 }
 
@@ -658,7 +658,7 @@ priv fn cust_err() -> CustomerValidationResult {
     CustomerValidationResult {
         ok: false, name: "", email: "", tier: "", status: "", mrr: 0.0,
         tokens_used: 0, token_limit: 0, connected_repos: 0,
-        github_handle: Option.None, region: Option.None, is_developer_eligible: false,
+        github_handle: Option.None, cust_region: Option.None, is_developer_eligible: false,
     }
 }
 
@@ -772,7 +772,7 @@ pub fn validate_customer_fields(payload: std.json.Value) -> CustomerValidationRe
         .None => Option.None,
     }
 
-    let region: Option<str> = match obj_get(payload, "region") {
+    let cust_region: Option<str> = match obj_get(payload, "region") {
         .Some(v) => match v {
             .Null => Option.None,
             .Str { value } => {
@@ -804,7 +804,7 @@ pub fn validate_customer_fields(payload: std.json.Value) -> CustomerValidationRe
         token_limit: token_limit,
         connected_repos: connected_repos,
         github_handle: github_handle,
-        region: region,
+        cust_region: cust_region,
         is_developer_eligible: is_dev,
     }
 }
