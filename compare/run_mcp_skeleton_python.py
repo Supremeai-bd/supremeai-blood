@@ -3,44 +3,90 @@
 
 The copy is reference/python/adaptive_engine/mcp_skeleton.py. Stubbed here (not under test in this slice):
 - `adaptive_engine._store` (governance's SQLite helpers): a no-op connection, as in the governance driver.
-- The registries the skeleton stores in `__init__` (resource, capability, health, deployment) and
-  `adaptive_engine.correlation.current_correlation`: inert objects. This slice never calls their methods.
+- The resource, health and deployment registries, and `adaptive_engine.correlation.current_correlation`: inert
+  objects. The capability registry is the real upstream module on a real in-memory SQLite table: the
+  registry-backed OBSERVE/ANALYZE handlers (get_capabilities, find_capability, detect_capability_gap) run for real.
+- Ties in search order: the corpus gives every capability a distinct usage_count, so the order is total. The
+  driver reports any tie on stderr (UB-158 would make the order depend on SQLite).
 - `adaptive_engine.governance` is the real upstream module. ACT operations reach its `authorize` call with
   keyword arguments it does not accept (UB-016), so the TypeError is the real behaviour.
 Script lines: see mcp_skeleton_harness.blood. One output line per op.
 """
 import asyncio
+import json
 import os
+import sqlite3
 import sys
 import types
+from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "reference", "python"))
 
 
-class _NoopConn:
-    def execute(self, *a, **k):
-        return self
-
-    def fetchall(self):
-        return []
-
-    def commit(self):
-        pass
+# --- pydantic shim (the capability registry uses BaseModel and Field) ---------------------------
+_MISSING = object()
 
 
-class _NoopCtx:
-    def __enter__(self):
-        return _NoopConn()
+class _FieldInfo:
+    def __init__(self, default=_MISSING, default_factory=None):
+        self.default = default
+        self.default_factory = default_factory
 
-    def __exit__(self, *exc):
-        return False
+
+def _Field(default=_MISSING, *, default_factory=None, **_kw):
+    return _FieldInfo(default, default_factory)
+
+
+class _BaseModel:
+    def __init__(self, **kw):
+        anns = {}
+        for klass in reversed(type(self).__mro__):
+            anns.update(getattr(klass, "__annotations__", {}))
+        for name in anns:
+            if name in kw:
+                value = kw[name]
+            else:
+                d = getattr(type(self), name, _MISSING)
+                if isinstance(d, _FieldInfo):
+                    value = d.default_factory() if d.default_factory is not None else d.default
+                elif d is _MISSING:
+                    raise TypeError(f"missing field {name}")
+                else:
+                    value = d
+            setattr(self, name, value)
+
+    def model_dump(self):
+        return dict(vars(self))
+
+
+_pyd = types.ModuleType("pydantic")
+_pyd.BaseModel = _BaseModel
+_pyd.Field = _Field
+sys.modules["pydantic"] = _pyd
+
+# --- store: real in-memory SQLite shared by the capability registry (governance never reaches its SQL here)
+_conn = sqlite3.connect(":memory:")
+_conn.row_factory = sqlite3.Row
+
+
+@contextmanager
+def _get_conn():
+    yield _conn
+
+
+def _jdump(v):
+    return json.dumps(v)
+
+
+def _jload(s, default):
+    return json.loads(s) if s else default
 
 
 store = types.ModuleType("adaptive_engine._store")
-store.get_conn = lambda: _NoopCtx()
-store.jdump = lambda v: "{}"
-store.jload = lambda s, d: d
+store.get_conn = _get_conn
+store.jdump = _jdump
+store.jload = _jload
 sys.modules["adaptive_engine._store"] = store
 
 
@@ -62,7 +108,6 @@ def _current_correlation():
 
 
 for mod_name, attrs in {
-    "adaptive_engine.capability_registry": {"get_capability_registry": _inert_getter},
     "adaptive_engine.resource_registry": {"get_resource_registry": _inert_getter},
     "adaptive_engine.deployment_tracker": {"get_deployment_tracker": _inert_getter},
     "adaptive_engine.health_model": {"get_health_aggregator": _inert_getter},
@@ -74,7 +119,25 @@ for mod_name, attrs in {
     sys.modules[mod_name] = m
 
 from adaptive_engine import governance as _gov  # noqa: E402,F401  (upstream, unchanged)
+from adaptive_engine import capability_registry as C  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import mcp_skeleton as S  # noqa: E402  (upstream, unchanged)
+
+CLOCK = {"now": "1970-01-01T00:00:00+00:00"}
+
+
+class _Now:
+    def isoformat(self):
+        return CLOCK["now"]
+
+
+class _FakeDatetime:
+    @staticmethod
+    def now(tz=None):
+        return _Now()
+
+
+C.datetime = _FakeDatetime
+INSERTED: list[str] = []  # capability ids in insertion order since the last `new`
 
 
 def parse_args(tokens):
@@ -85,13 +148,46 @@ def parse_args(tokens):
     return out
 
 
+def _value(x):
+    return getattr(x, "value", x)
+
+
+def crow(d: dict) -> str:
+    """Capability row: ID|STATE|CATEGORY|USAGE|RATE_M|QUALITY_M (rate and quality rounded half up to thousandths)."""
+    rate_m = int(d["success_rate"] * 1000 + 0.5)
+    quality_m = int(d["quality_score"] * 1000 + 0.5)
+    return f"{d['capability_id']}|{_value(d['lifecycle_state'])}|{d['category']}|{d['usage_count']}|{rate_m}|{quality_m}"
+
+
+def check_order(rows: list[dict], op: str) -> None:
+    """The port orders by usage_count DESC, quality_score DESC. Report a tie or a mismatch on stderr."""
+    keys = [(-d["usage_count"], -d["quality_score"]) for d in rows]
+    for a, b in zip(keys, keys[1:]):
+        if a == b:
+            print(f"TIE in {op}", file=sys.stderr)
+    if op == "find_capability" and keys != sorted(keys):
+        print(f"ORDER MISMATCH in {op}", file=sys.stderr)
+
+
 def render(op: str, result) -> str:
     """Canonical one-line rendering of what `call` returned or raised."""
     if isinstance(result, BaseException):
         return f"exception={type(result).__name__} op={op}"
     if not result.get("ok"):
+        if result["error"] == "handler_error":
+            return f"ok=false error=handler_error detail={result['detail']} operation={op}"
         return f"ok=false error={result['error']} operation={result.get('operation', op)}"
     r = result["result"]
+    if op == "get_capabilities":
+        return f"ok=true op={op} category={result['category']} result={';'.join(crow(d) for d in r) or '-'}"
+    if op == "find_capability":
+        check_order(r, op)
+        return f"ok=true op={op} category={result['category']} result={';'.join(crow(d) for d in r) or '-'}"
+    if op == "detect_capability_gap":
+        check_order(r["candidates"], op)
+        cands = ";".join(crow(d) for d in r["candidates"]) or "-"
+        return (f"ok=true op={op} category={result['category']} result=gap_detected={str(r['gap_detected']).lower()} "
+                f"candidates={cands} rule={r['rule']}")
     if op == "forecast_capability":
         sig = "null" if r["signal"] is None else r["signal"]
         return (f"ok=true op={op} category={result['category']} result=forecast:{r['forecast']} "
@@ -116,6 +212,36 @@ def main() -> int:
             m = sk.manifest()
             out.append("observe=" + ",".join(m["observe"]) + " analyze=" + ",".join(m["analyze"])
                        + " act=" + ",".join(m["act"]))
+            continue
+        if op == "new":
+            # Empty the capability table (the singleton and the skeleton keep the same connection).
+            _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
+            INSERTED.clear()
+            out.append("ok")
+            continue
+        if op == "regx":
+            # regx <id> <signature> <state> <tier> <tenant|-> <now> <category> <owner>
+            _, cid, sig, state, tier, tenant, now, category, owner = f
+            CLOCK["now"] = now
+            cap = C.Capability(
+                capability_id=cid, name=f"name-{cid}", purpose=f"purpose-{cid}", signature=sig,
+                category=category, owner=owner,
+                lifecycle_state=C.CapabilityLifecycleState(state),
+                runtime_tier=C.CapabilityRuntimeTier(tier),
+                tenant_id=None if tenant == "-" else tenant,
+                created_at=now, updated_at=now,
+            )
+            S.get_capability_registry().register(cap)
+            INSERTED.append(cid)
+            out.append("ok")
+            continue
+        if op == "usage":
+            # usage <id> <success 0|1> <quality_delta in thousandths> <now>
+            _, cid, succ, delta_m, now = f
+            CLOCK["now"] = now
+            c = S.get_capability_registry().record_usage(cid, success=succ == "1", quality_delta=int(delta_m) / 1000)
+            out.append(f"{c.capability_id}|{c.usage_count}|{int(c.success_rate * 1000 + 0.5)}|"
+                       f"{int(c.quality_score * 1000 + 0.5)}|{c.updated_at}")
             continue
         if op != "call":
             out.append("err")

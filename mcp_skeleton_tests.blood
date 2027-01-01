@@ -80,3 +80,137 @@ test "categories and the sorted manifest match the upstream tables" {
     assert cat_name("restart") == "act"
     assert manifest_csv(.ANALYZE) == "analyze_resource_usage,correlate_error,detect_capability_gap,find_capability,forecast_capability,trace_dependency"
 }
+
+priv fn cap_of(move id: str, move sig: str, st: capability_registry.LifecycleState, move cat: str, move created: str) -> capability_registry.Capability {
+    capability_registry.Capability {
+        capability_id: id.clone(),
+        name: "name-${id}",
+        purpose: "purpose-${id}",
+        version: "0.1.0",
+        signature: sig,
+        category: cat,
+        execution_method: "in_process",
+        security_level: "standard",
+        lifecycle_state: st,
+        runtime_tier: .WARM,
+        source: "internal",
+        owner: "sys",
+        tenant_id: .None,
+        created_at: created.clone(),
+        updated_at: created,
+        promoted_at: .None,
+        archived_at: .None,
+        usage_count: 0,
+        successes: 0,
+        quality_milli: 0,
+    }
+}
+
+priv fn put_ok(mut r: capability_registry.Registry, move c: capability_registry.Capability) -> bool {
+    try {
+        capability_registry.Registry.register(mut r, move c)?
+        true
+    } catch {
+        capability_registry.CapabilityError { .. } => false,
+    }
+}
+
+priv fn use_(mut r: capability_registry.Registry, id: str, success: bool, delta: i64, now: str) -> capability_registry.Capability {
+    try {
+        capability_registry.Registry.record_usage(mut r, id, success, delta, now)?
+    } catch {
+        capability_registry.CapabilityError { .. } => cap_of("err", "err", .IDEA, "", ""),
+    }
+}
+
+/// The parity corpus fixture: A (ACTIVE, tool, created 10:01), B (MEASURED, agent, 10:02), C (IDEA, tool, 10:03).
+/// B has two uses (one success, quality +100); A has one success.
+priv fn fixture() -> capability_registry.Registry {
+    let r = capability_registry.Registry.empty()
+    assert put_ok(mut r, cap_of("A", "msig.a.01", .ACTIVE, "tool", "2026-08-01T10:01:00+00:00"))
+    assert put_ok(mut r, cap_of("B", "msig.a.02", .MEASURED, "agent", "2026-08-01T10:02:00+00:00"))
+    assert put_ok(mut r, cap_of("C", "msig.b.03", .IDEA, "tool", "2026-08-01T10:03:00+00:00"))
+    let _u1 = use_(mut r, "B", true, 0, "2026-08-02T00:00:00+00:00")
+    let _u2 = use_(mut r, "B", false, 100, "2026-08-02T00:00:01+00:00")
+    let _u3 = use_(mut r, "A", true, 0, "2026-08-02T00:00:02+00:00")
+    r
+}
+
+priv fn ids(move v: Vec<capability_registry.Capability>) -> str {
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        acc = "${acc}${v[i].clone().capability_id},"
+        i = i + 1
+    }
+    acc
+}
+
+priv fn listed_ids(move o: RegistryOutcome) -> str {
+    match o {
+        .Listed(v) => ids(v),
+        .Found(v) => ids(v),
+        _ => "?",
+    }
+}
+
+priv fn gap_empty(move o: RegistryOutcome) -> bool {
+    match o {
+        .Gap(v) => v.len() == 0,
+        _ => false,
+    }
+}
+
+priv fn handler_error_is(move o: RegistryOutcome, detail: str) -> bool {
+    match o {
+        .HandlerError(d) => d == detail,
+        _ => false,
+    }
+}
+
+test "get_capabilities lists newest first and applies the state, category and LIMIT filters" {
+    let r = fixture()
+    assert listed_ids(call_registry(r, "get_capabilities", [])) == "C,B,A,"
+    assert listed_ids(call_registry(r, "get_capabilities", ["state=ACTIVE"])) == "A,"
+    assert listed_ids(call_registry(r, "get_capabilities", ["state="])) == "C,B,A,"
+    assert listed_ids(call_registry(r, "get_capabilities", ["limit=1"])) == "C,"
+    assert listed_ids(call_registry(r, "get_capabilities", ["category=tool", "limit=-1"])) == "C,A,"
+}
+
+test "find_capability ranks by usage, keeps ACTIVE and MEASURED only, and honours LIMIT" {
+    let r = fixture()
+    assert listed_ids(call_registry(r, "find_capability", ["requirement=name"])) == "B,A,"
+    assert listed_ids(call_registry(r, "find_capability", ["requirement=name", "limit=1"])) == "B,"
+    assert listed_ids(call_registry(r, "find_capability", ["requirement=zzz"])) == ""
+    assert listed_ids(call_registry(r, "find_capability", ["requirement=name", "signature_hint=MSIG.A"])) == "B,A,"
+    assert listed_ids(call_registry(r, "find_capability", ["requirement=name", "category_hint=tool"])) == "A,"
+}
+
+test "find_capability and detect_capability_gap need a requirement (handler_error)" {
+    let r = fixture()
+    assert handler_error_is(call_registry(r, "find_capability", []), "'requirement'")
+    assert handler_error_is(call_registry(r, "detect_capability_gap", []), "'requirement'")
+}
+
+test "detect_capability_gap reports a gap only when nothing matches" {
+    let r = fixture()
+    assert !gap_empty(call_registry(r, "detect_capability_gap", ["requirement=name"]))
+    assert gap_empty(call_registry(r, "detect_capability_gap", ["requirement=zzz"]))
+}
+
+test "usage counts and the success rate reach the registry rows the handlers return" {
+    let r = fixture()
+    let ok = match call_registry(r, "find_capability", ["requirement=name"]) {
+        .Found(v) => v[0].usage_count == 2 && v[0].quality_milli == 100 && capability_registry.Capability.success_rate_milli(v[0].clone()) == 500,
+        _ => false,
+    }
+    assert ok
+}
+
+test "the registry outcome for an unknown op is out of slice" {
+    let r = fixture()
+    assert match call_registry(r, "list_resources", []) {
+        .OutOfSlice => true,
+        _ => false,
+    }
+}

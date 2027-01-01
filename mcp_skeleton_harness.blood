@@ -1,9 +1,15 @@
 /// Parity harness for the mcp_skeleton port. Script lines (TAB-separated), one output line each:
 ///   manifest                          -> observe=... analyze=... act=...  (sorted, comma-separated)
+///   new                               -> ok (empty capability registry)
+///   regx<TAB>ID<TAB>SIG<TAB>STATE<TAB>TIER<TAB>TENANT|-<TAB>NOW<TAB>CATEGORY<TAB>OWNER -> ok
+///   usage<TAB>ID<TAB>SUCCESS 0|1<TAB>QUALITY_DELTA_MILLI<TAB>NOW -> ID|USAGE|RATE_MILLI|QUALITY_MILLI|UPDATED
 ///   call<TAB>OP<TAB>K=V<TAB>...       -> ok=false error=unknown_operation operation=OP
 ///                                        | exception=TypeError op=OP        (every ACT operation, UB-016)
 ///                                        | ok=true op=forecast_capability ...
 ///                                        | ok=true op=correlate_error ...
+///                                        | ok=true op=get_capabilities|find_capability|detect_capability_gap ...
+///                                          rows: ID|STATE|CATEGORY|USAGE|RATE_MILLI|QUALITY_MILLI, joined by ";" or "-"
+///                                        | ok=false error=handler_error detail='requirement' operation=OP
 /// Argument tokens are `K=V` with a non-empty K. Format matches `compare/run_mcp_skeleton_python.py`.
 namespace mcp_skeleton_harness
 
@@ -44,6 +50,111 @@ priv fn tokens_from(move f: Vec<str>, from: u64) -> Vec<str> {
     out
 }
 
+priv fn inum(s: str) -> i64 {
+    std.num.parse_i64(s) ?? 0
+}
+
+priv fn unum(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn state_of(s: str) -> capability_registry.LifecycleState {
+    match capability_registry.LifecycleState.parse(s) {
+        .Some(x) => x,
+        .None => .IDEA,
+    }
+}
+
+priv fn tier_of(s: str) -> capability_registry.RuntimeTier {
+    match capability_registry.RuntimeTier.parse(s) {
+        .Some(x) => x,
+        .None => .WARM,
+    }
+}
+
+priv fn op_regx(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let tenant: Option<str> = .None
+    if f[5] != "-" {
+        tenant = .Some(f[5].clone())
+    }
+    let now = f[6].clone()
+    let c = capability_registry.Capability {
+        capability_id: f[1].clone(),
+        name: "name-${f[1]}",
+        purpose: "purpose-${f[1]}",
+        version: "0.1.0",
+        signature: f[2].clone(),
+        category: f[7].clone(),
+        execution_method: "in_process",
+        security_level: "standard",
+        lifecycle_state: state_of(f[3].clone()),
+        runtime_tier: tier_of(f[4].clone()),
+        source: "internal",
+        owner: f[8].clone(),
+        tenant_id: tenant,
+        created_at: now.clone(),
+        updated_at: now,
+        promoted_at: .None,
+        archived_at: .None,
+        usage_count: 0,
+        successes: 0,
+        quality_milli: 0,
+    }
+    capability_registry.Registry.register(mut reg, move c)?
+    "ok"
+}
+
+priv fn metric_row(c: capability_registry.Capability) -> str {
+    let rate = capability_registry.Capability.success_rate_milli(c.clone())
+    "${c.capability_id}|${c.usage_count}|${rate}|${c.quality_milli}|${c.updated_at}"
+}
+
+priv fn op_usage(mut reg: capability_registry.Registry, f: [str]) -> str fails { capability_registry.CapabilityError } {
+    let c = capability_registry.Registry.record_usage(mut reg, f[1].clone(), f[2] == "1", inum(f[3].clone()), f[4].clone())?
+    metric_row(c)
+}
+
+/// Capability row of the registry handlers: ID|STATE|CATEGORY|USAGE|RATE_MILLI|QUALITY_MILLI.
+priv fn crow(c: capability_registry.Capability) -> str {
+    let st = capability_registry.LifecycleState.as_str(c.lifecycle_state)
+    let rate = capability_registry.Capability.success_rate_milli(c.clone())
+    "${c.capability_id}|${st}|${c.category}|${c.usage_count}|${rate}|${c.quality_milli}"
+}
+
+priv fn rows_text(v: Vec<capability_registry.Capability>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        let t = crow(v[i].clone())
+        if i == 0 {
+            acc = t
+        } else {
+            acc = "${acc};${t}"
+        }
+        i = i + 1
+    }
+    acc
+}
+
+priv fn render_registry(op: str, move o: mcp_skeleton.RegistryOutcome) -> str {
+    match o {
+        .Listed(rows) => "ok=true op=${op} category=observe result=${rows_text(rows)}",
+        .Found(rows) => "ok=true op=${op} category=analyze result=${rows_text(rows)}",
+        .Gap(rows) => {
+            let gap_text = "false"
+            if rows.len() == 0 {
+                gap_text = "true"
+            }
+            "ok=true op=${op} category=analyze result=gap_detected=${gap_text} candidates=${rows_text(rows)} rule=REUSE > ADAPT > EXTEND > CREATE"
+        },
+        .HandlerError(d) => "ok=false error=handler_error detail=${d} operation=${op}",
+        .OutOfSlice => "out_of_slice op=${op}",
+    }
+}
+
 priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
     match o {
         .Unknown => "ok=false error=unknown_operation operation=${op}",
@@ -55,6 +166,7 @@ priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
 }
 
 priv fn run(text: str) -> str {
+    let reg = capability_registry.Registry.empty()
     let out = ""
     for line in text.split("\n") {
         if !line.is_empty() {
@@ -65,10 +177,21 @@ priv fn run(text: str) -> str {
                 let ana = mcp_skeleton.manifest_csv(.ANALYZE)
                 let act = mcp_skeleton.manifest_csv(.ACT)
                 out.push("observe=${obs} analyze=${ana} act=${act}")
+            } else if op == "new" {
+                reg = capability_registry.Registry.empty()
+                out.push("ok")
+            } else if op == "regx" {
+                out.push(op_regx(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
+            } else if op == "usage" {
+                out.push(op_usage(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
             } else if op == "call" {
                 let name = f[1].clone()
-                let o = mcp_skeleton.call(name, tokens_from(move f, 2))
-                out.push(render(name, o))
+                if name == "get_capabilities" || name == "find_capability" || name == "detect_capability_gap" {
+                    out.push(render_registry(name.clone(), mcp_skeleton.call_registry(reg, name, tokens_from(move f, 2))))
+                } else {
+                    let o = mcp_skeleton.call(name.clone(), tokens_from(move f, 2))
+                    out.push(render(name, o))
+                }
             } else {
                 out.push("err")
             }
