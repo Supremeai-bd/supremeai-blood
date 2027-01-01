@@ -52,6 +52,9 @@ priv fn make_cap(id: str, sig: str, tenant: Option<str>) -> capability_registry.
         updated_at: "",
         promoted_at: .None,
         archived_at: .None,
+        usage_count: 0,
+        successes: 0,
+        quality_milli: 0,
     }
 }
 

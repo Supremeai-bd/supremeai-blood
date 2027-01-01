@@ -20,6 +20,9 @@ priv fn mk(move id: str, move sig: str, st: LifecycleState) -> Capability {
         updated_at: "t0",
         promoted_at: .None,
         archived_at: .None,
+        usage_count: 0,
+        successes: 0,
+        quality_milli: 0,
     }
 }
 
@@ -119,4 +122,94 @@ test "delete needs ARCHIVED and reports unknown ids as false" {
     Registry.archive(mut r, "c2", "t7")?
     assert Registry.delete(mut r, "c2")? == true
     assert is_none(r, "c2")
+}
+
+/// Records one use; an error (unknown id) comes back as a sentinel capability with id "err".
+priv fn use_(mut r: Registry, id: str, success: bool, delta: i64, now: str) -> Capability {
+    try {
+        Registry.record_usage(mut r, id, success, delta, now)?
+    } catch {
+        CapabilityError { .. } => mk("err", "err", .IDEA),
+    }
+}
+
+priv fn ids(v: Vec<Capability>) -> str {
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        acc = "${acc}${v[i].clone().capability_id},"
+        i = i + 1
+    }
+    acc
+}
+
+/// Same fixture as the parity corpus section (a ACTIVE, b MEASURED, c IDEA, d ACTIVE); uses are recorded in order.
+priv fn seeded() -> Registry {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("a", "sa", .ACTIVE))
+    assert reg_ok(mut r, mk("b", "sb", .MEASURED))
+    assert reg_ok(mut r, mk("c", "sc", .IDEA))
+    assert reg_ok(mut r, mk("d", "sd", .ACTIVE))
+    let _u1 = use_(mut r, "b", true, 0, "t1")
+    let _u2 = use_(mut r, "b", true, 0, "t2")
+    let _u3 = use_(mut r, "a", false, 0, "t3")
+    let _u4 = use_(mut r, "d", true, 500, "t4")
+    let _u5 = use_(mut r, "a", true, -50, "t5")
+    r
+}
+
+test "record_usage counts uses and successes and derives the rate in thousandths" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("b", "sb", .MEASURED))
+    let c1 = use_(mut r, "b", true, 0, "t1")
+    assert c1.usage_count == 1
+    assert Capability.success_rate_milli(c1) == 1000
+    let c2 = use_(mut r, "b", true, 0, "t2")
+    assert c2.usage_count == 2
+    assert Capability.success_rate_milli(c2) == 1000
+    let c3 = use_(mut r, "b", false, 600, "t3")
+    assert c3.usage_count == 3
+    assert c3.successes == 2
+    assert Capability.success_rate_milli(c3) == 667
+    assert c3.quality_milli == 600
+    assert c3.updated_at == "t3"
+}
+
+test "record_usage caps quality at 1000 and adds nothing for a negative delta" {
+    let r = Registry.empty()
+    assert reg_ok(mut r, mk("b", "sb", .MEASURED))
+    let c1 = use_(mut r, "b", false, 600, "t1")
+    assert c1.quality_milli == 600
+    let c2 = use_(mut r, "b", true, 600, "t2")
+    assert c2.quality_milli == 1000
+    let c3 = use_(mut r, "b", true, -300, "t3")
+    assert c3.quality_milli == 1000
+    assert c3.usage_count == 3
+    assert Capability.success_rate_milli(c3) == 667
+}
+
+test "record_usage fails for an unknown id" {
+    let r = Registry.empty()
+    let failed = try {
+        Registry.record_usage(mut r, "nope", true, 0, "t1")?
+        false
+    } catch {
+        CapabilityError { .. } => true,
+    }
+    assert failed
+}
+
+test "search: ACTIVE and MEASURED only, usage then quality, insertion order on ties, LIMIT" {
+    let r = seeded()
+    assert ids(Registry.search(r, "name", "", "", 0, true)) == "a,b,d,"
+    assert ids(Registry.search(r, "name", "", "", 2, false)) == "a,b,"
+    assert ids(Registry.search(r, "name", "", "", 0, false)) == ""
+    assert ids(Registry.search(r, "purpose-c", "", "", 0, true)) == ""
+}
+
+test "search: the signature hint is case-insensitive and the category match is exact" {
+    let r = seeded()
+    assert ids(Registry.search(r, "name", "SD", "", 10, false)) == "d,"
+    assert ids(Registry.search(r, "name", "", "tool", 10, false)) == ""
+    assert ids(Registry.search(r, "name", "", "general", 10, false)) == "a,b,d,"
 }

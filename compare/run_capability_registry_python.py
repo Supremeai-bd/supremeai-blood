@@ -116,6 +116,16 @@ def fmt(c) -> str:
     ])
 
 
+INSERTED: list[str] = []  # capability ids in insertion order (the table's rowid order) since the last `new`
+
+
+def mrow(c) -> str:
+    """Metric row: ID|USAGE|RATE_M|QUALITY_M|UPDATED. Metrics are shown in thousandths, rounded half up."""
+    rate_m = int(c.success_rate * 1000 + 0.5)
+    quality_m = int(c.quality_score * 1000 + 0.5)
+    return f"{c.capability_id}|{c.usage_count}|{rate_m}|{quality_m}|{c.updated_at}"
+
+
 def main() -> int:
     text = sys.stdin.buffer.read().decode("utf-8")
     reg = C.CapabilityRegistry()
@@ -165,6 +175,7 @@ def main() -> int:
                 # Clear the shared table for the list section; the registry object is rebuilt on top of it.
                 _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
                 reg = C.CapabilityRegistry()
+                INSERTED.clear()
                 out.append("ok")
             elif op == "regx":
                 # regx <id> <signature> <state> <tier> <tenant|-> <now> <category> <owner>
@@ -184,6 +195,7 @@ def main() -> int:
                     updated_at=now,
                 )
                 reg.register(cap)
+                INSERTED.append(cid)
                 out.append("ok")
             elif op == "list":
                 # list <state|~> <category|~> <tier|~> <owner|~> <tenant|~> <limit>   (negative limit: every row)
@@ -200,6 +212,33 @@ def main() -> int:
                     kw["tenant_id"] = f[5]
                 rows = reg.list(limit=int(f[6]), **kw)
                 out.append(";".join(fmt(c) for c in rows) or "-")
+            elif op == "usage":
+                # usage <id> <success 0|1> <quality_delta in thousandths> <now>
+                _, cid, succ, delta_m, now = f
+                CLOCK["now"] = now
+                c = reg.record_usage(cid, success=succ == "1", quality_delta=int(delta_m) / 1000)
+                out.append(mrow(c))
+            elif op == "search":
+                # search <requirement> <signature_hint|~> <category|~> <limit>   (negative limit: every row)
+                _, req, sig_hint, cat, limit = f
+                kw = {}
+                if sig_hint != "~":
+                    kw["signature_hint"] = sig_hint
+                if cat != "~":
+                    kw["category_hint"] = cat
+                # SQL gives the matching set (the unlimited query). The order is the model's, not SQLite's: usage desc,
+                # quality desc, then insertion order. SQLite leaves equal keys unordered, and the index it uses on
+                # lifecycle_state groups them by state (UB-158), so the ties are resolved here, then LIMIT is applied.
+                full = reg.search_for_requirement(req, limit=-1, **kw)
+                pos = {cid: k for k, cid in enumerate(INSERTED)}
+                model = sorted(full, key=lambda c: (-c.usage_count, -c.quality_score, pos[c.capability_id]))
+                has_tie = any((a.usage_count, a.quality_score) == (b.usage_count, b.quality_score)
+                              for a, b in zip(full, full[1:]))
+                if not has_tie and [c.capability_id for c in full] != [c.capability_id for c in model]:
+                    print(f"SQL ORDER MISMATCH in search line {line!r}", file=sys.stderr)
+                n = int(limit)
+                rows = model if n < 0 else model[:n]
+                out.append(";".join(mrow(c) for c in rows) or "-")
             else:
                 out.append("err")
         except Exception:
