@@ -8,7 +8,9 @@ Every seeded capability gets a distinct usage_count, so the search order has no 
 An empty `category=` is not generated: upstream filters on '' there, and the port treats '' as no filter.
 Resource section: list_resources, get_resource and get_kaggle_quota on a seeded resource registry (real upstream
 module, in-memory SQLite). `limit` must be an integer (upstream int() raises otherwise, not generated).
-The other OBSERVE and ANALYZE handlers need the deployment, health and task registries (out of slice).
+Deployment section: get_deployment on a seeded deployment tracker (real upstream module). Correlation and artifacts
+are JSON columns (out of slice) and stay empty here.
+The other OBSERVE and ANALYZE handlers need the health and task registries (out of slice).
 """
 import os
 
@@ -101,6 +103,29 @@ for args in [[], ["resource_id=R02"], ["resource_id=R04"], ["resource_id=R99"], 
     ops.append("\t".join(["call", "get_resource"] + args))
 ops.append("call\tget_kaggle_quota")
 ops.append("call\tget_kaggle_quota\tlimit=1")
+
+# --- deployment section: seeded deployment tracker (unique created time per resource, so the order has no ties)
+ops.append("new")
+DEP_SEED = [  # id (dep- + 16 hex), resource, repository, commit|~, environment, triggered_by, created (epoch s)
+    ("dep-00000000000000a1", "R01", "owner/api", "1a2b3c", "production", "system", "100"),
+    ("dep-00000000000000a2", "R01", "owner/api", "~", "staging", "u1", "200"),
+    ("dep-00000000000000a3", "R02", "owner/web", "9f9f9f", "production", "system", "300"),
+    ("dep-00000000000000a4", "R01", "owner/api", "4d4d4d", "production", "u2", "400"),
+    ("dep-00000000000000a5", "R01", "owner/api", "~", "production", "system", "500"),
+]
+for row in DEP_SEED:
+    ops.append("\t".join(["dep"] + list(row)))
+DEP_FIN = [  # id, status, health|~, rollback|~, completed (epoch s)
+    ("dep-00000000000000a1", "success", "HEALTHY", "~", "150"),
+    ("dep-00000000000000a4", "failed", "DEGRADED", "ok", "450"),
+    ("dep-00000000000000a3", "active", "HEALTHY", "~", "350"),
+    ("dep-00000000000000zz", "success", "~", "~", "600"),  # unknown id: nothing changes
+]
+for row in DEP_FIN:
+    ops.append("\t".join(["depfin"] + list(row)))
+for args in [["resource_id=R01"], ["resource_id=R01", "limit=2"], ["resource_id=R02"], ["resource_id=R99"],
+             ["resource_id="], ["resource_id=R01", "limit=-1"], ["resource_id=R01", "limit=0"], []]:
+    ops.append("\t".join(["call", "get_deployment"] + args))
 
 with open(os.path.join(HERE, "corpus", "mcp_skeleton.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(ops) + "\n")

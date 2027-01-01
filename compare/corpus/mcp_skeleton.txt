@@ -161,3 +161,21 @@ call	get_resource	resource_id=R99
 call	get_resource	resource_id=
 call	get_kaggle_quota
 call	get_kaggle_quota	limit=1
+new
+dep	dep-00000000000000a1	R01	owner/api	1a2b3c	production	system	100
+dep	dep-00000000000000a2	R01	owner/api	~	staging	u1	200
+dep	dep-00000000000000a3	R02	owner/web	9f9f9f	production	system	300
+dep	dep-00000000000000a4	R01	owner/api	4d4d4d	production	u2	400
+dep	dep-00000000000000a5	R01	owner/api	~	production	system	500
+depfin	dep-00000000000000a1	success	HEALTHY	~	150
+depfin	dep-00000000000000a4	failed	DEGRADED	ok	450
+depfin	dep-00000000000000a3	active	HEALTHY	~	350
+depfin	dep-00000000000000zz	success	~	~	600
+call	get_deployment	resource_id=R01
+call	get_deployment	resource_id=R01	limit=2
+call	get_deployment	resource_id=R02
+call	get_deployment	resource_id=R99
+call	get_deployment	resource_id=
+call	get_deployment	resource_id=R01	limit=-1
+call	get_deployment	resource_id=R01	limit=0
+call	get_deployment

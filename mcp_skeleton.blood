@@ -303,3 +303,22 @@ pub fn call_resources(s: resource_registry.Store, op: str, tokens: [str]) -> Res
     }
     .OutOfSlice
 }
+
+/// Outcome of the deployment-backed handler (`get_deployment`).
+pub enum DeploymentOutcome {
+    Listed(Vec<deployment_tracker.DeploymentRecord>),
+    HandlerError(str),
+    OutOfSlice,
+}
+
+/// Python `MCPSkeleton.call` for `get_deployment`. `t` is the deployment tracker.
+pub fn call_deployments(t: deployment_tracker.DeploymentTracker, op: str, tokens: [str]) -> DeploymentOutcome {
+    if op == "get_deployment" {
+        if !has_arg(tokens, "resource_id") {
+            return .HandlerError("'resource_id'")
+        }
+        let lim = std.num.parse_i64(arg_or(tokens, "limit", "20")) ?? 0
+        return .Listed(deployment_tracker.DeploymentTracker.list_by_resource(t, arg_or(tokens, "resource_id", ""), lim))
+    }
+    .OutOfSlice
+}
