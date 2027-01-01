@@ -110,10 +110,10 @@ priv fn fmt3(x: f64) -> str {
 
 priv fn empty_server_state() -> keygen.ServerState {
     keygen.ServerState {
-        has_state: false,
-        secret: "",
-        secret_is_str: false,
-        revoked: [],
+        db_error: false,
+        active_session: false,
+        has_api_key_auth: false,
+        api_key_type: "",
     }
 }
 
