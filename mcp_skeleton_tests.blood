@@ -219,10 +219,10 @@ priv fn put_res(mut s: resource_registry.Store, move r: resource_registry.Resour
     resource_registry.Store.register(mut s, move r)
 }
 
-priv fn res_of(id: str, prov: resource_registry.ProviderKind, at: str) -> resource_registry.Resource {
+priv fn res_of(move id: str, move prov: resource_registry.ProviderKind, move at: str) -> resource_registry.Resource {
     resource_registry.Resource {
-        resource_id: id,
         name: "n-${id}",
+        resource_id: id,
         provider: prov,
         rtype: "web_service",
         environment: "production",
@@ -237,7 +237,7 @@ priv fn res_of(id: str, prov: resource_registry.ProviderKind, at: str) -> resour
     }
 }
 
-priv fn ids_of(v: Vec<resource_registry.Resource>) -> str {
+priv fn ids_of(move v: Vec<resource_registry.Resource>) -> str {
     let acc = ""
     let i: u64 = 0
     while i < v.len() {
@@ -247,7 +247,7 @@ priv fn ids_of(v: Vec<resource_registry.Resource>) -> str {
     acc
 }
 
-priv fn resource_ids(o: ResourceOutcome) -> str {
+priv fn resource_ids(move o: ResourceOutcome) -> str {
     match o {
         .Listed(v) => ids_of(v),
         .Got(v) => ids_of(v),
