@@ -81,9 +81,9 @@ test "categories and the sorted manifest match the upstream tables" {
     assert manifest_csv(.ANALYZE) == "analyze_resource_usage,correlate_error,detect_capability_gap,find_capability,forecast_capability,trace_dependency"
 }
 
-priv fn cap_of(id: str, sig: str, st: capability_registry.LifecycleState, cat: str, created: str) -> capability_registry.Capability {
+priv fn cap_of(move id: str, move sig: str, st: capability_registry.LifecycleState, move cat: str, move created: str) -> capability_registry.Capability {
     capability_registry.Capability {
-        capability_id: id,
+        capability_id: id.clone(),
         name: "name-${id}",
         purpose: "purpose-${id}",
         version: "0.1.0",
@@ -136,7 +136,7 @@ priv fn fixture() -> capability_registry.Registry {
     r
 }
 
-priv fn ids(v: Vec<capability_registry.Capability>) -> str {
+priv fn ids(move v: Vec<capability_registry.Capability>) -> str {
     let acc = ""
     let i: u64 = 0
     while i < v.len() {
@@ -146,7 +146,7 @@ priv fn ids(v: Vec<capability_registry.Capability>) -> str {
     acc
 }
 
-priv fn listed_ids(o: RegistryOutcome) -> str {
+priv fn listed_ids(move o: RegistryOutcome) -> str {
     match o {
         .Listed(v) => ids(v),
         .Found(v) => ids(v),
@@ -154,14 +154,14 @@ priv fn listed_ids(o: RegistryOutcome) -> str {
     }
 }
 
-priv fn gap_empty(o: RegistryOutcome) -> bool {
+priv fn gap_empty(move o: RegistryOutcome) -> bool {
     match o {
         .Gap(v) => v.len() == 0,
         _ => false,
     }
 }
 
-priv fn handler_error_is(o: RegistryOutcome, detail: str) -> bool {
+priv fn handler_error_is(move o: RegistryOutcome, detail: str) -> bool {
     match o {
         .HandlerError(d) => d == detail,
         _ => false,
