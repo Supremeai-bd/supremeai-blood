@@ -72,7 +72,7 @@ priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
     out
 }
 
-priv fn sort_i64(mut xs: Vec<i64>) -> Vec<i64> {
+priv fn sort_i64(mut xs: Vec<i64>) {
     let n = xs.len()
     for i in 0u64..n {
         let j = i + 1
@@ -85,7 +85,6 @@ priv fn sort_i64(mut xs: Vec<i64>) -> Vec<i64> {
             j = j + 1
         }
     }
-    xs
 }
 
 priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
@@ -259,7 +258,8 @@ priv fn dispatch(line: str) -> str {
         w.field_bool("unrestricted", r.unrestricted)
         w.key("ids")
         w.begin_array()
-        let sorted = sort_i64(move r.ids)
+        let sorted = r.ids
+        sort_i64(mut sorted)
         for i in 0u64..sorted.len() { w.i64(sorted[i]) }
         w.end_array()
         w.end_object()
