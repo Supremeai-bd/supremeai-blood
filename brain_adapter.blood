@@ -163,7 +163,7 @@ priv fn py_str_val(v: std.json.Value) -> str {
 }
 
 priv fn py_str_or_empty(v: Option<std.json.Value>) -> str {
-    match move v {
+    match v {
         .None => "",
         .Some(fv) => if !py_bool(fv) { "" } else { py_str_val(fv) },
     }

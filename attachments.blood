@@ -1221,9 +1221,10 @@ priv fn extract_docx(data: [u8]) -> ExtractResult {
         pos = close_pos + 6
     }
     let cleaned = clean_text(pieces)
+    let st = if cleaned.len() > 0 { "ok" } else { "empty" }
     ExtractResult {
         text: cleaned,
-        status: if cleaned.len() > 0 { "ok" } else { "empty" },
+        status: st,
         mime,
     }
 }
@@ -1327,7 +1328,7 @@ priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
 }
 
 priv fn py_str_or_empty(v: Option<std.json.Value>) -> str {
-    match move v {
+    match v {
         .None => "",
         .Some(fv) => match fv {
             .Null => "",
