@@ -315,13 +315,17 @@ priv fn op_depfin(t: deployment_tracker.DeploymentTracker, f: [str]) -> deployme
     deployment_tracker.DeploymentTracker.finish(t, f[1].clone(), dstatus_of(f[2].clone()), opt_tilde(f[3].clone()), opt_tilde(f[4].clone()), arts, unum(f[5].clone()))
 }
 
-/// Deployment row of get_deployment: ID|RESOURCE|REPOSITORY|COMMIT|ENVIRONMENT|STATUS|HEALTH|ROLLBACK|TRIGGERED|CREATED|UPDATED|COMPLETED.
-priv fn drow(r: deployment_tracker.DeploymentRecord) -> str {
-    let st = deployment_tracker.DeploymentStatus.wire(r.status)
-    let done = match r.completed_sec.clone() {
+priv fn sec_or_tilde(o: Option<u64>) -> str {
+    match o {
         .Some(x) => "${x}",
         .None => "~",
     }
+}
+
+/// Deployment row of get_deployment: ID|RESOURCE|REPOSITORY|COMMIT|ENVIRONMENT|STATUS|HEALTH|ROLLBACK|TRIGGERED|CREATED|UPDATED|COMPLETED.
+priv fn drow(r: deployment_tracker.DeploymentRecord) -> str {
+    let st = deployment_tracker.DeploymentStatus.wire(r.status)
+    let done = sec_or_tilde(r.completed_sec)
     "${r.deployment_id}|${r.resource_id}|${r.repository}|${tilde_text(r.commit_sha.clone())}|${r.environment}|${st}|${tilde_text(r.health_after_deploy.clone())}|${tilde_text(r.rollback_status.clone())}|${r.triggered_by}|${r.created_sec}|${r.updated_sec}|${done}"
 }
 
