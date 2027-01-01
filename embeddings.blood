@@ -17,6 +17,11 @@
 ///   fragments dropped by `len(token) < 2`, yielding an all-zero vector.
 namespace embeddings
 
+priv fn is_py_ws(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    text_helpers.is_py_space(cp)
+}
+
 pub const LOCAL_MODEL: str = "supremeai-embed-local-384"
 pub const GEMINI_DEFAULT_MODEL: str = "text-embedding-004"
 pub const EMBED_DIM: u64 = 384
@@ -72,7 +77,8 @@ priv fn is_stopword(tok: str) -> bool {
 
 priv fn char_len(s: str) -> u64 {
     let n: u64 = 0
-    for _ in std.text.chars(s) {
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(_) {
         n = n + 1
     }
     n
@@ -87,9 +93,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     let start: u64 = 0
     let found_start = false
     let pos: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
         let clen = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             start = pos
             found_start = true
             break
@@ -101,9 +108,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     }
     let end: u64 = start
     let p2: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci2 = std.text.chars(s)
+    while ci2.next() is .Some(ch) {
         let clen = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             end = p2 + clen
         }
         p2 = p2 + clen

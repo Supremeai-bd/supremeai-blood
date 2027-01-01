@@ -24,6 +24,11 @@
 ///   content_type` case-sensitively (`IMAGE/PNG` fails header check).
 namespace gateway_media_and_prefs
 
+priv fn is_py_ws(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    text_helpers.is_py_space(cp)
+}
+
 pub const PREF_MAX_BYTES: u64 = 512_000
 pub const DEFAULT_IMAGE_MODEL: str = "stabilityai/stable-diffusion-xl-base-1.0"
 pub const MAX_PROMPT_CHARS: u64 = 1500
@@ -65,9 +70,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     let start: u64 = 0
     let found = false
     let pos: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             start = pos
             found = true
             break
@@ -79,9 +85,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     }
     let end: u64 = start
     let p2: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             end = p2 + cl
         }
         p2 = p2 + cl
@@ -91,7 +98,8 @@ priv fn trim_unicode_ws(s: str) -> str {
 
 priv fn char_len(s: str) -> u64 {
     let n: u64 = 0
-    for _ in std.text.chars(s) {
+    let ci2 = std.text.chars(s)
+    while ci2.next() is .Some(_) {
         n = n + 1
     }
     n
@@ -870,7 +878,8 @@ pub fn chunk_telegram_text(text: str) -> Vec<str> {
     let chunk_start: u64 = 0
     let pos: u64 = 0
     let ccount: u64 = 0
-    for ch in std.text.chars(text) {
+    let ci3 = std.text.chars(text)
+    while ci3.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
         pos = pos + cl
         ccount = ccount + 1

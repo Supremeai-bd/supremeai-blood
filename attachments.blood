@@ -23,6 +23,11 @@
 ///   non-string `"text"` value (surfaced via `ContentTextResult.type_error`).
 namespace attachments
 
+priv fn is_py_ws(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    text_helpers.is_py_space(cp)
+}
+
 pub const MAX_INPUT_BYTES: u64 = 2_097_152
 pub const MAX_TEXT_CHARS: u64 = 24_000
 pub const MAX_STREAM_BYTES: u64 = 8_388_608
@@ -104,9 +109,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     let start: u64 = 0
     let found = false
     let pos: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             start = pos
             found = true
             break
@@ -118,9 +124,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     }
     let end: u64 = start
     let p2: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             end = p2 + cl
         }
         p2 = p2 + cl
@@ -132,7 +139,8 @@ priv fn take_chars(s: str, max_chars: u64) -> str {
     let bs: [u8] = s
     let count: u64 = 0
     let pos: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci2 = std.text.chars(s)
+    while ci2.next() is .Some(ch) {
         if count >= max_chars {
             return slice_utf8(bs, 0, pos)
         }
@@ -484,8 +492,9 @@ pub fn decode_attachment_data(data: str) -> DecodeResult {
     }
     // Strip all Unicode whitespace (`re.sub(r"\s+", "", payload)`).
     let compact = std.bytes.Bytes.new()
-    for ch in std.text.chars(work) {
-        if !std.text.is_whitespace(ch) {
+    let ci3 = std.text.chars(work)
+    while ci3.next() is .Some(ch) {
+        if !is_py_ws(ch) {
             let cp: u32 = ch
             push_utf8_cp(mut compact, cp)
         }

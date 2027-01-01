@@ -22,6 +22,11 @@
 ///   `semantic_confidence`.
 namespace brain_adapter
 
+priv fn is_py_ws(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    text_helpers.is_py_space(cp)
+}
+
 pub const TASK_MAX_CHARS: u64 = 12_000
 pub const CONTEXT_LENGTH_MAX: i64 = 1_000_000
 pub const BLOCK_MAX_CHARS: u64 = 2_000
@@ -64,9 +69,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     let start: u64 = 0
     let found = false
     let pos: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             start = pos
             found = true
             break
@@ -78,9 +84,10 @@ priv fn trim_unicode_ws(s: str) -> str {
     }
     let end: u64 = start
     let p2: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
         let cl = char_utf8_len(ch)
-        if !std.text.is_whitespace(ch) {
+        if !is_py_ws(ch) {
             end = p2 + cl
         }
         p2 = p2 + cl
@@ -92,7 +99,8 @@ priv fn take_chars(s: str, max_chars: u64) -> str {
     let bs: [u8] = s
     let count: u64 = 0
     let pos: u64 = 0
-    for ch in std.text.chars(s) {
+    let ci2 = std.text.chars(s)
+    while ci2.next() is .Some(ch) {
         if count >= max_chars {
             return slice_utf8(bs, 0, pos)
         }
@@ -104,7 +112,8 @@ priv fn take_chars(s: str, max_chars: u64) -> str {
 
 priv fn char_len(s: str) -> u64 {
     let n: u64 = 0
-    for _ in std.text.chars(s) {
+    let ci3 = std.text.chars(s)
+    while ci3.next() is .Some(_) {
         n = n + 1
     }
     n

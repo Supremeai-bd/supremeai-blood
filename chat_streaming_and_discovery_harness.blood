@@ -221,31 +221,33 @@ priv fn dispatch(g: chat_streaming_and_discovery.StreamGuard, line: str) -> str 
     "{\"error\":\"unknown_op\"}"
 }
 
-pub fn main() needs { std.sys.Stdio } {
-    let g = try {
-        chat_streaming_and_discovery.StreamGuard.new()?
-    } catch {
-        regex.Refused { .. } => {
-            std.io.println("{\"error\":\"regex_init_failed\"}")
-            return
-        },
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let g = chat_streaming_and_discovery.StreamGuard.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(g, line)
+            out.push(res)
+            out.push("\n")
+        }
     }
-    let buf = std.io.BufReader.new(std.io.stdin())
-    loop {
-        let line: str = ""
-        let n = try {
-            buf.read_line(mut line)?
-        } catch {
-            std.os.Errno { .. } => 0,
-            std.Malformed { .. } => 0,
-        }
-        if n == 0 {
-            break
-        }
-        let trimmed = std.text.trim_ascii(line)
-        if trimmed.len() == 0 {
-            continue
-        }
-        std.io.println(dispatch(g, trimmed))
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
     }
 }
