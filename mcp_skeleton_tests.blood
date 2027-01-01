@@ -214,3 +214,79 @@ test "the registry outcome for an unknown op is out of slice" {
         _ => false,
     }
 }
+
+priv fn put_res(mut s: resource_registry.Store, move r: resource_registry.Resource) -> bool {
+    resource_registry.Store.register(mut s, move r)
+}
+
+priv fn res_of(id: str, prov: resource_registry.ProviderKind, at: str) -> resource_registry.Resource {
+    resource_registry.Resource {
+        resource_id: id,
+        name: "n-${id}",
+        provider: prov,
+        rtype: "web_service",
+        environment: "production",
+        repository: .None,
+        deployment_id: .None,
+        location: .None,
+        state: .HEALTHY,
+        owner: "sys",
+        tenant_id: .None,
+        created_at: at.clone(),
+        updated_at: at,
+    }
+}
+
+priv fn ids_of(v: Vec<resource_registry.Resource>) -> str {
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        acc = "${acc}${v[i].resource_id},"
+        i = i + 1
+    }
+    acc
+}
+
+priv fn resource_ids(o: ResourceOutcome) -> str {
+    match o {
+        .Listed(v) => ids_of(v),
+        .Got(v) => ids_of(v),
+        .Quota(v) => ids_of(v),
+        _ => "?",
+    }
+}
+
+priv fn resource_error_is(move o: ResourceOutcome, detail: str) -> bool {
+    match o {
+        .HandlerError(d) => d == detail,
+        _ => false,
+    }
+}
+
+test "resource handlers: an empty store lists nothing, and get_resource needs resource_id" {
+    let s = resource_registry.Store.empty()
+    assert resource_ids(call_resources(s, "list_resources", [])) == ""
+    assert resource_ids(call_resources(s, "get_kaggle_quota", [])) == ""
+    assert resource_error_is(call_resources(s, "get_resource", []), "'resource_id'")
+}
+
+test "list_resources is newest first and filters by provider, environment and LIMIT" {
+    let s = resource_registry.Store.empty()
+    assert put_res(mut s, res_of("K1", .KAGGLE, "2026-08-01T10:01:00+00:00"))
+    assert put_res(mut s, res_of("R2", .RENDER, "2026-08-01T10:02:00+00:00"))
+    assert resource_ids(call_resources(s, "list_resources", [])) == "R2,K1,"
+    assert resource_ids(call_resources(s, "list_resources", ["provider=kaggle"])) == "K1,"
+    assert resource_ids(call_resources(s, "list_resources", ["provider=bogus"])) == ""
+    assert resource_ids(call_resources(s, "list_resources", ["environment=staging"])) == ""
+    assert resource_ids(call_resources(s, "list_resources", ["limit=1"])) == "R2,"
+    assert resource_ids(call_resources(s, "list_resources", ["limit=-1"])) == "R2,K1,"
+}
+
+test "get_kaggle_quota lists only the kaggle accounts, and get_resource finds by id" {
+    let s = resource_registry.Store.empty()
+    assert put_res(mut s, res_of("K1", .KAGGLE, "2026-08-01T10:01:00+00:00"))
+    assert put_res(mut s, res_of("R2", .RENDER, "2026-08-01T10:02:00+00:00"))
+    assert resource_ids(call_resources(s, "get_kaggle_quota", [])) == "K1,"
+    assert resource_ids(call_resources(s, "get_resource", ["resource_id=R2"])) == "R2,"
+    assert resource_ids(call_resources(s, "get_resource", ["resource_id=zz"])) == ""
+}

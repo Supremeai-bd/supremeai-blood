@@ -1,6 +1,11 @@
 /// Parity harness for the mcp_skeleton port. Script lines (TAB-separated), one output line each:
 ///   manifest                          -> observe=... analyze=... act=...  (sorted, comma-separated)
-///   new                               -> ok (empty capability registry)
+///   new                               -> ok (empty capability and resource registries)
+///   res<TAB>ID<TAB>NAME<TAB>PROVIDER<TAB>ENV<TAB>STATE<TAB>OWNER<TAB>TENANT|-<TAB>NOW -> ok
+///   call<TAB>list_resources|get_resource|get_kaggle_quota<TAB>K=V... -> ok=true op=... category=observe result=...
+///                                        rows: ID|NAME|PROVIDER|ENVIRONMENT|STATE|OWNER|TENANT, joined by ";" or "-"
+///                                        (get_resource: the row or null; get_kaggle_quota: accounts_registered=N
+///                                        accounts=ID|STATE|NAME;...)
 ///   regx<TAB>ID<TAB>SIG<TAB>STATE<TAB>TIER<TAB>TENANT|-<TAB>NOW<TAB>CATEGORY<TAB>OWNER -> ok
 ///   usage<TAB>ID<TAB>SUCCESS 0|1<TAB>QUALITY_DELTA_MILLI<TAB>NOW -> ID|USAGE|RATE_MILLI|QUALITY_MILLI|UPDATED
 ///   call<TAB>OP<TAB>K=V<TAB>...       -> ok=false error=unknown_operation operation=OP
@@ -155,6 +160,123 @@ priv fn render_registry(op: str, move o: mcp_skeleton.RegistryOutcome) -> str {
     }
 }
 
+priv fn prov_of(s: str) -> resource_registry.ProviderKind {
+    match resource_registry.ProviderKind.parse(s) {
+        .Some(x) => x,
+        .None => .CUSTOM,
+    }
+}
+
+priv fn rstate_of(s: str) -> resource_registry.ResourceState {
+    match resource_registry.ResourceState.parse(s) {
+        .Some(x) => x,
+        .None => .UNKNOWN,
+    }
+}
+
+priv fn op_res(mut rs: resource_registry.Store, f: [str]) -> str {
+    let tenant: Option<str> = .None
+    if f[7] != "-" {
+        tenant = .Some(f[7].clone())
+    }
+    let now = f[8].clone()
+    let r = resource_registry.Resource {
+        resource_id: f[1].clone(),
+        name: f[2].clone(),
+        provider: prov_of(f[3].clone()),
+        rtype: "web_service",
+        environment: f[4].clone(),
+        repository: .None,
+        deployment_id: .None,
+        location: .None,
+        state: rstate_of(f[5].clone()),
+        owner: f[6].clone(),
+        tenant_id: tenant,
+        created_at: now.clone(),
+        updated_at: now,
+    }
+    if resource_registry.Store.register(mut rs, move r) {
+        "ok"
+    } else {
+        "err"
+    }
+}
+
+priv fn tenant_text(move t: Option<str>) -> str {
+    match t {
+        .Some(x) => x,
+        .None => "-",
+    }
+}
+
+/// Resource row of the resource handlers: ID|NAME|PROVIDER|ENVIRONMENT|STATE|OWNER|TENANT.
+priv fn rrow(r: resource_registry.Resource) -> str {
+    let prov = resource_registry.ProviderKind.wire(r.provider)
+    let st = resource_registry.ResourceState.wire(r.state)
+    "${r.resource_id}|${r.name}|${prov}|${r.environment}|${st}|${r.owner}|${tenant_text(r.tenant_id.clone())}"
+}
+
+/// Account row of get_kaggle_quota: ID|STATE|NAME.
+priv fn qrow(r: resource_registry.Resource) -> str {
+    let st = resource_registry.ResourceState.wire(r.state)
+    "${r.resource_id}|${st}|${r.name}"
+}
+
+priv fn rrows_text(v: Vec<resource_registry.Resource>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        let t = rrow(v[i].clone())
+        if i == 0 {
+            acc = t
+        } else {
+            acc = "${acc};${t}"
+        }
+        i = i + 1
+    }
+    acc
+}
+
+priv fn qrows_text(v: Vec<resource_registry.Resource>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        let t = qrow(v[i].clone())
+        if i == 0 {
+            acc = t
+        } else {
+            acc = "${acc};${t}"
+        }
+        i = i + 1
+    }
+    acc
+}
+
+priv fn render_resources(op: str, move o: mcp_skeleton.ResourceOutcome) -> str {
+    match o {
+        .Listed(rows) => "ok=true op=${op} category=observe result=${rrows_text(rows)}",
+        .Got(rows) => {
+            let got = "null"
+            if rows.len() > 0 {
+                got = rrow(rows[0].clone())
+            }
+            "ok=true op=${op} category=observe result=${got}"
+        },
+        .Quota(rows) => {
+            let n = rows.len()
+            "ok=true op=${op} category=observe result=accounts_registered=${n} accounts=${qrows_text(rows)}"
+        },
+        .HandlerError(d) => "ok=false error=handler_error detail=${d} operation=${op}",
+        .OutOfSlice => "out_of_slice op=${op}",
+    }
+}
+
 priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
     match o {
         .Unknown => "ok=false error=unknown_operation operation=${op}",
@@ -167,6 +289,7 @@ priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
 
 priv fn run(text: str) -> str {
     let reg = capability_registry.Registry.empty()
+    let rs = resource_registry.Store.empty()
     let out = ""
     for line in text.split("\n") {
         if !line.is_empty() {
@@ -179,7 +302,10 @@ priv fn run(text: str) -> str {
                 out.push("observe=${obs} analyze=${ana} act=${act}")
             } else if op == "new" {
                 reg = capability_registry.Registry.empty()
+                rs = resource_registry.Store.empty()
                 out.push("ok")
+            } else if op == "res" {
+                out.push(op_res(mut rs, f))
             } else if op == "regx" {
                 out.push(op_regx(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
             } else if op == "usage" {
@@ -188,6 +314,8 @@ priv fn run(text: str) -> str {
                 let name = f[1].clone()
                 if name == "get_capabilities" || name == "find_capability" || name == "detect_capability_gap" {
                     out.push(render_registry(name.clone(), mcp_skeleton.call_registry(reg, name, tokens_from(move f, 2))))
+                } else if name == "list_resources" || name == "get_resource" || name == "get_kaggle_quota" {
+                    out.push(render_resources(name.clone(), mcp_skeleton.call_resources(rs, name, tokens_from(move f, 2))))
                 } else {
                     let o = mcp_skeleton.call(name.clone(), tokens_from(move f, 2))
                     out.push(render(name, o))

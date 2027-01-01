@@ -133,3 +133,31 @@ new
 call	get_capabilities
 call	find_capability	requirement=name
 call	detect_capability_gap	requirement=name
+new
+call	list_resources
+call	get_kaggle_quota
+res	R01	api-web	render	production	HEALTHY	sys	-	2026-08-01T10:01:00+00:00
+res	R02	kg-1	kaggle	production	REGISTERED	sys	-	2026-08-01T10:02:00+00:00
+res	R03	kg-2	kaggle	staging	DEGRADED	u1	-	2026-08-01T10:03:00+00:00
+res	R04	ci-main	github	production	HEALTHY	u1	t1	2026-08-01T10:04:00+00:00
+res	R05	kg-3	kaggle	production	OFFLINE	sys	-	2026-08-01T10:05:00+00:00
+res	R06	db-x	supabase	staging	UNKNOWN	u2	-	2026-08-01T10:06:00+00:00
+call	list_resources
+call	list_resources	provider=kaggle
+call	list_resources	provider=render
+call	list_resources	provider=bogus
+call	list_resources	environment=staging
+call	list_resources	provider=kaggle	environment=production
+call	list_resources	limit=2
+call	list_resources	limit=-1
+call	list_resources	limit=0
+call	list_resources	provider=kaggle	limit=1
+call	list_resources	environment=
+call	list_resources	provider=
+call	get_resource
+call	get_resource	resource_id=R02
+call	get_resource	resource_id=R04
+call	get_resource	resource_id=R99
+call	get_resource	resource_id=
+call	get_kaggle_quota
+call	get_kaggle_quota	limit=1
