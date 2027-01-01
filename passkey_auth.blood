@@ -693,14 +693,14 @@ pub fn durable_config_valid(raw_url: str, raw_key: str) -> bool {
             at_pos = Option.Some(i)
         }
     }
-    let hostport = rest
+    let hostport = rest.clone()
     match at_pos {
         .Some(ap) => {
             let userinfo = slice_utf8(rb, 0, ap)
             let uib: [u8] = userinfo
             let uname = match find_byte_first(uib, 58u8) {
                 .Some(cp) => slice_utf8(uib, 0, cp),
-                .None => userinfo,
+                .None => userinfo.clone(),
             }
             // UB-175d: `if parsed.username:` is False when uname is empty (`https://:pass@host`)
             if !uname.is_empty() {
