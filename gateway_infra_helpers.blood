@@ -165,8 +165,8 @@ priv fn floor_i64(q: f64) -> i64 {
 
 pub fn rl_env_flag(val: Option<str>, default_val: str) -> bool {
     let raw = match val {
-        .Some(s) => s,
-        .None => default_val,
+        .Some(s) => s.clone(),
+        .None => default_val.clone(),
     }
     let clean = std.text.lower(py_strip(raw))
     !(clean == "0" || clean == "false" || clean == "no" || clean == "off")
@@ -203,13 +203,13 @@ pub fn init_redis_limiter_config(
         }
     }
     let raw_url = match redis_url_arg {
-        .Some(u) => if !u.is_empty() { u } else { redis_url_env },
-        .None => redis_url_env,
+        .Some(u) => if !u.is_empty() { u.clone() } else { redis_url_env.clone() },
+        .None => redis_url_env.clone(),
     }
     let url = py_strip(raw_url)
     let raw_prefix = match prefix_arg {
-        .Some(p) => if !p.is_empty() { p } else if !prefix_env.is_empty() { prefix_env } else { "rl" },
-        .None => if !prefix_env.is_empty() { prefix_env } else { "rl" },
+        .Some(p) => if !p.is_empty() { p.clone() } else if !prefix_env.is_empty() { prefix_env.clone() } else { "rl" },
+        .None => if !prefix_env.is_empty() { prefix_env.clone() } else { "rl" },
     }
     let prefix = strip_char_both(raw_prefix, 58u8)
     let enabled = rl_env_flag(distributed_env, "1") && !url.is_empty()
@@ -349,10 +349,10 @@ pub fn authed_json_object_check(
     }
     let val = match move parsed_opt {
         .Some(v) => move v,
-        .None => return SeamJsonResult { ok: false, status: 400, detail: invalid_json_msg, body_json: "" },
+        .None => return SeamJsonResult { ok: false, status: 400, detail: invalid_json_msg.clone(), body_json: "" },
     }
     if !val.is_object() {
-        return SeamJsonResult { ok: false, status: 400, detail: not_object_msg, body_json: "" }
+        return SeamJsonResult { ok: false, status: 400, detail: not_object_msg.clone(), body_json: "" }
     }
     SeamJsonResult { ok: true, status: 200, detail: "", body_json: val.encode() }
 }
@@ -449,7 +449,7 @@ pub fn sync_upsert(
     now_ms: i64,
 ) -> SyncUpsertResult {
     let uid = match user_key {
-        .Some(u) => if !u.is_empty() { u } else {
+        .Some(u) => if !u.is_empty() { u.clone() } else {
             return SyncUpsertResult { ok: true, status: 200, detail: "", guest: true, accepted: false, winning_domain: "", winning_device_id: "", winning_platform: "", winning_updated_at: 0, winning_revision: 0, winning_payload_json: "" }
         },
         .None => return SyncUpsertResult { ok: true, status: 200, detail: "", guest: true, accepted: false, winning_domain: "", winning_device_id: "", winning_platform: "", winning_updated_at: 0, winning_revision: 0, winning_payload_json: "" },
@@ -458,7 +458,7 @@ pub fn sync_upsert(
     if !is_sync_domain(domain) {
         return SyncUpsertResult { ok: false, status: 400, detail: "Unsupported sync domain: ${domain}", guest: false, accepted: false, winning_domain: "", winning_device_id: "", winning_platform: "", winning_updated_at: 0, winning_revision: 0, winning_payload_json: "" }
     }
-    let dev_raw = if !device_id_in.is_empty() { device_id_in } else { "dev-${now_ms}" }
+    let dev_raw = if !device_id_in.is_empty() { device_id_in.clone() } else { "dev-${now_ms}" }
     let device_id = truncate_chars(py_strip(dev_raw), 128)
     let platform = sync_normalize_platform(platform_in)
     let updated_at = if has_updated_at && !updated_at_in.is_nan() && !updated_at_in.is_infinite() && updated_at_in > 0.0 {
@@ -826,7 +826,7 @@ pub struct PlatformChangeResult {
 
 priv fn plat_err(status: i64, detail: str) -> PlatformChangeResult {
     PlatformChangeResult {
-        ok: false, status: status, detail: detail,
+        ok: false, status: status, detail: detail.clone(),
         maintenance_mode: false, default_model_id: "",
         banner_active: false, banner_message: "", banner_level: "",
         policy_m1_enabled: false, policy_m1_tier: "",

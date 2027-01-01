@@ -19,8 +19,8 @@ priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
 
 priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
     match obj_get(v, key) {
-        .Some(sv) => match sv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def },
-        .None => def,
+        .Some(sv) => match sv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
     }
 }
 

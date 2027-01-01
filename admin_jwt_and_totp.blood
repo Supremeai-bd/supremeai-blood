@@ -351,7 +351,7 @@ pub fn issue_trusted_browser_jwt_deterministic(
 
 priv fn jwt_err(status: i64, detail: str, crash: bool) -> JwtVerifyResult {
     JwtVerifyResult {
-        ok: false, status: status, detail: detail, crash: crash,
+        ok: false, status: status, detail: detail.clone(), crash: crash,
         sub: "", uid: "", email: "", role: "", tok_type: "", jti: "",
         tenant_id: Option.None, browser_id: Option.None,
     }
@@ -660,11 +660,11 @@ pub fn get_admin_emails(
     env_raw: Option<str>,
 ) -> Vec<str> {
     let raw = if !admin_emails_env.is_empty() {
-        admin_emails_env
+        admin_emails_env.clone()
     } else if !admin_email_env.is_empty() {
-        admin_email_env
+        admin_email_env.clone()
     } else {
-        login_email_env
+        login_email_env.clone()
     }
     let out: Vec<str> = []
     if !raw.is_empty() {
@@ -709,7 +709,7 @@ pub fn primary_admin_email(
 }
 
 pub fn verify_password_plaintext(provided: str, sup_admin_pass: str, admin_pass: str) -> bool {
-    let env_pass = if !sup_admin_pass.is_empty() { sup_admin_pass } else { admin_pass }
+    let env_pass = if !sup_admin_pass.is_empty() { sup_admin_pass.clone() } else { admin_pass.clone() }
     if env_pass.is_empty() {
         return false
     }
@@ -724,7 +724,7 @@ priv fn is_ascii_alnum(b: u8) -> bool {
 
 pub fn clean_tenant_id(value: Option<str>) -> Option<str> {
     let raw = match value {
-        .Some(s) => s,
+        .Some(s) => s.clone(),
         .None => return Option.None,
     }
     let cand = py_strip(raw)
@@ -751,7 +751,7 @@ pub fn require_tenant_admin(
     revoked_jtis: [str],
 ) -> AuthGuardResult {
     let auth = match authorization {
-        .Some(s) => s,
+        .Some(s) => s.clone(),
         .None => return AuthGuardResult { ok: false, status: 401, detail: "Bearer token required.", email: "", role: "", tenant_id: "" },
     }
     if !auth.starts_with("Bearer ") {
@@ -786,7 +786,7 @@ pub fn require_platform_owner(
     allowed_emails: [str],
 ) -> AuthGuardResult {
     let auth = match authorization {
-        .Some(s) => s,
+        .Some(s) => s.clone(),
         .None => return AuthGuardResult { ok: false, status: 401, detail: "Bearer token required.", email: "", role: "", tenant_id: "" },
     }
     if !auth.starts_with("Bearer ") {
