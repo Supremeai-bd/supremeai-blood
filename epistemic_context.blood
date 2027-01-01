@@ -729,7 +729,7 @@ pub fn compile_chat_context(
         cw.key("attached_documents")
         cw.begin_array()
         for i in 0u64..docs.len() {
-            cw.val_str(docs[i])
+            cw.str(docs[i])
         }
         cw.end_array()
         push_sys_part(mut sys, ATTACHED_DOC_RULE)
@@ -756,7 +756,7 @@ pub fn compile_chat_context(
         cw.key("client_context")
         cw.begin_array()
         for i in 0u64..client_ctx.len() {
-            cw.val_str(client_ctx[i])
+            cw.str(client_ctx[i])
         }
         cw.end_array()
         has_ctx = true

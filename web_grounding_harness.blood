@@ -65,7 +65,7 @@ priv fn dispatch(g: web_grounding.WebGrounder, line: str) -> str {
         w.key("sources")
         w.begin_array()
         for i in 0u64..p.sources.len() {
-            w.val_str(p.sources[i])
+            w.str(p.sources[i])
         }
         w.end_array()
         w.field_str("note", p.note)
@@ -83,7 +83,7 @@ priv fn dispatch(g: web_grounding.WebGrounder, line: str) -> str {
         match res {
             .List { items } => {
                 for j in 0u64..idxs.len() {
-                    w.val_str(get_str(items.get(idxs[j]), "title", ""))
+                    w.str(get_str(items.get(idxs[j]), "title", ""))
                 }
             },
             .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},

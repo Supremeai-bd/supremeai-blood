@@ -93,7 +93,7 @@ priv fn dispatch(m: moderation.Moderator, line: str) -> str {
         w.key("matched")
         w.begin_array()
         for i in 0u64..r.matched.len() {
-            w.val_str(r.matched[i])
+            w.str(r.matched[i])
         }
         w.end_array()
         w.field_str("sanitized", r.sanitized)
