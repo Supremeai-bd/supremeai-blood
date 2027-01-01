@@ -53,3 +53,83 @@ call	manifest	signal=x
 call	correlate	signal=x
 bogus
 manifest
+new
+regx	C01	msig.a.01	ACTIVE	WARM	-	2026-07-01T10:01:00+00:00	tool	sys
+regx	C02	msig.a.02	MEASURED	WARM	-	2026-07-01T10:02:00+00:00	agent	u1
+regx	C03	msig.b.03	IDEA	WARM	-	2026-07-01T10:03:00+00:00	tool	u1
+regx	C04	msig.b.04	ACTIVE	WARM	-	2026-07-01T10:04:00+00:00	workflow	u2
+regx	C05	msig.c.05	BLOCKED	WARM	-	2026-07-01T10:05:00+00:00	tool	sys
+regx	C06	msig.c.06	MEASURED	WARM	-	2026-07-01T10:06:00+00:00	tool	u2
+regx	C07	msig.d.07	ACTIVE	WARM	-	2026-07-01T10:07:00+00:00	agent	u1
+regx	C08	msig.d.08	DEPRECATED	WARM	-	2026-07-01T10:08:00+00:00	tool	sys
+usage	C01	0	0	2026-07-02T00:00:00+00:00
+usage	C02	0	0	2026-07-02T01:00:00+00:00
+usage	C02	1	100	2026-07-02T01:01:00+00:00
+usage	C03	0	0	2026-07-02T02:00:00+00:00
+usage	C03	1	100	2026-07-02T02:01:00+00:00
+usage	C03	1	-50	2026-07-02T02:02:00+00:00
+usage	C04	0	0	2026-07-02T03:00:00+00:00
+usage	C04	1	100	2026-07-02T03:01:00+00:00
+usage	C04	1	-50	2026-07-02T03:02:00+00:00
+usage	C04	0	600	2026-07-02T03:03:00+00:00
+usage	C05	0	0	2026-07-02T04:00:00+00:00
+usage	C05	1	100	2026-07-02T04:01:00+00:00
+usage	C05	1	-50	2026-07-02T04:02:00+00:00
+usage	C05	0	600	2026-07-02T04:03:00+00:00
+usage	C05	1	0	2026-07-02T04:04:00+00:00
+usage	C06	0	0	2026-07-02T05:00:00+00:00
+usage	C06	1	100	2026-07-02T05:01:00+00:00
+usage	C06	1	-50	2026-07-02T05:02:00+00:00
+usage	C06	0	600	2026-07-02T05:03:00+00:00
+usage	C06	1	0	2026-07-02T05:04:00+00:00
+usage	C06	1	100	2026-07-02T05:05:00+00:00
+usage	C07	0	0	2026-07-02T06:00:00+00:00
+usage	C07	1	100	2026-07-02T06:01:00+00:00
+usage	C07	1	-50	2026-07-02T06:02:00+00:00
+usage	C07	0	600	2026-07-02T06:03:00+00:00
+usage	C07	1	0	2026-07-02T06:04:00+00:00
+usage	C07	1	100	2026-07-02T06:05:00+00:00
+usage	C07	0	-50	2026-07-02T06:06:00+00:00
+usage	C08	0	0	2026-07-02T07:00:00+00:00
+usage	C08	1	100	2026-07-02T07:01:00+00:00
+usage	C08	1	-50	2026-07-02T07:02:00+00:00
+usage	C08	0	600	2026-07-02T07:03:00+00:00
+usage	C08	1	0	2026-07-02T07:04:00+00:00
+usage	C08	1	100	2026-07-02T07:05:00+00:00
+usage	C08	0	-50	2026-07-02T07:06:00+00:00
+usage	C08	1	600	2026-07-02T07:07:00+00:00
+call	get_capabilities
+call	get_capabilities	state=ACTIVE
+call	get_capabilities	state=
+call	get_capabilities	state=MEASURED	limit=1
+call	get_capabilities	category=tool
+call	get_capabilities	category=tool	state=IDEA
+call	get_capabilities	limit=3
+call	get_capabilities	limit=-1
+call	get_capabilities	limit=0
+call	get_capabilities	state=BLOCKED	category=tool
+call	get_capabilities	state=ARCHIVED
+call	get_capabilities	limit=2	category=workflow
+call	find_capability
+call	find_capability	requirement=name
+call	find_capability	requirement=name	limit=2
+call	find_capability	requirement=c0
+call	find_capability	requirement=name	signature_hint=msig.a
+call	find_capability	requirement=name	signature_hint=MSIG.B
+call	find_capability	requirement=name	category_hint=agent
+call	find_capability	requirement=name	category_hint=
+call	find_capability	requirement=name	signature_hint=
+call	find_capability	requirement=zzz
+call	find_capability	requirement=	limit=-1
+call	find_capability	requirement=purpose-c0	limit=4
+call	find_capability	requirement=name	limit=-1	category_hint=tool
+call	detect_capability_gap
+call	detect_capability_gap	requirement=name
+call	detect_capability_gap	requirement=zzz
+call	detect_capability_gap	requirement=c0
+call	detect_capability_gap	requirement=purpose-c07
+call	detect_capability_gap	requirement=
+new
+call	get_capabilities
+call	find_capability	requirement=name
+call	detect_capability_gap	requirement=name

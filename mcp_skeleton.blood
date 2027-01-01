@@ -4,10 +4,17 @@
 /// - the three operation families and the operation name tables (`_OBSERVE_OPS`, `_ANALYZE_OPS`, `_ACT_OPS`),
 /// - `_category_of` and `manifest`,
 /// - `call`'s decision flow: unknown operations; ACT operations; the pure analyze handlers
-///   `forecast_capability` and `correlate_error`.
+///   `forecast_capability` and `correlate_error`;
+/// - the registry-backed handlers over the capability registry port (`call_registry`): `get_capabilities`
+///   (OBSERVE), `find_capability` and `detect_capability_gap` (ANALYZE).
 ///
-/// Out of this slice: the OBSERVE and ANALYZE handlers that call the resource, deployment, health, capability and
-/// task registries (they need those ports first). The harness and corpus never send them.
+/// Registry handler differences, deliberate:
+/// - `state`, `category`, `signature_hint` and `category_hint` with an empty value mean "no filter". Upstream filters
+///   `category` on '' (`is not None`), so an empty `category=` is not generated (see the corpus generator).
+/// - An invalid `state` name is not generated: upstream raises on `CapabilityLifecycleState(state)`.
+/// - `limit` is read as text: a leading "-" means every row (SQL LIMIT -1).
+///
+/// Out of this slice: the other OBSERVE and ANALYZE handlers (resource, deployment, health and task registries).
 ///
 /// Upstream behaviour kept on purpose (UB-016): every ACT operation calls `GovernanceEngine.authorize` with keyword
 /// arguments it does not accept (`scope`, `scope_value`, `correlation`). The TypeError escapes `call`, so the
@@ -159,3 +166,49 @@ pub fn call(op: str, tokens: [str]) -> Outcome {
         },
     }
 }
+
+/// Outcome of the registry-backed handlers. `HandlerError` carries the text of Python's `str(exc)` (a missing key).
+pub enum RegistryOutcome {
+    Listed(Vec<capability_registry.Capability>),
+    Found(Vec<capability_registry.Capability>),
+    Gap(Vec<capability_registry.Capability>),
+    HandlerError(str),
+    OutOfSlice,
+}
+
+priv fn arg_or(tokens: [str], key: str, dflt: str) -> str {
+    match arg(tokens, key) {
+        .Some(v) => v,
+        .None => dflt,
+    }
+}
+
+/// Python `MCPSkeleton.call` for the registry-backed OBSERVE and ANALYZE handlers. `reg` is the capability registry.
+pub fn call_registry(reg: capability_registry.Registry, op: str, tokens: [str]) -> RegistryOutcome {
+    if op == "get_capabilities" {
+        let ls = arg_or(tokens, "limit", "200")
+        let unlimited = ls.starts_with("-")
+        let cap = std.num.parse_u64(ls) ?? 0
+        let rows = capability_registry.Registry.list(reg, arg_or(tokens, "state", ""), arg_or(tokens, "category", ""), "", "", "", cap, unlimited)
+        return .Listed(rows)
+    }
+    if op == "find_capability" {
+        if arg(tokens, "requirement") is .None {
+            return .HandlerError("'requirement'")
+        }
+        let ls = arg_or(tokens, "limit", "10")
+        let unlimited = ls.starts_with("-")
+        let cap = std.num.parse_u64(ls) ?? 0
+        let rows = capability_registry.Registry.search(reg, arg_or(tokens, "requirement", ""), arg_or(tokens, "signature_hint", ""), arg_or(tokens, "category_hint", ""), cap, unlimited)
+        return .Found(rows)
+    }
+    if op == "detect_capability_gap" {
+        if arg(tokens, "requirement") is .None {
+            return .HandlerError("'requirement'")
+        }
+        let rows = capability_registry.Registry.search(reg, arg_or(tokens, "requirement", ""), "", "", 5, false)
+        return .Gap(rows)
+    }
+    .OutOfSlice
+}
+
