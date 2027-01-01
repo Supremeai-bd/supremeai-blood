@@ -3,8 +3,9 @@
 
 The copy is reference/python/adaptive_engine/mcp_skeleton.py. Stubbed here (not under test in this slice):
 - `adaptive_engine._store` (governance's SQLite helpers): a no-op connection, as in the governance driver.
-- The resource and deployment registries are the real upstream modules on the same in-memory SQLite
-  (list_resources, get_resource, get_kaggle_quota and get_deployment run for real). `core.contracts.canonical` is
+- The resource, deployment and task registries are the real upstream modules on the same in-memory SQLite
+  (list_resources, get_resource, get_kaggle_quota, get_deployment and get_task_status run for real).
+  The task engine's `core.adaptive_engine` imports are aliased to the same store; its correlation context is a stub with no headers. `core.contracts.canonical` is
   loaded from the upstream file; the deployment module's clock and uuid are fixed by the seed ops. The health registry
   and `adaptive_engine.correlation.current_correlation` stay inert objects. The capability registry is the real upstream module on a real in-memory SQLite table: the
   registry-backed OBSERVE/ANALYZE handlers (get_capabilities, find_capability, detect_capability_gap) run for real.
@@ -129,10 +130,30 @@ for _name in ("core", "core.contracts"):
 sys.modules["core.contracts.canonical"] = _CANON
 _canon_spec.loader.exec_module(_CANON)
 
+# task_engine imports `core.adaptive_engine.*`: alias them to the same store, and give it an inert correlation context.
+sys.modules["core.adaptive_engine"] = types.ModuleType("core.adaptive_engine")
+sys.modules["core.adaptive_engine._store"] = store
+
+
+class _TaskCorrelation:
+    audit_id = None
+
+    def child(self, task_id=None):
+        return self
+
+    def as_headers(self):
+        return {}
+
+
+_task_corr = types.ModuleType("core.adaptive_engine.correlation")
+_task_corr.current_correlation = lambda: _TaskCorrelation()
+sys.modules["core.adaptive_engine.correlation"] = _task_corr
+
 from adaptive_engine import governance as _gov  # noqa: E402,F401  (upstream, unchanged)
 from adaptive_engine import capability_registry as C  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import resource_registry as R  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import deployment_tracker as D  # noqa: E402  (upstream, unchanged)
+from adaptive_engine import task_engine as TE  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import mcp_skeleton as S  # noqa: E402  (upstream, unchanged)
 
 CLOCK = {"now": "1970-01-01T00:00:00+00:00"}
@@ -160,6 +181,9 @@ class _FakeUUID:
 
 DEP_ID = {"hex": "0" * 32}  # the next deployment id: "dep-" + the first 16 hex of this value
 D.uuid = types.SimpleNamespace(uuid4=lambda: _FakeUUID(DEP_ID["hex"]))
+TE.datetime = _FakeDatetime  # task records take their created_at / updated_at from the fixed clock
+TASK_ID = {"hex": "0" * 32}  # the next task id: "task-" + the first 16 hex of this value
+TE.uuid = types.SimpleNamespace(uuid4=lambda: _FakeUUID(TASK_ID["hex"]))
 
 
 def _iso(sec: str) -> str:
@@ -222,6 +246,16 @@ def rrow(d: dict) -> str:
             f"{_value(d['state'])}|{d['owner']}|{tenant}")
 
 
+def trow(d: dict) -> str:
+    """Task row: ID|GOAL|OWNER|SCOPE|STATE|RISK|TENANT|CREATED|UPDATED|COMPLETED (epoch seconds, ~ for unset).
+    Plan, artifacts, result, verification and correlation are JSON columns and are not rendered."""
+    completed = "~" if d["completed_at"] is None else str(_sec(d["completed_at"]))
+    return "|".join([
+        d["task_id"], d["goal"], _value(d["owner"]), d["scope"], _value(d["state"]), d["risk_level"],
+        _tilde(d["tenant_id"]), str(_sec(d["created_at"])), str(_sec(d["updated_at"])), completed,
+    ])
+
+
 def render(op: str, result) -> str:
     """Canonical one-line rendering of what `call` returned or raised."""
     if isinstance(result, BaseException):
@@ -243,6 +277,10 @@ def render(op: str, result) -> str:
                 f"candidates={cands} rule={r['rule']}")
     if op == "list_resources":
         return f"ok=true op={op} category={result['category']} result={';'.join(rrow(d) for d in r) or '-'}"
+    if op == "get_task_status":
+        if isinstance(r, list):
+            return f"ok=true op={op} category={result['category']} result={';'.join(trow(d) for d in r) or '-'}"
+        return f"ok=true op={op} category={result['category']} result={'null' if r is None else trow(r)}"
     if op == "get_deployment":
         return f"ok=true op={op} category={result['category']} result={';'.join(drow(d) for d in r) or '-'}"
     if op == "get_resource":
@@ -281,6 +319,8 @@ def main() -> int:
             _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
             _conn.execute(f"DELETE FROM {R.ResourceRegistry.TABLE}")
             _conn.execute(f"DELETE FROM {D.DeploymentTracker.TABLE}")
+            TE.get_task_engine()  # ensures the schema exists before the delete
+            _conn.execute(f"DELETE FROM {TE.TaskEngine.TABLE}")
             INSERTED.clear()
             out.append("ok")
             continue
@@ -304,6 +344,18 @@ def main() -> int:
                 health_after_deploy=None if health == "~" else health,
                 rollback_status=None if rollback == "~" else rollback,
                 artifacts=[],
+            )
+            out.append("ok")
+            continue
+        if op == "task":
+            # task <id> <goal> <owner> <scope> <risk> <tenant|-> <sec>
+            _, tid, goal, owner, scope, risk, tenant, sec = f
+            CLOCK["now"] = _iso(sec)
+            TASK_ID["hex"] = tid[5:] + "0" * 16
+            TE.get_task_engine().submit(
+                goal, owner=TE.TaskOwner(owner), scope=scope, created_by="system",
+                tenant_id=None if tenant == "-" else tenant, risk_level=risk,
+                retry_limit=TE.DEFAULT_RETRY_LIMIT, time_limit_seconds=TE.DEFAULT_TIME_LIMIT_SECONDS,
             )
             out.append("ok")
             continue

@@ -330,3 +330,38 @@ test "get_deployment needs resource_id, lists newest first per resource, and hon
     assert dep_ids(call_deployments(t2, "get_deployment", ["resource_id=R1", "limit=1"])) == "dep-00000000000000a2,"
     assert dep_ids(call_deployments(t2, "get_deployment", ["resource_id=R9"])) == ""
 }
+
+priv fn task_ids_of(move v: Vec<task_engine.TaskRecord>) -> str {
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        acc = "${acc}${v[i].task_id},"
+        i = i + 1
+    }
+    acc
+}
+
+priv fn task_ids(move o: TaskOutcome) -> str {
+    match o {
+        .Listed(v) => task_ids_of(v),
+        .Found(v) => task_ids_of(v),
+        _ => "?",
+    }
+}
+
+test "get_task_status lists newest first, finds by task_id, and treats an empty task_id as absent" {
+    let e = task_engine.TaskEngine.new()
+    let c1: Vec<str> = []
+    let c2: Vec<str> = []
+    let a1: Option<str> = .None
+    let a2: Option<str> = .None
+    let t1: Option<str> = .None
+    let t2: Option<str> = .None
+    let e1 = task_engine.TaskEngine.submit(e, "task-00000000000000a1", "ship report", .USER, "USER_WORKSPACE", "system", t1, "low", 3, 1800, c1, a1, 100)
+    let e2 = task_engine.TaskEngine.submit(e1, "task-00000000000000a2", "rotate keys", .ADMIN, "ADMIN/INFRASTRUCTURE", "system", t2, "high", 3, 1800, c2, a2, 200)
+    assert task_ids(call_tasks(e2, "get_task_status", [])) == "task-00000000000000a2,task-00000000000000a1,"
+    assert task_ids(call_tasks(e2, "get_task_status", ["limit=1"])) == "task-00000000000000a2,"
+    assert task_ids(call_tasks(e2, "get_task_status", ["task_id=task-00000000000000a1"])) == "task-00000000000000a1,"
+    assert task_ids(call_tasks(e2, "get_task_status", ["task_id=task-00000000000000zz"])) == ""
+    assert task_ids(call_tasks(e2, "get_task_status", ["task_id="])) == "task-00000000000000a2,task-00000000000000a1,"
+}

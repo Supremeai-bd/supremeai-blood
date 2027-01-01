@@ -1,6 +1,9 @@
 /// Parity harness for the mcp_skeleton port. Script lines (TAB-separated), one output line each:
 ///   manifest                          -> observe=... analyze=... act=...  (sorted, comma-separated)
-///   new                               -> ok (empty capability, resource and deployment registries)
+///   new                               -> ok (empty capability, resource, deployment and task registries)
+///   task<TAB>ID<TAB>GOAL<TAB>OWNER<TAB>SCOPE<TAB>RISK<TAB>TENANT|-<TAB>SEC -> ok (submit)
+///   call<TAB>get_task_status<TAB>task_id=T | limit=N -> ok=true op=get_task_status category=observe result=...
+///                                        row: ID|GOAL|OWNER|SCOPE|STATE|RISK|TENANT|CREATED|UPDATED|COMPLETED; null for an unknown task_id
 ///   dep<TAB>ID<TAB>RES<TAB>REPO<TAB>COMMIT|~<TAB>ENV<TAB>TRIGGERED<TAB>SEC -> ok (start, IN_PROGRESS)
 ///   depfin<TAB>ID<TAB>STATUS<TAB>HEALTH|~<TAB>ROLLBACK|~<TAB>SEC -> ok (finish; unknown id changes nothing)
 ///   call<TAB>get_deployment<TAB>resource_id=R<TAB>limit=N -> ok=true op=get_deployment category=observe result=...
@@ -355,6 +358,66 @@ priv fn render_deployments(op: str, move o: mcp_skeleton.DeploymentOutcome) -> s
     }
 }
 
+priv fn owner_of(s: str) -> task_engine.TaskOwner {
+    match task_engine.TaskOwner.parse(s) {
+        .Some(x) => x,
+        .None => .USER,
+    }
+}
+
+/// `-` in a script line is None.
+priv fn opt_dash(move s: str) -> Option<str> {
+    if s == "-" {
+        return .None
+    }
+    .Some(s)
+}
+
+priv fn op_task(t: task_engine.TaskEngine, f: [str]) -> task_engine.TaskEngine {
+    let corr: Vec<str> = []
+    let no_audit: Option<str> = .None
+    task_engine.TaskEngine.submit(t, f[1].clone(), f[2].clone(), owner_of(f[3].clone()), f[4].clone(), "system", opt_dash(f[6].clone()), f[5].clone(), 3, 1800, corr, no_audit, unum(f[7].clone()))
+}
+
+/// Task row of get_task_status: ID|GOAL|OWNER|SCOPE|STATE|RISK|TENANT|CREATED|UPDATED|COMPLETED.
+priv fn trow(r: task_engine.TaskRecord) -> str {
+    let owner = task_engine.TaskOwner.wire(r.owner)
+    let st = task_engine.TaskState.wire(r.state)
+    "${r.task_id}|${r.goal}|${owner}|${r.scope}|${st}|${r.risk_level}|${tilde_text(r.tenant_id.clone())}|${r.created_sec}|${r.updated_sec}|${sec_or_tilde(r.completed_sec)}"
+}
+
+priv fn trows_text(v: Vec<task_engine.TaskRecord>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        let t = trow(v[i].clone())
+        if i == 0 {
+            acc = t
+        } else {
+            acc = "${acc};${t}"
+        }
+        i = i + 1
+    }
+    acc
+}
+
+priv fn render_tasks(op: str, move o: mcp_skeleton.TaskOutcome) -> str {
+    match o {
+        .Listed(rows) => "ok=true op=${op} category=observe result=${trows_text(rows)}",
+        .Found(rows) => {
+            let got = "null"
+            if rows.len() > 0 {
+                got = trow(rows[0].clone())
+            }
+            "ok=true op=${op} category=observe result=${got}"
+        },
+        .OutOfSlice => "out_of_slice op=${op}",
+    }
+}
+
 priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
     match o {
         .Unknown => "ok=false error=unknown_operation operation=${op}",
@@ -369,6 +432,7 @@ priv fn run(text: str) -> str {
     let reg = capability_registry.Registry.empty()
     let rs = resource_registry.Store.empty()
     let dt = deployment_tracker.DeploymentTracker.new()
+    let tk = task_engine.TaskEngine.new()
     let out = ""
     for line in text.split("\n") {
         if !line.is_empty() {
@@ -383,11 +447,15 @@ priv fn run(text: str) -> str {
                 reg = capability_registry.Registry.empty()
                 rs = resource_registry.Store.empty()
                 dt = deployment_tracker.DeploymentTracker.new()
+                tk = task_engine.TaskEngine.new()
                 out.push("ok")
             } else if op == "res" {
                 out.push(op_res(mut rs, f))
             } else if op == "dep" {
                 dt = op_dep(dt, f)
+                out.push("ok")
+            } else if op == "task" {
+                tk = op_task(tk, f)
                 out.push("ok")
             } else if op == "depfin" {
                 dt = op_depfin(dt, f)
@@ -402,6 +470,8 @@ priv fn run(text: str) -> str {
                     out.push(render_registry(name.clone(), mcp_skeleton.call_registry(reg, name, tokens_from(move f, 2))))
                 } else if name == "list_resources" || name == "get_resource" || name == "get_kaggle_quota" {
                     out.push(render_resources(name.clone(), mcp_skeleton.call_resources(rs, name, tokens_from(move f, 2))))
+                } else if name == "get_task_status" {
+                    out.push(render_tasks(name.clone(), mcp_skeleton.call_tasks(tk, name, tokens_from(move f, 2))))
                 } else if name == "get_deployment" {
                     out.push(render_deployments(name.clone(), mcp_skeleton.call_deployments(dt, name, tokens_from(move f, 2))))
                 } else {

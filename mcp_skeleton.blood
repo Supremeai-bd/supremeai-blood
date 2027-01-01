@@ -322,3 +322,37 @@ pub fn call_deployments(t: deployment_tracker.DeploymentTracker, op: str, tokens
     }
     .OutOfSlice
 }
+
+/// Outcome of the task-backed handler (`get_task_status`). `Found` holds 0 or 1 task (a task_id was given).
+pub enum TaskOutcome {
+    Listed(Vec<task_engine.TaskRecord>),
+    Found(Vec<task_engine.TaskRecord>),
+    OutOfSlice,
+}
+
+priv fn one_task(e: task_engine.TaskEngine, tid: str) -> Vec<task_engine.TaskRecord> {
+    let out: Vec<task_engine.TaskRecord> = []
+    let i: u64 = 0
+    while i < e.records.len() {
+        if e.records[i].task_id == tid {
+            out.push(e.records[i].clone())
+        }
+        i = i + 1
+    }
+    out
+}
+
+/// Python `MCPSkeleton.call` for `get_task_status`. An empty task_id counts as absent (Python falsy), so it lists.
+pub fn call_tasks(e: task_engine.TaskEngine, op: str, tokens: [str]) -> TaskOutcome {
+    if op == "get_task_status" {
+        let tid = arg_or(tokens, "task_id", "")
+        if tid != "" {
+            return .Found(one_task(e, tid))
+        }
+        let ls = arg_or(tokens, "limit", "50")
+        let unlimited = ls.starts_with("-")
+        let cap = std.num.parse_u64(ls) ?? 0
+        return .Listed(task_engine.TaskEngine.list(e, "", "", "", unlimited, cap))
+    }
+    .OutOfSlice
+}
