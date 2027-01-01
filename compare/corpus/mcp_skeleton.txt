@@ -179,3 +179,14 @@ call	get_deployment	resource_id=
 call	get_deployment	resource_id=R01	limit=-1
 call	get_deployment	resource_id=R01	limit=0
 call	get_deployment
+new
+task	task-00000000000000a1	ship report	USER	USER_WORKSPACE	low	-	100
+task	task-00000000000000a2	rotate keys	ADMIN	ADMIN/INFRASTRUCTURE	high	t1	200
+task	task-00000000000000a3	sync logs	SYSTEM	SYSTEM/INFRASTRUCTURE	safe	-	300
+call	get_task_status	task_id=task-00000000000000a2
+call	get_task_status	task_id=task-00000000000000zz
+call	get_task_status
+call	get_task_status	limit=2
+call	get_task_status	limit=-1
+call	get_task_status	limit=0
+call	get_task_status	task_id=
