@@ -272,7 +272,7 @@ priv fn dispatch(mut store: model_binding_store.BindingStore, line: str) -> str 
             store,
             get_str(req, "provider", ""),
             has_e,
-            move el,
+            el,
             get_str(req, "key_label", ""),
         ) {
             .Some(ms) => {

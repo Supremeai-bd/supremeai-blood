@@ -175,7 +175,7 @@ priv fn dispatch(
             .Some(b) => move b,
             .None => [],
         }
-        let r = passkey_auth.check_authenticator_data(move raw, get_str(req, "rp_id", ""))
+        let r = passkey_auth.check_authenticator_data(raw, get_str(req, "rp_id", ""))
         let w = std.json.Writer.new()
         w.begin_object()
         w.field_bool("ok", r.ok)
