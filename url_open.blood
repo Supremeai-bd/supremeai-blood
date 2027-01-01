@@ -1,7 +1,7 @@
 /// Port of `apps/gateway/service/url_open.py` (supremeai @ 9d5065c) +
 /// `network-policy.json` trustedHost restricted names/suffixes:
 /// - `_looks_internal(host)` (restricted names/suffixes + full IPv4/IPv6 global-address
-///   classification matching Python 3.11 `ipaddress.ip_address` + numeric/hex literal guard)
+///   classification matching Python 3.12 `ipaddress.ip_address` + numeric/hex literal guard)
 /// - `extract_url(messages)` & `detect_url_open(messages)`
 /// - `format_url_content(result)`
 /// - `kill_switch_disabled(env)`
@@ -235,11 +235,21 @@ priv fn parse_ipv6(s: str) -> Option<[u32; 8]> {
     Option.Some(groups)
 }
 
-/// Exact Python 3.11 `IPv6Address` non-global classification.
+/// Exact Python 3.12 `IPv6Address` non-global classification (including IPv4-mapped `::ffff:0:0/96`
+/// delegation to `ipv4_is_internal` per CPython gh-113171).
 priv fn ipv6_is_internal(g: [u32; 8]) -> bool {
     let g0 = g[0]
     let g1 = g[1]
-    // Only 2000::/3 is global unicast in IANA / Python 3.11 ipaddress
+    if g0 == 0u32 && g1 == 0u32 && g[2] == 0u32 && g[3] == 0u32 && g[4] == 0u32 && g[5] == 0xFFFFu32 {
+        let v4: [u32; 4] = [
+            (g[6] >> 8u32) & 0xFFu32,
+            g[6] & 0xFFu32,
+            (g[7] >> 8u32) & 0xFFu32,
+            g[7] & 0xFFu32,
+        ]
+        return ipv4_is_internal(v4)
+    }
+    // Only 2000::/3 is global unicast in IANA / Python 3.12 ipaddress
     if (g0 & 0xE000u32) != 0x2000u32 {
         return true
     }
