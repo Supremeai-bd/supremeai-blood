@@ -22,6 +22,11 @@
 ///   `semantic_confidence`.
 namespace brain_adapter
 
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
 priv fn is_py_ws(ch: std.text.Char) -> bool {
     let cp: u32 = ch
     text_helpers.is_py_space(cp)
@@ -54,11 +59,7 @@ priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
         out.push_byte(bs[i])
         i = i + 1
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn trim_unicode_ws(s: str) -> str {
@@ -179,7 +180,7 @@ priv fn push_json_escaped_str_utf8(mut out: str, s: str) {
     for i in 0u64..n {
         let b = bs[i]
         if b == '"' || b == '\\' || b < 0x20u8 {
-            let flush = try { chunk.to_str()? } catch { std.Malformed { .. } => "" }
+            let flush = bytes_to_str(chunk)
             if flush.len() > 0 {
                 out.push(flush)
                 chunk = std.bytes.Bytes.new()
@@ -196,13 +197,13 @@ priv fn push_json_escaped_str_utf8(mut out: str, s: str) {
                 u.push_byte('\\'); u.push_byte('u'); u.push_byte('0'); u.push_byte('0')
                 u.push_byte(hex_chars[((b >> 4) & 0x0Fu8).to_u64()])
                 u.push_byte(hex_chars[(b & 0x0Fu8).to_u64()])
-                out.push(try { u.to_str()? } catch { std.Malformed { .. } => "" })
+                out.push(bytes_to_str(u))
             }
         } else {
             chunk.push_byte(b)
         }
     }
-    let tail = try { chunk.to_str()? } catch { std.Malformed { .. } => "" }
+    let tail = bytes_to_str(chunk)
     if tail.len() > 0 {
         out.push(tail)
     }

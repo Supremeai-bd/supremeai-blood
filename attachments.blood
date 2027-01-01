@@ -23,6 +23,11 @@
 ///   non-string `"text"` value (surfaced via `ContentTextResult.type_error`).
 namespace attachments
 
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
 priv fn is_py_ws(ch: std.text.Char) -> bool {
     let cp: u32 = ch
     text_helpers.is_py_space(cp)
@@ -94,11 +99,7 @@ priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
         out.push_byte(bs[i])
         i = i + 1
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn trim_unicode_ws(s: str) -> str {
@@ -218,11 +219,7 @@ priv fn decode_latin1(data: [u8]) -> str {
     for i in 0u64..data.len() {
         push_utf8_cp(mut out, data[i].to_u32())
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn decode_utf8_replace(data: [u8]) -> str {
@@ -291,11 +288,7 @@ priv fn decode_utf8_replace(data: [u8]) -> str {
             i = i + 1
         }
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn decode_utf16_strict(data: [u8], big_endian: bool) -> Option<str> {
@@ -378,11 +371,7 @@ priv fn decode_utf16_replace(data: [u8], big_endian: bool) -> str {
     if i < n {
         push_utf8_cp(mut out, 0xFFFDu32)
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn split_before_semi_lower(s: str) -> str {
@@ -588,11 +577,7 @@ pub fn clean_text(text: str) -> str {
             i = i + 1
         }
     }
-    let norm_str = try {
-        norm.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    let norm_str = bytes_to_str(norm)
     // 2. rstrip(" \t") on each line and collapse 3+ consecutive `\n` -> `\n\n`.
     let nb: [u8] = norm_str
     let nn = nb.len()
@@ -625,11 +610,7 @@ pub fn clean_text(text: str) -> str {
         }
         idx = idx + 1
     }
-    let joined = try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    let joined = bytes_to_str(out)
     take_chars(trim_unicode_ws(joined), MAX_TEXT_CHARS)
 }
 
@@ -686,7 +667,12 @@ priv fn try_inflate(raw: [u8]) -> Option<Vec<u8>> {
             std.compress.deflate.Options { max_out: MAX_STREAM_BYTES },
         )?)
     } catch {
-        _ => Option.None,
+        std.compress.deflate.Error.Malformed
+        | std.compress.deflate.Error.Truncated
+        | std.compress.deflate.Error.OutputTooLarge
+        | std.compress.deflate.Error.ChecksumMismatch
+        | std.compress.deflate.Error.BlockLimit
+        | std.compress.deflate.Error.UnsupportedDictionary => Option.None,
     }
     match move z_opt {
         .Some(v) => if v.len() > 0 && v.len() <= MAX_STREAM_BYTES { return Option.Some(move v) },
@@ -695,7 +681,12 @@ priv fn try_inflate(raw: [u8]) -> Option<Vec<u8>> {
     let r_opt: Option<Vec<u8>> = try {
         Option.Some(std.compress.deflate.inflate_raw(raw, MAX_STREAM_BYTES)?)
     } catch {
-        _ => Option.None,
+        std.compress.deflate.Error.Malformed
+        | std.compress.deflate.Error.Truncated
+        | std.compress.deflate.Error.OutputTooLarge
+        | std.compress.deflate.Error.ChecksumMismatch
+        | std.compress.deflate.Error.BlockLimit
+        | std.compress.deflate.Error.UnsupportedDictionary => Option.None,
     }
     match move r_opt {
         .Some(v) => if v.len() > 0 && v.len() <= MAX_STREAM_BYTES { return Option.Some(move v) },
@@ -1178,7 +1169,12 @@ priv fn extract_docx(data: [u8]) -> ExtractResult {
         let inf: Option<Vec<u8>> = try {
             Option.Some(std.compress.deflate.inflate_raw(comp_bytes.view_of(), MAX_STREAM_BYTES)?)
         } catch {
-            _ => Option.None,
+            std.compress.deflate.Error.Malformed
+        | std.compress.deflate.Error.Truncated
+        | std.compress.deflate.Error.OutputTooLarge
+        | std.compress.deflate.Error.ChecksumMismatch
+        | std.compress.deflate.Error.BlockLimit
+        | std.compress.deflate.Error.UnsupportedDictionary => Option.None,
         }
         match move inf {
             .Some(v) => move v,
@@ -1266,11 +1262,7 @@ pub fn clean_name(name: str) -> str {
             out.push_byte(b)
         }
     }
-    let s = try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    let s = bytes_to_str(out)
     let trimmed = trim_unicode_ws(s)
     let clipped = take_chars(trimmed, MAX_ATTACHMENT_NAME_CHARS)
     if clipped.len() == 0 { "attachment" } else { clipped }

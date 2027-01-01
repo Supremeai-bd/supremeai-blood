@@ -17,6 +17,11 @@
 ///   fragments dropped by `len(token) < 2`, yielding an all-zero vector.
 namespace embeddings
 
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
 priv fn is_py_ws(ch: std.text.Char) -> bool {
     let cp: u32 = ch
     text_helpers.is_py_space(cp)
@@ -139,11 +144,7 @@ priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
         out.push_byte(bs[i])
         i = i + 1
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 /// Port of `_env_positive_int(raw, default)`: parses Python `int(raw)` (with

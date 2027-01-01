@@ -24,6 +24,11 @@
 ///   content_type` case-sensitively (`IMAGE/PNG` fails header check).
 namespace gateway_media_and_prefs
 
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
 priv fn is_py_ws(ch: std.text.Char) -> bool {
     let cp: u32 = ch
     text_helpers.is_py_space(cp)
@@ -59,7 +64,7 @@ priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
         out.push_byte(bs[i])
         i = i + 1
     }
-    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    bytes_to_str(out)
 }
 
 priv fn trim_unicode_ws(s: str) -> str {
@@ -600,17 +605,19 @@ pub fn merge_memory_prefs(
     for i in 0u64..cards.len() { cw.str(cards[i]) }
     cw.end_array()
     let cards_val = try { std.json.Value.parse(cw.finish())? } catch { std.json.Bad { .. } => std.json.Value.Null }
-    let set_cards = false
+    let cards_idx: Option<u64> = Option.None
     for i in 0u64..out_keys.len() {
         if out_keys[i] == "hidden_tool_cards" {
-            out_vals[i] = cards_val.clone()
-            set_cards = true
+            cards_idx = Option.Some(i)
             break
         }
     }
-    if !set_cards {
-        out_keys.push("hidden_tool_cards")
-        out_vals.push(move cards_val)
+    match cards_idx {
+        .Some(ix) => { out_vals[ix] = move cards_val },
+        .None => {
+            out_keys.push("hidden_tool_cards")
+            out_vals.push(move cards_val)
+        },
     }
 
     // Step 3 (UB-170!): `for key, value in patch.items(): if key not in ('action', 'tool_id', 'user_id'): current[key] = value`
@@ -622,17 +629,19 @@ pub fn merge_memory_prefs(
                 if k == "action" || k == "tool_id" || k == "user_id" {
                     continue
                 }
-                let updated = false
+                let found_j: Option<u64> = Option.None
                 for j in 0u64..out_keys.len() {
                     if out_keys[j] == k {
-                        out_vals[j] = values.get(i).clone()
-                        updated = true
+                        found_j = Option.Some(j)
                         break
                     }
                 }
-                if !updated {
-                    out_keys.push(k.clone())
-                    out_vals.push(values.get(i).clone())
+                match found_j {
+                    .Some(jx) => { out_vals[jx] = values.get(i).clone() },
+                    .None => {
+                        out_keys.push(k.clone())
+                        out_vals.push(values.get(i).clone())
+                    },
                 }
             }
         },

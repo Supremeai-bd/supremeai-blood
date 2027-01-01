@@ -18,6 +18,11 @@
 ///   `"+0.00"`) via `Decimal(str(price)) == 0`.
 namespace chat_streaming_and_discovery
 
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
 priv fn is_py_ws(ch: std.text.Char) -> bool {
     let cp: u32 = ch
     text_helpers.is_py_space(cp)
@@ -42,11 +47,7 @@ priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
         out.push_byte(bs[i])
         i = i + 1
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn trim_unicode_ws(s: str) -> str {
@@ -184,11 +185,7 @@ pub fn safe_title(value: std.json.Value) -> str {
         }
         out.push_byte(b)
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 priv fn is_ipv4_str(host: str) -> bool {
@@ -337,11 +334,7 @@ priv fn percent_quote_link(s: str) -> str {
             out.push_byte(hex_upper(b & 0x0Fu8))
         }
     }
-    try {
-        out.to_str()?
-    } catch {
-        std.Malformed { .. } => "",
-    }
+    bytes_to_str(out)
 }
 
 /// Port of `source_discovery_chat._safe_link(value)`.
