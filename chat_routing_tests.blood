@@ -1,0 +1,37 @@
+/// Unit tests for `chat_routing.blood`.
+namespace chat_routing_tests
+
+test "deadlines and spark_prefers_gemini reproduce UB-154" {
+    let empty_env: Vec<keygen.EnvPair> = []
+    assert chat_routing.route_budget_s("supreme-spark") == 1.5
+    assert chat_routing.route_budget_s("supreme-deep") == 2.5
+    assert chat_routing.route_budget_s("unknown") == 1.8
+
+    // UB-154(a): explicit env and tight seam can tighten below declared budget
+    let tight_env: Vec<keygen.EnvPair> = [keygen.EnvPair { name: "CHAT_ROUTE_DEADLINE_S", value: "0.5" }]
+    assert chat_routing.route_deadline_for("supreme-spark", tight_env, 15.0) == 0.5
+    assert chat_routing.route_deadline_for("supreme-spark", empty_env, 0.8) == 0.8
+    assert chat_routing.first_token_timeout_for("supreme-spark", 0.1) == 0.25
+
+    // UB-154(b): Banglish substring routes English Bangladesh query to Gemini
+    let msgs = std.json.Value.parse("[{\"role\":\"user\",\"content\":\"What is the GDP of Bangladesh?\"}]")?
+    assert chat_routing.spark_prefers_gemini(msgs, std.json.Value.Null)
+}
+
+test "extract_registered_user_id rejects non-bearer and usr-admin-primary" {
+    let env: Vec<keygen.EnvPair> = [keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: "test-secret-key-32-bytes-minimum!" }]
+    let st = keygen.ServerState { db_error: false, active_session: false, has_api_key_auth: false, api_key_type: "" }
+    let tok_user = "sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032"
+    let tok_admin = "sk-supreme-studio-admin.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-492d20d9fc7eebdae06a9319132bf232aaea81e1f2cab05e5d3a7d9c6d45c0e8"
+
+    let ok_user = chat_routing.extract_registered_user_id("Bearer ${tok_user}", "", "", env, 1700000000, st)
+    assert ok_user.ok && ok_user.user_id == "usr-0123456789ab"
+
+    let no_bearer = chat_routing.extract_registered_user_id("", tok_user, "", env, 1700000000, st)
+    assert !no_bearer.ok && no_bearer.status == 401
+    assert no_bearer.detail == "Registered bearer authentication required"
+
+    let admin_res = chat_routing.extract_registered_user_id("Bearer ${tok_admin}", "", "", env, 1700000000, st)
+    assert !admin_res.ok && admin_res.status == 401
+    assert admin_res.detail == "An individual registered account is required"
+}

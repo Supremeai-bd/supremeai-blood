@@ -1,0 +1,634 @@
+/// Port of `apps/gateway/service/url_open.py` (supremeai @ 9d5065c) +
+/// `network-policy.json` trustedHost restricted names/suffixes:
+/// - `_looks_internal(host)` (restricted names/suffixes + full IPv4/IPv6 global-address
+///   classification matching Python 3.12 `ipaddress.ip_address` + numeric/hex literal guard)
+/// - `extract_url(messages)` & `detect_url_open(messages)`
+/// - `format_url_content(result)`
+/// - `kill_switch_disabled(env)`
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-151 (`url_open.py:48-100`):
+///   (a) `extract_url()` inspects only the FIRST URL match (`_URL_RE.search`) in the latest
+///       user turn — if that first URL is internal (`http://127.0.0.1`), later valid public
+///       URLs in the same message are never checked (`None` returned).
+///   (b) `url.rstrip(".,;:!?)")` corrupts balanced parentheses in Wikipedia-style URLs
+///       (`https://en.wikipedia.org/wiki/Python_(programming_language)` -> drops trailing `)`).
+///   (c) `urlparse(url).hostname` is called without `try/except ValueError`, so malformed
+///       bracketed IPv6 URLs like `"https://[::1/bad"` crash with unhandled `ValueError`.
+namespace url_open
+
+pub const CACHE_TTL_SECONDS: f64 = 600.0
+pub const CACHE_MAX_ENTRIES: i64 = 64
+pub const MAX_LINKS_IN_BLOCK: u64 = 8
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct ExtractResult {
+    pub ok: bool,
+    pub exc: str,
+    pub has_url: bool,
+    pub url: str,
+}
+
+priv fn slice_bytes(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < sb.len() {
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn slice_chars(s: str, max_chars: u64) -> str {
+    let out = ""
+    let count: u64 = 0
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        if count >= max_chars {
+            break
+        }
+        std.text.push_char(mut out, ch)
+        count = count + 1
+    }
+    move out
+}
+
+priv fn rstrip_dots(s: str) -> str {
+    let sb: [u8] = s
+    let end = sb.len()
+    while end > 0 && sb[end - 1] == '.' {
+        end = end - 1
+    }
+    slice_bytes(s, 0, end)
+}
+
+// ---------------------------------------------------------------------------
+// IPv4 & IPv6 parsing + Python 3.11 ipaddress non-global classification
+// ---------------------------------------------------------------------------
+
+priv fn parse_ipv4_octet(s: str) -> Option<u32> {
+    let sb: [u8] = s
+    if sb.len() == 0 || sb.len() > 3 {
+        return Option.None
+    }
+    // Python 3.9.5+ rejects leading zeros in IPv4 octets ("01" -> ValueError)
+    if sb.len() > 1 && sb[0] == '0' {
+        return Option.None
+    }
+    let val: u32 = 0u32
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        if !std.text.is_ascii_digit(b) {
+            return Option.None
+        }
+        val = val * 10u32 + (b - '0').to_u32()
+    }
+    if val > 255u32 {
+        return Option.None
+    }
+    Option.Some(val)
+}
+
+priv fn parse_ipv4(s: str) -> Option<[u32; 4]> {
+    let parts = s.split(".")
+    if parts.len() != 4 {
+        return Option.None
+    }
+    let a = match parse_ipv4_octet(parts[0]) { .Some(v) => v, .None => return Option.None }
+    let b = match parse_ipv4_octet(parts[1]) { .Some(v) => v, .None => return Option.None }
+    let c = match parse_ipv4_octet(parts[2]) { .Some(v) => v, .None => return Option.None }
+    let d = match parse_ipv4_octet(parts[3]) { .Some(v) => v, .None => return Option.None }
+    Option.Some([a, b, c, d])
+}
+
+/// Exact Python 3.11 `IPv4Address`:
+/// `is_private or is_loopback or is_reserved or is_multicast or is_link_local or is_unspecified or not is_global`.
+priv fn ipv4_is_internal(ip: [u32; 4]) -> bool {
+    let a = ip[0]
+    let b = ip[1]
+    let c = ip[2]
+    let d = ip[3]
+    if a == 0u32 || a == 10u32 || a == 127u32 {
+        return true
+    }
+    if a == 100u32 && b >= 64u32 && b <= 127u32 {
+        return true
+    }
+    if a == 169u32 && b == 254u32 {
+        return true
+    }
+    if a == 172u32 && b >= 16u32 && b <= 31u32 {
+        return true
+    }
+    if a == 192u32 && b == 0u32 && c == 0u32 {
+        // 192.0.0.9 and 192.0.0.10 are global in Python 3.11
+        return d != 9u32 && d != 10u32
+    }
+    if a == 192u32 && b == 0u32 && c == 2u32 {
+        return true
+    }
+    if a == 192u32 && b == 168u32 {
+        return true
+    }
+    if a == 198u32 && (b == 18u32 || b == 19u32) {
+        return true
+    }
+    if a == 198u32 && b == 51u32 && c == 100u32 {
+        return true
+    }
+    if a == 203u32 && b == 0u32 && c == 113u32 {
+        return true
+    }
+    if a >= 224u32 {
+        return true
+    }
+    false
+}
+
+priv fn parse_hex16(s: str) -> Option<u32> {
+    let sb: [u8] = s
+    if sb.len() == 0 || sb.len() > 4 {
+        return Option.None
+    }
+    let val: u32 = 0u32
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        let d: u32 = if b >= '0' && b <= '9' {
+            (b - '0').to_u32()
+        } else if b >= 'a' && b <= 'f' {
+            (b - 'a' + 10u8).to_u32()
+        } else if b >= 'A' && b <= 'F' {
+            (b - 'A' + 10u8).to_u32()
+        } else {
+            return Option.None
+        }
+        val = (val << 4u32) | d
+    }
+    Option.Some(val)
+}
+
+priv fn parse_v6_side(side: str) -> Option<Vec<u32>> {
+    let out: Vec<u32> = []
+    if side.is_empty() {
+        return Option.Some(move out)
+    }
+    let parts = side.split(":")
+    let n = parts.len()
+    for i in 0u64..n {
+        if i + 1 == n && std.text.contains(parts[i], ".") {
+            match parse_ipv4(parts[i]) {
+                .Some(v4) => {
+                    out.push((v4[0] << 8u32) | v4[1])
+                    out.push((v4[2] << 8u32) | v4[3])
+                },
+                .None => return Option.None,
+            }
+        } else {
+            match parse_hex16(parts[i]) {
+                .Some(v) => out.push(v),
+                .None => return Option.None,
+            }
+        }
+    }
+    Option.Some(move out)
+}
+
+priv fn parse_ipv6(s: str) -> Option<[u32; 8]> {
+    if !std.text.contains(s, ":") {
+        return Option.None
+    }
+    let halves = s.split("::")
+    if halves.len() > 2 {
+        return Option.None
+    }
+    let groups: [u32; 8] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+    if halves.len() == 1 {
+        let side_opt = parse_v6_side(halves[0])
+        let side = match move side_opt { .Some(v) => move v, .None => return Option.None }
+        if side.len() != 8 {
+            return Option.None
+        }
+        for i in 0u64..8 {
+            groups[i] = side[i]
+        }
+        return Option.Some(groups)
+    }
+    let left_opt = parse_v6_side(halves[0])
+    let left = match move left_opt { .Some(v) => move v, .None => return Option.None }
+    let right_opt = parse_v6_side(halves[1])
+    let right = match move right_opt { .Some(v) => move v, .None => return Option.None }
+    if left.len() + right.len() > 7 {
+        return Option.None
+    }
+    for i in 0u64..left.len() {
+        groups[i] = left[i]
+    }
+    let r_start = 8u64 - right.len()
+    for i in 0u64..right.len() {
+        groups[r_start + i] = right[i]
+    }
+    Option.Some(groups)
+}
+
+/// Exact Python 3.12 `IPv6Address` non-global classification (including IPv4-mapped `::ffff:0:0/96`
+/// delegation to `ipv4_is_internal` per CPython gh-113171).
+priv fn ipv6_is_internal(g: [u32; 8]) -> bool {
+    let g0 = g[0]
+    let g1 = g[1]
+    if g0 == 0u32 && g1 == 0u32 && g[2] == 0u32 && g[3] == 0u32 && g[4] == 0u32 && g[5] == 0xFFFFu32 {
+        let v4: [u32; 4] = [
+            (g[6] >> 8u32) & 0xFFu32,
+            g[6] & 0xFFu32,
+            (g[7] >> 8u32) & 0xFFu32,
+            g[7] & 0xFFu32,
+        ]
+        return ipv4_is_internal(v4)
+    }
+    // Only 2000::/3 is global unicast in IANA / Python 3.12 ipaddress
+    if (g0 & 0xE000u32) != 0x2000u32 {
+        return true
+    }
+    // 2002::/16 (6to4) is non-global
+    if g0 == 0x2002u32 {
+        return true
+    }
+    // 2001:db8::/32 (documentation) is private/non-global
+    if g0 == 0x2001u32 && g1 == 0x0DB8u32 {
+        return true
+    }
+    // 2001::/23 is private except specific IETF global allocations
+    if g0 == 0x2001u32 && g1 <= 0x01FFu32 {
+        if g1 == 0x0001u32 && g[2] == 0u32 && g[3] == 0u32 && g[4] == 0u32 && g[5] == 0u32 && g[6] == 0u32 && (g[7] == 1u32 || g[7] == 2u32) {
+            return false
+        }
+        if g1 == 0x0003u32 {
+            return false
+        }
+        if g1 == 0x0004u32 && g[2] == 0x0112u32 {
+            return false
+        }
+        if (g1 & 0xFFF0u32) == 0x0020u32 || (g1 & 0xFFF0u32) == 0x0030u32 {
+            return false
+        }
+        return true
+    }
+    false
+}
+
+priv fn is_numeric_or_hex_label(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return false
+    }
+    if sb.len() >= 3 && sb[0] == '0' && (sb[1] == 'x' || sb[1] == 'X') {
+        for i in 2u64..sb.len() {
+            let b = sb[i]
+            let hx = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+            if !hx {
+                return false
+            }
+        }
+        return true
+    }
+    for i in 0u64..sb.len() {
+        if !std.text.is_ascii_digit(sb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+/// Port of `url_open._looks_internal(host)` against canonical `network-policy.json`.
+pub fn looks_internal(host: str) -> bool {
+    let normalized = rstrip_dots(std.text.ascii_lower_str(host))
+    if normalized == "localhost"
+        || normalized == "0.0.0.0"
+        || normalized == "metadata"
+        || normalized == "metadata.google.internal"
+    {
+        return true
+    }
+    if normalized.ends_with(".local")
+        || normalized.ends_with(".internal")
+        || normalized.ends_with(".localhost")
+    {
+        return true
+    }
+    // Split zone id `%...`
+    let base_parts = normalized.split("%")
+    let base = base_parts[0].clone()
+    match parse_ipv4(base) {
+        .Some(v4) => return ipv4_is_internal(v4),
+        .None => {},
+    }
+    match parse_ipv6(base) {
+        .Some(v6) => return ipv6_is_internal(v6),
+        .None => {},
+    }
+    let labels = normalized.split(".")
+    if labels.len() >= 1 && labels.len() <= 4 {
+        let all_num = true
+        for l in labels {
+            if !is_numeric_or_hex_label(l) {
+                all_num = false
+                break
+            }
+        }
+        if all_num {
+            return true
+        }
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// URL extraction (`_URL_RE`, `urlparse.hostname`, `extract_url`, `detect_url_open`)
+// ---------------------------------------------------------------------------
+
+priv fn is_ascii_word_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_'
+}
+
+priv fn is_url_stop_byte(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 11u8 || b == 12u8
+        || b == '"' || b == '\'' || b == '<' || b == '>' || b == ')' || b == ']'
+}
+
+priv fn matches_http_scheme_at(sb: [u8], pos: u64) -> u64 {
+    let n = sb.len()
+    if pos + 7 > n {
+        return 0
+    }
+    let b0 = std.text.ascii_lower(sb[pos])
+    let b1 = std.text.ascii_lower(sb[pos + 1])
+    let b2 = std.text.ascii_lower(sb[pos + 2])
+    let b3 = std.text.ascii_lower(sb[pos + 3])
+    if b0 != 'h' || b1 != 't' || b2 != 't' || b3 != 'p' {
+        return 0
+    }
+    if sb[pos + 4] == ':' && sb[pos + 5] == '/' && sb[pos + 6] == '/' {
+        return 7
+    }
+    if pos + 8 <= n
+        && std.text.ascii_lower(sb[pos + 4]) == 's'
+        && sb[pos + 5] == ':'
+        && sb[pos + 6] == '/'
+        && sb[pos + 7] == '/'
+    {
+        return 8
+    }
+    0
+}
+
+priv fn find_first_url_raw(content: str) -> Option<str> {
+    let sb: [u8] = content
+    let n = sb.len()
+    let i: u64 = 0
+    while i < n {
+        let slen = matches_http_scheme_at(sb, i)
+        if slen > 0 {
+            let word_boundary = i == 0 || !is_ascii_word_byte(sb[i - 1])
+            if word_boundary && i + slen < n && !is_url_stop_byte(sb[i + slen]) {
+                let end = i + slen
+                while end < n && !is_url_stop_byte(sb[end]) {
+                    end = end + 1
+                }
+                return Option.Some(slice_bytes(content, i, end))
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn rstrip_url_punct(s: str) -> str {
+    let sb: [u8] = s
+    let end = sb.len()
+    while end > 0 {
+        let b = sb[end - 1]
+        if b == '.' || b == ',' || b == ';' || b == ':' || b == '!' || b == '?' || b == ')' {
+            end = end - 1
+        } else {
+            break
+        }
+    }
+    slice_bytes(s, 0, end)
+}
+
+/// Extract hostname matching Python `urllib.parse.urlparse(url).hostname` (UB-151c:
+/// returns `Err` for malformed bracketed IPv6 URLs).
+priv fn urlparse_hostname(url: str) -> (bool, str) {
+    let sb: [u8] = url
+    let slen = matches_http_scheme_at(sb, 0)
+    if slen == 0 {
+        return (true, "")
+    }
+    let end = slen
+    while end < sb.len() && sb[end] != '/' && sb[end] != '?' && sb[end] != '#' {
+        end = end + 1
+    }
+    let netloc = slice_bytes(url, slen, end)
+    let nb: [u8] = netloc
+    // Check bracket validity as Python `urlsplit` does
+    let has_lb = false
+    let has_rb = false
+    for i in 0u64..nb.len() {
+        if nb[i] == '[' { has_lb = true }
+        if nb[i] == ']' { has_rb = true }
+    }
+    if has_lb != has_rb {
+        return (false, "ValueError")
+    }
+    // Strip userinfo up to last `@`
+    let host_start: u64 = 0
+    for i in 0u64..nb.len() {
+        if nb[i] == '@' {
+            host_start = i + 1
+        }
+    }
+    let hostport = slice_bytes(netloc, host_start, nb.len())
+    let hb: [u8] = hostport
+    if hb.len() == 0 {
+        return (true, "")
+    }
+    if hb[0] == '[' {
+        let rb_pos: Option<u64> = Option.None
+        for i in 1u64..hb.len() {
+            if hb[i] == ']' {
+                rb_pos = Option.Some(i)
+                break
+            }
+        }
+        return match rb_pos {
+            .Some(rp) => (true, std.text.ascii_lower_str(slice_bytes(hostport, 1, rp))),
+            .None => (false, "ValueError"),
+        }
+    }
+    if has_lb || has_rb {
+        return (false, "ValueError")
+    }
+    let colon = hb.len()
+    for i in 0u64..hb.len() {
+        if hb[i] == ':' {
+            colon = i
+            break
+        }
+    }
+    (true, std.text.ascii_lower_str(slice_bytes(hostport, 0, colon)))
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn extract_from_user_msg(msg: std.json.Value) -> Option<ExtractResult> {
+    if !msg.is_object() {
+        return Option.None
+    }
+    let is_user = match obj_get(msg, "role") {
+        .Some(rv) => match rv {
+            .Str { value } => value == "user",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !is_user {
+        return Option.None
+    }
+    let content = match obj_get(msg, "content") {
+        .Some(cv) => match cv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                return Option.Some(ExtractResult { ok: true, exc: "", has_url: false, url: "" })
+            },
+        },
+        .None => return Option.Some(ExtractResult { ok: true, exc: "", has_url: false, url: "" }),
+    }
+    let raw_opt = find_first_url_raw(content)
+    let raw = match move raw_opt {
+        .Some(u) => move u,
+        .None => return Option.Some(ExtractResult { ok: true, exc: "", has_url: false, url: "" }),
+    }
+    let url = rstrip_url_punct(raw)
+    let (hp_ok, host) = urlparse_hostname(url)
+    if !hp_ok {
+        return Option.Some(ExtractResult { ok: false, exc: "ValueError", has_url: false, url: "" })
+    }
+    if host.is_empty() || looks_internal(host) {
+        return Option.Some(ExtractResult { ok: true, exc: "", has_url: false, url: "" })
+    }
+    Option.Some(ExtractResult { ok: true, exc: "", has_url: true, url: slice_chars(url, 2048) })
+}
+
+/// Port of `url_open.extract_url(messages)` — reproduces UB-151(a/b/c).
+pub fn extract_url(messages: std.json.Value) -> ExtractResult {
+    match messages {
+        .List { items } => {
+            let i = items.len()
+            while i > 0 {
+                i = i - 1
+                let r_opt = extract_from_user_msg(items.get(i))
+                match move r_opt {
+                    .Some(r) => return move r,
+                    .None => {},
+                }
+            }
+            ExtractResult { ok: true, exc: "", has_url: false, url: "" }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+            ExtractResult { ok: true, exc: "", has_url: false, url: "" }
+        },
+    }
+}
+
+priv fn py_str_or_empty(v_opt: Option<std.json.Value>) -> str {
+    match v_opt {
+        .None => "",
+        .Some(v) => match v {
+            .Null => "",
+            .Bool { value } => if value { "True" } else { "" },
+            .Number { value } => {
+                let nz = try { std.num.parse_f64(value.text)? != 0.0 } catch { std.Malformed { .. } => true }
+                if nz { value.text.clone() } else { "" }
+            },
+            .Str { value } => value.clone(),
+            .List { items } => if items.len() > 0 { "[...]" } else { "" },
+            .Object { keys, .. } => if keys.len() > 0 { "{...}" } else { "" },
+        },
+    }
+}
+
+priv fn link_item_str(v: std.json.Value) -> Option<str> {
+    let s = py_str_or_empty(Option.Some(v.clone()))
+    if s.is_empty() { Option.None } else { Option.Some(move s) }
+}
+
+/// Port of `url_open.format_url_content(result)`.
+pub fn format_url_content(result: std.json.Value) -> str {
+    let title = slice_chars(py_str_or_empty(obj_get(result, "title")), 150)
+    let url = py_str_or_empty(obj_get(result, "url"))
+    let out = "TITLE: ${title}\nURL: ${url}"
+    let body = std.text.trim(py_str_or_empty(obj_get(result, "content")))
+    if !body.is_empty() {
+        let clip = slice_chars(body, 1600)
+        out.push("\nCONTENT: ")
+        out.push(clip)
+    }
+    match obj_get(result, "links") {
+        .Some(lv) => match lv {
+            .List { items } => {
+                let shown: Vec<str> = []
+                let limit = if items.len() < MAX_LINKS_IN_BLOCK { items.len() } else { MAX_LINKS_IN_BLOCK }
+                let i: u64 = 0
+                while i < limit {
+                    let s_opt = link_item_str(items.get(i))
+                    match move s_opt {
+                        .Some(s) => shown.push(move s),
+                        .None => {},
+                    }
+                    i = i + 1
+                }
+                if !shown.is_empty() {
+                    out.push("\nLINKS ON PAGE: ")
+                    for j in 0u64..shown.len() {
+                        if j > 0 { out.push(", ") }
+                        out.push(shown[j])
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+pub fn url_open_enabled(env: Vec<EnvPair>) -> bool {
+    let raw = "1"
+    for i in 0u64..env.len() {
+        if env[i].name == "SUPREMEAI_URL_OPEN" {
+            raw = env[i].value.clone()
+            break
+        }
+    }
+    let low = std.text.ascii_lower_str(std.text.trim(raw))
+    low != "0" && low != "false" && low != "off"
+}

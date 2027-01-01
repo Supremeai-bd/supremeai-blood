@@ -1,0 +1,149 @@
+/// Differential parity harness for `gateway_security_policies.blood` vs
+/// `reference/python/gateway_pkg/{services/rbac,service/compat/api_key_contract,
+/// service/legacy_password_digest,service/password_hashing}.py`.
+namespace gateway_security_policies_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "role_for" {
+        let r = gateway_security_policies.role_for(get_str(req, "value", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match move r {
+            .Some(s) => w.field_str("role", s),
+            .None => w.field_null("role"),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "has_permission" {
+        let ok = gateway_security_policies.has_permission(get_str(req, "role", ""), get_str(req, "permission", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "reject_byok" {
+        let b_opt = obj_get(req, "body")
+        let body = match move b_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let r = gateway_security_policies.reject_unsupported_byok_input(body)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        w.field_str("detail", r.detail)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "is_managed_key" {
+        let r_opt = obj_get(req, "record")
+        let rec = match move r_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("managed", gateway_security_policies.is_gateway_managed_key(rec))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "verify_legacy" {
+        let ok = gateway_security_policies.verify_legacy_digest(
+            get_str(req, "password", ""),
+            get_str(req, "salt", ""),
+            get_str(req, "digest", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", ok)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "needs_rehash" {
+        let nr = gateway_security_policies.needs_rehash(get_str(req, "stored", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("needs_rehash", nr)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "verify_password" {
+        let cls = gateway_security_policies.classify_or_verify_password(
+            get_str(req, "password", ""),
+            get_str(req, "stored", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("verified", cls == "legacy_ok")
+        w.field_str("class", cls)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

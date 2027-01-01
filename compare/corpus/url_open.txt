@@ -1,0 +1,55 @@
+{"op":"looks_internal","host":"localhost"}
+{"op":"looks_internal","host":"LOCALHOST."}
+{"op":"looks_internal","host":"0.0.0.0"}
+{"op":"looks_internal","host":"metadata"}
+{"op":"looks_internal","host":"metadata.google.internal"}
+{"op":"looks_internal","host":"db.internal"}
+{"op":"looks_internal","host":"dev.localhost"}
+{"op":"looks_internal","host":"mybox.local"}
+{"op":"looks_internal","host":"8.8.8.8"}
+{"op":"looks_internal","host":"1.1.1.1"}
+{"op":"looks_internal","host":"10.0.0.1"}
+{"op":"looks_internal","host":"100.64.0.1"}
+{"op":"looks_internal","host":"100.128.0.1"}
+{"op":"looks_internal","host":"127.0.0.1"}
+{"op":"looks_internal","host":"169.254.169.254"}
+{"op":"looks_internal","host":"172.16.0.1"}
+{"op":"looks_internal","host":"172.32.0.1"}
+{"op":"looks_internal","host":"192.0.0.1"}
+{"op":"looks_internal","host":"192.0.0.9"}
+{"op":"looks_internal","host":"192.0.2.1"}
+{"op":"looks_internal","host":"192.168.1.1"}
+{"op":"looks_internal","host":"198.18.0.1"}
+{"op":"looks_internal","host":"224.0.0.1"}
+{"op":"looks_internal","host":"240.0.0.1"}
+{"op":"looks_internal","host":"::1"}
+{"op":"looks_internal","host":"::"}
+{"op":"looks_internal","host":"::ffff:127.0.0.1"}
+{"op":"looks_internal","host":"::ffff:8.8.8.8"}
+{"op":"looks_internal","host":"fc00::1"}
+{"op":"looks_internal","host":"fe80::1%eth0"}
+{"op":"looks_internal","host":"ff02::1"}
+{"op":"looks_internal","host":"2001:db8::1"}
+{"op":"looks_internal","host":"2002::1"}
+{"op":"looks_internal","host":"2606:4700:4700::1111"}
+{"op":"looks_internal","host":"64:ff9b::8.8.8.8"}
+{"op":"looks_internal","host":"0x7f.0.0.1"}
+{"op":"looks_internal","host":"0177.0.0.1"}
+{"op":"looks_internal","host":"2130706433"}
+{"op":"looks_internal","host":"0x7f000001"}
+{"op":"looks_internal","host":"example.com"}
+{"op":"looks_internal","host":"docs.supremeai.studio"}
+{"op":"extract_url","messages":[]}
+{"op":"extract_url","messages":[{"role":"assistant","content":"https://example.com"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"no links here"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"Check https://example.com/path?a=1&b=2."}]}
+{"op":"extract_url","messages":[{"role":"user","content":"HTTPS://DOCS.PYTHON.ORG/3/library/index.html;"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"foohttps://example.com"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"https://example.com"},{"role":"user","content":"thanks"}]}
+{"op":"extract_url","messages":[{"role":"user","content":[{"type":"text","text":"https://example.com"}]}]}
+{"op":"extract_url","messages":[{"role":"user","content":"Compare http://127.0.0.1 and https://example.com"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"Read https://en.wikipedia.org/wiki/Python_(programming_language)"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"open https://[2606:4700:4700::1111]/status"}]}
+{"op":"extract_url","messages":[{"role":"user","content":"open https://[::1/bad"}]}
+{"op":"format_content","result":{"title":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","url":"https://example.com","content":"  hello world  ","links":["https://ex.com/0","https://ex.com/1","https://ex.com/2","https://ex.com/3","https://ex.com/4","https://ex.com/5","https://ex.com/6","https://ex.com/7","https://ex.com/8","https://ex.com/9"]}}
+{"op":"format_content","result":{"title":"Empty","url":"https://example.com/empty","content":"   ","links":["",null,"https://ok.example/a"]}}

@@ -1,0 +1,283 @@
+/// Differential parity harness for `epistemic_context.blood` vs
+/// `reference/python/gateway_pkg/service/{epistemic_router,context_compiler}.py`.
+namespace epistemic_context_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => Option.Some(move value),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_opt_bool(v: std.json.Value, key: str) -> Option<bool> {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Bool { value } => Option.Some(value),
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match get_opt_bool(v, key) {
+        .Some(b) => b,
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Number { value } => try {
+                std.text.parse_i64(value.text)?
+            } catch {
+                std.Malformed { .. } => fallback,
+                std.Overflow { .. } => fallback,
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn fmt2(x: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(x, 2)
+}
+
+priv fn get_val_or_null(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn dispatch(mut tel: epistemic_context.EpistemicTelemetry, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "tel_reset" {
+        tel.reset(get_f64(req, "now_s", 1000.0))
+        return "{\"ok\":true}"
+    }
+    if op == "tel_pruning" {
+        tel.record_pruning(
+            get_i64(req, "evaluated", 0),
+            get_i64(req, "pruned", 0),
+            get_i64(req, "original_tokens", 0),
+            get_i64(req, "retained_tokens", 0),
+        )
+        return "{\"ok\":true}"
+    }
+    if op == "tel_memory_gate" {
+        tel.record_memory_gate(
+            get_i64(req, "evaluated", 0),
+            get_i64(req, "retained", 0),
+            get_i64(req, "rejected", 0),
+        )
+        return "{\"ok\":true}"
+    }
+    if op == "tel_injection" {
+        tel.record_injection_scan(get_bool(req, "is_injection", false))
+        return "{\"ok\":true}"
+    }
+    if op == "tel_horizon" {
+        tel.record_horizon_intercept()
+        return "{\"ok\":true}"
+    }
+    if op == "tel_sanitizer" {
+        tel.record_sanitizer(
+            get_bool(req, "stripped_cushion", false),
+            get_bool(req, "mitigated_capitulation", false),
+        )
+        return "{\"ok\":true}"
+    }
+    if op == "tel_snapshot" {
+        let s = tel.snapshot(get_f64(req, "now_s", 1000.0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("uptime", fmt2(s.uptime_seconds))
+        w.field_i64("pruning_calls", tel.pruning_calls)
+        w.field_i64("tools_evaluated", tel.total_tools_evaluated)
+        w.field_i64("tools_pruned", tel.total_tools_pruned)
+        w.field_i64("tokens_evaluated", tel.total_tokens_evaluated)
+        w.field_i64("tokens_saved", tel.total_tokens_saved)
+        w.field_i64("memory_gate_calls", tel.memory_gate_calls)
+        w.field_i64("memory_evaluated", tel.total_memory_evaluated)
+        w.field_i64("memory_retained", tel.total_memory_retained)
+        w.field_i64("memory_rejected", tel.total_memory_rejected)
+        w.field_i64("injections_scanned", tel.total_injections_scanned)
+        w.field_i64("injections_detected", tel.total_injections_detected)
+        w.field_i64("horizon_intercepts", tel.total_horizon_intercepts)
+        w.field_i64("sanitizer_runs", tel.total_sanitizer_runs)
+        w.field_i64("cushions_stripped", tel.total_cushions_stripped)
+        w.field_i64("capitulations_mitigated", tel.total_capitulations_mitigated)
+        w.field_str("token_savings_pct", fmt2(s.token_savings_pct))
+        w.field_str("pruning_rate_pct", fmt2(s.pruning_rate_pct))
+        w.field_str("memory_rejection_rate_pct", fmt2(s.memory_rejection_rate_pct))
+        w.field_str("injection_rate_pct", fmt2(s.injection_rate_pct))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "build_system_anchor" {
+        let anchor = epistemic_context.build_system_anchor(get_str(req, "extra", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("anchor", anchor)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "resolve_sampling_knobs" {
+        let k = epistemic_context.resolve_sampling_knobs(
+            get_opt_str(req, "mode"),
+            get_val_or_null(req, "messages"),
+            get_opt_bool(req, "is_logic"),
+            get_i64(req, "max_tokens", 4096),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("temperature", fmt2(k.temperature))
+        w.field_str("top_p", fmt2(k.top_p))
+        w.field_str("frequency_penalty", fmt2(k.frequency_penalty))
+        w.field_str("presence_penalty", fmt2(k.presence_penalty))
+        w.field_i64("max_tokens", k.max_tokens)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "estimate_tokens" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("tokens", epistemic_context.estimate_tokens(get_str(req, "text", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "build_ai_memory_block" {
+        let blk = epistemic_context.build_ai_memory_block(
+            get_val_or_null(req, "rows"),
+            get_i64(req, "max_tokens", epistemic_context.AI_MEMORY_RECALL_MAX_TOKENS),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("block", blk)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "compile_chat_context" {
+        let res = epistemic_context.compile_chat_context(
+            get_val_or_null(req, "messages"),
+            get_str(req, "summary", ""),
+            get_val_or_null(req, "user_memories"),
+            get_val_or_null(req, "recent_history"),
+            get_str(req, "language_pref", "auto"),
+            get_str(req, "response_style", "balanced"),
+            get_val_or_null(req, "ai_verified_memories"),
+            get_val_or_null(req, "web_context"),
+            get_val_or_null(req, "url_context"),
+            get_val_or_null(req, "doc_context"),
+            get_str(req, "persisted_message_id", ""),
+            get_str(req, "server_date_utc", "2026-12-30"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("system", res.system_content)
+        w.field_bool("has_untrusted", res.has_untrusted)
+        w.field_str("untrusted_json", res.untrusted_json)
+        w.key("turns")
+        w.begin_array()
+        let n = if res.out_roles.len() < res.out_contents.len() { res.out_roles.len() } else { res.out_contents.len() }
+        for i in 0u64..n {
+            w.begin_object()
+            w.field_str("role", res.out_roles[i])
+            w.field_str("content", res.out_contents[i])
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let tel = epistemic_context.EpistemicTelemetry.new(1000.0)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut tel, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

@@ -1,0 +1,43 @@
+{"op":"classify_query","text":""}
+{"op":"classify_query","text":"   "}
+{"op":"classify_query","text":"hello"}
+{"op":"classify_query","text":"how are you?"}
+{"op":"classify_query","text":"hey, what's up?"}
+{"op":"classify_query","text":"how r u"}
+{"op":"classify_query","text":"ki khobor?"}
+{"op":"classify_query","text":"ধন্যবাদ"}
+{"op":"classify_query","text":"hey what is the latest news in Dhaka today"}
+{"op":"classify_query","text":"Write me a story about dragons"}
+{"op":"classify_query","text":"একটা কবিতা লিখো"}
+{"op":"classify_query","text":"history of Bangladesh"}
+{"op":"classify_query","text":"What is the weather in Comilla?"}
+{"op":"classify_query","text":"today's stock price of NVDA"}
+{"op":"classify_query","text":"আজকের খবর কী"}
+{"op":"classify_query","text":"ajker dam koto"}
+{"op":"classify_query","text":"Explain quantum entanglement"}
+{"op":"classify_query","text":"Python vs Rust"}
+{"op":"classify_query","text":"Python ki?"}
+{"op":"classify_query","text":"kind king"}
+{"op":"classify_query","text":"পাইথন মানে কী"}
+{"op":"classify_query","text":"বাংলাদেশের ইতিহাস"}
+{"op":"classify_query","text":"Refactor this function cleanly"}
+{"op":"classify_query","text":"Rename the variable with an underscore"}
+{"op":"classify_query","text":"somehow it works fine"}
+{"op":"classify_query","text":"Write a short poem about today's weather"}
+{"op":"route_sources","text":"breaking news today"}
+{"op":"route_sources","text":"define recursion"}
+{"op":"route_sources","text":"hello!"}
+{"op":"rank_results","results":[{"title":"Blog1","href":"https://randomblog.example/a"},{"title":"Wiki","href":"https://en.wikipedia.org/wiki/Blood"},{"title":"Blog2","url":"https://other.example/b"},{"title":"Docs","url":"https://docs.python.org/3/"},{"title":"Reuters","href":"https://www.reuters.com/world/"},{"title":"NoUrl"}]}
+{"op":"detect_web_need","messages":[]}
+{"op":"last_user_query","messages":[]}
+{"op":"detect_web_need","messages":[{"role":"assistant","content":"latest news"}]}
+{"op":"last_user_query","messages":[{"role":"assistant","content":"latest news"}]}
+{"op":"detect_web_need","messages":[{"role":"user","content":"   latest news in BD   "}]}
+{"op":"last_user_query","messages":[{"role":"user","content":"   latest news in BD   "}]}
+{"op":"detect_web_need","messages":[{"role":"user","content":"latest news"},{"role":"user","content":""}]}
+{"op":"last_user_query","messages":[{"role":"user","content":"latest news"},{"role":"user","content":""}]}
+{"op":"detect_web_need","messages":[{"role":"user","content":"latest news"},{"role":"user","content":[{"type":"text","text":"hi"}]}]}
+{"op":"last_user_query","messages":[{"role":"user","content":"latest news"},{"role":"user","content":[{"type":"text","text":"hi"}]}]}
+{"op":"detect_web_need","messages":[{"role":"user","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}
+{"op":"last_user_query","messages":[{"role":"user","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}
+{"op":"format_web_results","results":[{"title":"Line1\nLine2","href":"  https://a.example  ","body":"Body\nwith\nnewlines"},{"title":"TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT","url":"https://b.example","snippet":"SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"},{"title":"3","href":"https://3.example","body":"three"},{"title":"4","href":"https://4.example","body":"four"},{"title":"5","href":"https://5.example","body":"five"},{"title":"6-dropped","href":"https://6.example","body":"six"}]}

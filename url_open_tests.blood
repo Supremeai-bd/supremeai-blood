@@ -1,0 +1,35 @@
+/// Unit tests for `url_open.blood`.
+namespace url_open_tests
+
+test "looks_internal classifies restricted names, IPv4/IPv6 ranges, and hex/decimal literals" {
+    assert url_open.looks_internal("localhost.")
+    assert url_open.looks_internal("metadata.google.internal")
+    assert url_open.looks_internal("printer.local")
+    assert url_open.looks_internal("100.64.0.1")
+    assert url_open.looks_internal("169.254.169.254")
+    assert url_open.looks_internal("::1")
+    assert url_open.looks_internal("::ffff:127.0.0.1")
+    assert !url_open.looks_internal("::ffff:8.8.8.8")
+    assert url_open.looks_internal("0x7f.0.0.1")
+    assert url_open.looks_internal("2130706433")
+    assert !url_open.looks_internal("8.8.8.8")
+    assert !url_open.looks_internal("2606:4700:4700::1111")
+    assert !url_open.looks_internal("example.com")
+}
+
+test "extract_url reproduces UB-151a/b/c" {
+    // UB-151(a): internal first URL hides later public URL
+    let m1 = std.json.Value.parse("[{\"role\":\"user\",\"content\":\"Compare http://127.0.0.1 and https://example.com\"}]")?
+    let r1 = url_open.extract_url(m1)
+    assert r1.ok && !r1.has_url
+
+    // UB-151(b): rstrip strips balanced trailing ')'
+    let m2 = std.json.Value.parse("[{\"role\":\"user\",\"content\":\"https://en.wikipedia.org/wiki/Python_(lang)\"}]")?
+    let r2 = url_open.extract_url(m2)
+    assert r2.ok && r2.has_url && r2.url == "https://en.wikipedia.org/wiki/Python_(lang"
+
+    // UB-151(c): _URL_RE stops at ']', crashing even valid bracketed IPv6 URLs with ValueError!
+    let m3 = std.json.Value.parse("[{\"role\":\"user\",\"content\":\"open https://[2606:4700:4700::1111]/\"}]")?
+    let r3 = url_open.extract_url(m3)
+    assert !r3.ok && r3.exc == "ValueError"
+}

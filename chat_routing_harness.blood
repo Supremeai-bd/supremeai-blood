@@ -1,0 +1,250 @@
+/// Differential parity harness for `chat_routing.blood` vs
+/// `reference/python/gateway_pkg/service/chat_completion/{routing,identity}.py`.
+namespace chat_routing_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Number { value } => try {
+                std.text.parse_i64(value.text)?
+            } catch {
+                std.Malformed { .. } => fallback,
+                std.Overflow { .. } => fallback,
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn val_to_str(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+    }
+}
+
+priv fn get_env(v: std.json.Value) -> Vec<keygen.EnvPair> {
+    let out: Vec<keygen.EnvPair> = []
+    match obj_get(v, "env") {
+        .Some(ev) => match ev {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                let i: u64 = 0
+                while i < n {
+                    out.push(keygen.EnvPair {
+                        name: keys.get(i).clone(),
+                        value: val_to_str(values.get(i)),
+                    })
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(lv) => match lv {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    out.push(val_to_str(items.get(i)))
+                    i = i + 1
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    move out
+}
+
+priv fn fmt3(x: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(x, 3)
+}
+
+priv fn empty_server_state() -> keygen.ServerState {
+    keygen.ServerState {
+        db_error: false,
+        active_session: false,
+        has_api_key_auth: false,
+        api_key_type: "",
+    }
+}
+
+priv fn write_resolve(r: auth_identity.ResolveResult) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", r.ok)
+    w.field_i64("status", r.status)
+    w.field_str("user_id", r.user_id)
+    w.field_str("detail", r.detail)
+    w.end_object()
+    w.finish()
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "spark_prefers_gemini" {
+        let m_opt = obj_get(req, "messages")
+        let msgs = match move m_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let l_opt = obj_get(req, "language_pref")
+        let lp = match move l_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("gemini", chat_routing.spark_prefers_gemini(msgs, lp))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "api_fallback_enabled" {
+        let env = get_env(req)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("enabled", chat_routing.api_fallback_enabled(env))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "deadlines" {
+        let model = get_str(req, "model", "")
+        let env = get_env(req)
+        let seam_rd = get_f64(req, "seam_route_deadline_s", 15.0)
+        let seam_ft = get_f64(req, "seam_first_token_s", 8.0)
+        let seam_cn = get_f64(req, "seam_connect_s", 8.0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("budget", fmt3(chat_routing.route_budget_s(model)))
+        w.field_str("route_deadline", fmt3(chat_routing.route_deadline_for(model, env, seam_rd)))
+        w.field_str("first_token", fmt3(chat_routing.first_token_timeout_for(model, seam_ft)))
+        w.field_str("connect", fmt3(chat_routing.connect_timeout_for(model, seam_cn, seam_ft)))
+        w.field_str("vision_route", fmt3(chat_routing.vision_route_deadline_s(env)))
+        w.field_str("vision_ft", fmt3(chat_routing.vision_first_token_s(env)))
+        w.field_str("vision_connect", fmt3(chat_routing.vision_connect_s(env, seam_cn)))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "optional_int_env" {
+        let env = get_env(req)
+        let names = get_str_list(req, "names")
+        let r = chat_routing.optional_int_env(env, names)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match r {
+            .Some(v) => w.field_i64("value", v),
+            .None => w.field_null("value"),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "extract_user_id" {
+        let env = get_env(req)
+        let now_s = get_i64(req, "now_s", 1700000000)
+        let res = chat_routing.extract_user_id(
+            get_str(req, "authorization", ""),
+            get_str(req, "x_supremeai_key", ""),
+            get_str(req, "guest_cookie", ""),
+            env,
+            now_s,
+            empty_server_state(),
+        )
+        return write_resolve(res)
+    }
+    if op == "extract_registered_user_id" {
+        let env = get_env(req)
+        let now_s = get_i64(req, "now_s", 1700000000)
+        let res = chat_routing.extract_registered_user_id(
+            get_str(req, "authorization", ""),
+            get_str(req, "x_supremeai_key", ""),
+            get_str(req, "guest_cookie", ""),
+            env,
+            now_s,
+            empty_server_state(),
+        )
+        return write_resolve(res)
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

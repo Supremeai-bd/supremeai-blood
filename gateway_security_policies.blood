@@ -1,0 +1,480 @@
+/// Port of 4 gateway security policy & credential-contract modules (supremeai @ 9d5065c):
+/// - `apps/gateway/services/rbac.py` (`Role`, `PERMISSIONS`, `has_permission`, `role_for`)
+/// - `apps/gateway/service/compat/api_key_contract.py` (`reject_unsupported_byok_input`,
+///   `is_gateway_managed_key`)
+/// - `apps/gateway/service/legacy_password_digest.py` (`verify_legacy_digest` via native SHA-256)
+/// - `apps/gateway/service/password_hashing.py` (`needs_rehash`, legacy verification & scrypt
+///   parameter/hex structural validation)
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-150 (`password_hashing.py:55-88`, `api_key_contract.py:16-46`, `rbac.py:48-81`):
+///   (a) `password_hashing.needs_rehash()` uses Python `int()` and `bytes.fromhex()` directly,
+///       so signed/underscored/padded parameters (`"+16_384"`) and whitespace-interleaved hex
+///       (`"aa bb ..."`) pass `needs_rehash == False` as canonical scrypt rows!
+///   (b) `api_key_contract.is_gateway_managed_key()` uses `str(record.get("provider") or "supremeai")`,
+///       so empty/falsy `provider` (`""`, `None`, `0`, `False`) defaults to `"supremeai"`, and
+///       `expires_at` accepts negative or non-finite floats (`NaN`/`Inf`) because only
+///       `isinstance(expires_at, (int, float)) and not isinstance(expires_at, bool)` is checked;
+///       `reject_unsupported_byok_input()` silently ignores whitespace-only `secret`/`rawSecret`.
+///   (c) `rbac.Role` is strictly lowercase (`"ADMIN"` -> `False`/`None`) and `OWNER` grants the
+///       exact same permission set as `ADMIN`.
+namespace gateway_security_policies
+
+pub const BYOK_UNSUPPORTED_DETAIL: str =
+    "BYOK provider credentials are not supported by the Gateway inference path. Create a Gateway-managed SupremeAI key instead."
+
+pub const SCRYPT_N: i64 = 16384
+pub const SCRYPT_R: i64 = 8
+pub const SCRYPT_P: i64 = 1
+pub const SCRYPT_DKLEN: u64 = 32
+pub const SALT_BYTES: u64 = 16
+pub const MAX_N: i64 = 1048576
+pub const MAX_R: i64 = 32
+pub const MAX_P: i64 = 16
+
+pub struct ByokCheckResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+}
+
+// ---------------------------------------------------------------------------
+// 1. rbac.py
+// ---------------------------------------------------------------------------
+
+pub fn role_for(value: str) -> Option<str> {
+    if value == "owner" || value == "admin" || value == "operator" || value == "viewer" {
+        return Option.Some(value.clone())
+    }
+    Option.None
+}
+
+pub fn has_permission(role: str, permission: str) -> bool {
+    if role == "owner" || role == "admin" {
+        return permission == "read"
+            || permission == "write"
+            || permission == "delete"
+            || permission == "manage_users"
+            || permission == "manage_keys"
+            || permission == "approve_hitl"
+    }
+    if role == "operator" {
+        return permission == "read"
+            || permission == "write"
+            || permission == "approve_hitl"
+    }
+    if role == "viewer" {
+        return permission == "read"
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// 2. compat/api_key_contract.py
+// ---------------------------------------------------------------------------
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn check_byok_field(body: std.json.Value, field: str) -> Option<ByokCheckResult> {
+    match obj_get(body, field) {
+        .None => Option.None,
+        .Some(fv) => match fv {
+            .Null => Option.None,
+            .Str { value } => {
+                if value.is_empty() {
+                    return Option.None
+                }
+                if !std.text.trim(value).is_empty() {
+                    return Option.Some(ByokCheckResult {
+                        ok: false,
+                        status: 501,
+                        detail: BYOK_UNSUPPORTED_DETAIL,
+                    })
+                }
+                Option.None
+            },
+            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                Option.Some(ByokCheckResult {
+                    ok: false,
+                    status: 422,
+                    detail: "Provider secret must be a string.",
+                })
+            },
+        },
+    }
+}
+
+pub fn reject_unsupported_byok_input(body: std.json.Value) -> ByokCheckResult {
+    let r1 = check_byok_field(body, "secret")
+    match move r1 {
+        .Some(res) => return move res,
+        .None => {},
+    }
+    let r2 = check_byok_field(body, "rawSecret")
+    match move r2 {
+        .Some(res) => return move res,
+        .None => {},
+    }
+    ByokCheckResult { ok: true, status: 200, detail: "" }
+}
+
+priv fn is_py_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            try {
+                std.num.parse_f64(value.text)? != 0.0
+            } catch {
+                std.Malformed { .. } => true,
+            }
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_or_default(v_opt: Option<std.json.Value>, fallback: str) -> str {
+    match v_opt {
+        .None => fallback.clone(),
+        .Some(v) => {
+            if !is_py_truthy(v) {
+                return fallback.clone()
+            }
+            match v {
+                .Str { value } => value.clone(),
+                .Bool { value } => if value { "True" } else { fallback.clone() },
+                .Number { value } => value.text.clone(),
+                .Null => fallback.clone(),
+                .List { .. } => "[...]",
+                .Object { .. } => "{...}",
+            }
+        },
+    }
+}
+
+priv fn is_lower_hex_byte(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+}
+
+priv fn is_k_prefixed_hex32(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 34 {
+        return false
+    }
+    if sb[0] != 'k' || sb[1] != '_' {
+        return false
+    }
+    for i in 2u64..34 {
+        if !is_lower_hex_byte(sb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_lower_hex64(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 64 {
+        return false
+    }
+    for i in 0u64..64 {
+        if !is_lower_hex_byte(sb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_strict_json_int_in_range(v: std.json.Value, lo: i64, hi: i64) -> bool {
+    match v {
+        .Number { value } => {
+            // In Python `json.loads`, numbers containing `.`, `e`, or `E` parse as `float`,
+            // so `type(rate_limit) is int` is False for e.g. `60.0` or `1e2`.
+            if std.text.contains(value.text, ".")
+                || std.text.contains(value.text, "e")
+                || std.text.contains(value.text, "E")
+            {
+                return false
+            }
+            let n: Option<i64> = try {
+                Option.Some(std.text.parse_i64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+                std.Overflow { .. } => Option.None,
+            }
+            match n {
+                .Some(x) => x >= lo && x <= hi,
+                .None => false,
+            }
+        },
+        .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+priv fn is_str_val(v: std.json.Value) -> bool {
+    match v {
+        .Str { .. } => true,
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+pub fn is_gateway_managed_key(record: std.json.Value) -> bool {
+    if !record.is_object() {
+        return false
+    }
+    let provider = std.text.ascii_lower_str(std.text.trim(py_str_or_default(obj_get(record, "provider"), "supremeai")))
+    if provider != "supremeai" {
+        return false
+    }
+    let rec_id = py_str_or_default(obj_get(record, "id"), "")
+    if !is_k_prefixed_hex32(rec_id) {
+        return false
+    }
+    let tok_ok = match obj_get(record, "token_hash") {
+        .Some(tv) => match tv {
+            .Str { value } => is_lower_hex64(value),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !tok_ok {
+        return false
+    }
+    let exp_ok = match obj_get(record, "expires_at") {
+        .Some(ev) => match ev {
+            .Number { .. } => true,
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !exp_ok {
+        return false
+    }
+    let scopes_ok = match obj_get(record, "scopes") {
+        .Some(sv) => match sv {
+            .List { items } => {
+                let all_str = true
+                let i: u64 = 0
+                while i < items.len() {
+                    if !is_str_val(items.get(i)) {
+                        all_str = false
+                        break
+                    }
+                    i = i + 1
+                }
+                all_str
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !scopes_ok {
+        return false
+    }
+    let rl_ok = match obj_get(record, "rateLimitRpm") {
+        .Some(rv) => is_strict_json_int_in_range(rv, 1, 60000),
+        .None => false,
+    }
+    if !rl_ok {
+        return false
+    }
+    let has_cipher = match obj_get(record, "secret_ciphertext") {
+        .Some(cv) => is_py_truthy(cv),
+        .None => false,
+    }
+    !has_cipher
+}
+
+// ---------------------------------------------------------------------------
+// 3. legacy_password_digest.py
+// ---------------------------------------------------------------------------
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+priv fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let digest = std.crypto.sha256(sb)
+    let out: Vec<u8> = []
+    for i in 0..32 {
+        let b = digest[i]
+        out.push(hex_char(b >> 4u8))
+        out.push(hex_char(b & 15u8))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn ct_eq_str(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    if ab.len() != bb.len() {
+        return false
+    }
+    let diff: u8 = 0u8
+    for i in 0u64..ab.len() {
+        diff = diff | (ab[i] ^ bb[i])
+    }
+    diff == 0u8
+}
+
+pub fn verify_legacy_digest(password: str, salt: str, digest: str) -> bool {
+    let expected = sha256_hex("${salt}:${password}")
+    ct_eq_str(expected, digest)
+}
+
+// ---------------------------------------------------------------------------
+// 4. password_hashing.py (`needs_rehash` + structural & legacy verification)
+// ---------------------------------------------------------------------------
+
+priv fn parse_py_int(raw: str) -> Option<i64> {
+    let s = std.text.trim(raw)
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return Option.None
+    }
+    let start: u64 = 0
+    let neg = false
+    if sb[0] == '+' {
+        start = 1
+    } else if sb[0] == '-' {
+        neg = true
+        start = 1
+    }
+    if start >= sb.len() {
+        return Option.None
+    }
+    let clean: Vec<u8> = []
+    if neg {
+        clean.push('-')
+    }
+    let prev_us = false
+    let digits: u64 = 0
+    let i = start
+    while i < sb.len() {
+        let b = sb[i]
+        if b == '_' {
+            if digits == 0 || prev_us {
+                return Option.None
+            }
+            prev_us = true
+        } else if std.text.is_ascii_digit(b) {
+            clean.push(b)
+            digits = digits + 1
+            prev_us = false
+        } else {
+            return Option.None
+        }
+        i = i + 1
+    }
+    if digits == 0 || prev_us {
+        return Option.None
+    }
+    let clean_s = std.text.from_utf8_lossy(clean)
+    try {
+        Option.Some(std.text.parse_i64(clean_s)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+priv fn is_py_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 11u8 || b == 12u8
+}
+
+priv fn is_any_hex(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+/// Exact Python `bytes.fromhex(s)` byte-length validator (UB-150a: ignores ASCII
+/// whitespace between byte pairs, rejects whitespace inside a 2-hex-digit pair).
+priv fn py_fromhex_len(s: str) -> Option<u64> {
+    let sb: [u8] = s
+    let n = sb.len()
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < n {
+        while i < n && is_py_ascii_ws(sb[i]) {
+            i = i + 1
+        }
+        if i >= n {
+            break
+        }
+        if i + 1 >= n || !is_any_hex(sb[i]) || !is_any_hex(sb[i + 1]) {
+            return Option.None
+        }
+        count = count + 1
+        i = i + 2
+    }
+    Option.Some(count)
+}
+
+/// Port of `password_hashing.needs_rehash(stored)` — reproduces UB-150(a).
+pub fn needs_rehash(stored: str) -> bool {
+    if stored.is_empty() {
+        return true
+    }
+    let parts = stored.split("$")
+    if parts.len() != 6 || parts[0] != "scrypt" {
+        return true
+    }
+    let n = match parse_py_int(parts[1]) { .Some(v) => v, .None => return true }
+    let r = match parse_py_int(parts[2]) { .Some(v) => v, .None => return true }
+    let p = match parse_py_int(parts[3]) { .Some(v) => v, .None => return true }
+    let salt_len = match py_fromhex_len(parts[4]) { .Some(v) => v, .None => return true }
+    let dig_len = match py_fromhex_len(parts[5]) { .Some(v) => v, .None => return true }
+    n != SCRYPT_N || r != SCRYPT_R || p != SCRYPT_P || salt_len != SALT_BYTES || dig_len != SCRYPT_DKLEN
+}
+
+priv fn is_power_of_two(n: i64) -> bool {
+    n > 0 && (n & (n - 1)) == 0
+}
+
+/// Structural check + legacy verification matching `password_hashing.verify_password`:
+/// returns `"legacy_ok"`, `"legacy_bad"`, `"scrypt_params_ok"` (valid params ready for scrypt KDF),
+/// or `"reject"` (malformed / out-of-bounds).
+pub fn classify_or_verify_password(password: str, stored: str) -> str {
+    if stored.is_empty() {
+        return "reject"
+    }
+    let parts = stored.split("$")
+    if parts[0] == "scrypt" && parts.len() == 6 {
+        let n = match parse_py_int(parts[1]) { .Some(v) => v, .None => return "reject" }
+        let r = match parse_py_int(parts[2]) { .Some(v) => v, .None => return "reject" }
+        let p = match parse_py_int(parts[3]) { .Some(v) => v, .None => return "reject" }
+        let salt_len = match py_fromhex_len(parts[4]) { .Some(v) => v, .None => return "reject" }
+        let exp_len = match py_fromhex_len(parts[5]) { .Some(v) => v, .None => return "reject" }
+        if salt_len == 0 || exp_len == 0 || n <= 1 || n > MAX_N || r <= 0 || r > MAX_R || p <= 0 || p > MAX_P {
+            return "reject"
+        }
+        if !is_power_of_two(n) {
+            return "reject"
+        }
+        return "scrypt_params_ok"
+    }
+    if parts.len() == 2 {
+        if verify_legacy_digest(password, parts[0], parts[1]) {
+            return "legacy_ok"
+        }
+        return "legacy_bad"
+    }
+    "reject"
+}

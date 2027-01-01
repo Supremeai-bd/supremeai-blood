@@ -1,0 +1,155 @@
+/// Differential parity harness for `web_grounding.blood` vs
+/// `reference/python/gateway_pkg/service/web_grounding.py`.
+namespace web_grounding_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn dispatch(g: web_grounding.WebGrounder, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "classify_query" {
+        let r = g.classify_query(get_str(req, "text", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match move r {
+            .Some(s) => w.field_str("class", s),
+            .None => w.field_null("class"),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "route_sources" {
+        let p = g.route_sources(get_str(req, "text", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        if p.has_class {
+            w.field_str("query_class", p.query_class)
+        } else {
+            w.field_null("query_class")
+        }
+        w.key("sources")
+        w.begin_array()
+        for i in 0u64..p.sources.len() {
+            w.str(p.sources[i])
+        }
+        w.end_array()
+        w.field_str("note", p.note)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "rank_results" {
+        let r_opt = obj_get(req, "results")
+        let res = match move r_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let idxs = web_grounding.rank_result_indices(res)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("titles")
+        w.begin_array()
+        match res {
+            .List { items } => {
+                for j in 0u64..idxs.len() {
+                    w.str(get_str(items.get(idxs[j]), "title", ""))
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "detect_web_need" {
+        let m_opt = obj_get(req, "messages")
+        let msgs = match move m_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("need", g.detect_web_need(msgs))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "last_user_query" {
+        let m_opt = obj_get(req, "messages")
+        let msgs = match move m_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("query", web_grounding.last_user_query(msgs))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "format_web_results" {
+        let r_opt = obj_get(req, "results")
+        let res = match move r_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", web_grounding.format_web_results(res))
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let g = web_grounding.WebGrounder.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(g, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

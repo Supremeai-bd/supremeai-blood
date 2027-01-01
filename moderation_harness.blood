@@ -1,0 +1,162 @@
+/// Differential parity harness for `moderation.blood` vs
+/// `reference/python/gateway_pkg/service/{moderation,prompt_injection}.py`.
+namespace moderation_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn fmt4(x: f64) -> str {
+    std.text.fmt_f64_fixed_ties_even(x, 4)
+}
+
+priv fn write_mod_result(mut w: std.json.Writer, r: moderation.ModerationResult) {
+    w.begin_object()
+    w.field_bool("flagged", r.flagged)
+    w.key("categories")
+    w.begin_object()
+    w.field_bool("harassment", r.harassment)
+    w.field_bool("hate", r.hate)
+    w.field_bool("illicit", r.illicit)
+    w.field_bool("self_harm", r.self_harm)
+    w.field_bool("sexual", r.sexual)
+    w.field_bool("violence", r.violence)
+    w.field_bool("jailbreak", r.jailbreak)
+    w.end_object()
+    w.key("scores")
+    w.begin_object()
+    w.field_str("harassment", fmt4(r.score_harassment))
+    w.field_str("hate", fmt4(r.score_hate))
+    w.field_str("illicit", fmt4(r.score_illicit))
+    w.field_str("self_harm", fmt4(r.score_self_harm))
+    w.field_str("sexual", fmt4(r.score_sexual))
+    w.field_str("violence", fmt4(r.score_violence))
+    w.field_str("jailbreak", fmt4(r.score_jailbreak))
+    w.end_object()
+    w.end_object()
+}
+
+priv fn dispatch(m: moderation.Moderator, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "detect_injection" {
+        let thr = get_f64(req, "threshold", 0.3)
+        let r = m.detect_injection(get_str(req, "text", ""), thr)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("is_injection", r.is_injection)
+        w.field_str("score", fmt4(r.score))
+        w.key("matched")
+        w.begin_array()
+        for i in 0u64..r.matched.len() {
+            w.str(r.matched[i])
+        }
+        w.end_array()
+        w.field_str("sanitized", r.sanitized)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "moderate_text" {
+        let r = m.moderate_text(get_str(req, "text", ""))
+        let w = std.json.Writer.new()
+        write_mod_result(mut w, r)
+        return w.finish()
+    }
+    if op == "moderate_inputs" {
+        let inp_opt = obj_get(req, "input")
+        let inp = match move inp_opt { .Some(v) => move v, .None => std.json.Value.Null }
+        let res = m.moderate_inputs(inp)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", res.ok)
+        if !res.ok {
+            w.field_str("error", res.error)
+        } else {
+            w.key("results")
+            w.begin_array()
+            for i in 0u64..res.results.len() {
+                write_mod_result(mut w, res.results[i])
+            }
+            w.end_array()
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let m = moderation.Moderator.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(m, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}
