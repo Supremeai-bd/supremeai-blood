@@ -51,7 +51,7 @@ pub fn experience_row_id(exp_id: str) -> str {
 }
 
 /// Sticky availability cache mirroring `SupabaseVectorBackend._available`.
-@derive(Clone) pub struct Backend {
+pub struct Backend {
     pub cached: Option<bool>,
 }
 
@@ -77,7 +77,7 @@ pub fn Backend.is_available(mut b: Backend, client_present: bool, attr_raises: b
 }
 
 /// Shaped row payload sent to `client.table("ai_memory").upsert(payload).execute()`.
-@derive(Clone) pub struct UpsertPayload {
+pub struct UpsertPayload {
     pub id: str,
     pub agent_id: str,
     pub memory_type: str,
@@ -145,7 +145,7 @@ pub fn Backend.upsert(
 }
 
 /// RPC call parameters for `client.rpc("match_experiences", params)`.
-@derive(Clone) pub struct RpcParams {
+pub struct RpcParams {
     pub rpc_name: str,
     pub query_embedding: Vec<f64>,
     pub match_count: i64,
