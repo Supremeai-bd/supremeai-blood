@@ -1,0 +1,370 @@
+/// Differential parity harness for `key_pool.blood` vs
+/// `reference/python/gateway_pkg/service/pool.py`.
+namespace key_pool_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback, std.Overflow { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_f64(v: std.json.Value, key: str) -> Option<f64> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { Option.Some(std.num.parse_f64(value.text)?) } catch { std.Malformed { .. } => Option.None },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<key_pool.EnvEntry> {
+    let out: Vec<key_pool.EnvEntry> = []
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                match values.get(i) {
+                    .Str { value } => out.push(key_pool.EnvEntry {
+                        name: keys.get(i).clone(),
+                        value: value.clone(),
+                    }),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn write_slot(mut w: std.json.Writer, sl: key_pool.KeySlot, now: f64) {
+    w.begin_object()
+    w.field_str("name", sl.name)
+    w.field_bool("healthy", sl.is_healthy(now))
+    w.field_bool("recovering", sl.recovering())
+    w.field_i64("injury_level", sl.injury_level)
+    w.field_i64("total_calls", sl.total_calls)
+    w.field_i64("total_errors", sl.total_errors)
+    w.field_i64("consecutive_failures", sl.consecutive_failures)
+    w.field_str("cooldown_until", std.text.fmt_f64_fixed_ties_even(sl.cooldown_until, 1))
+    w.field_str("ewma_latency_ms", std.text.fmt_f64_fixed_ties_even(sl.ewma_latency_ms, 2))
+    w.field_str("ewma_first_token_ms", std.text.fmt_f64_fixed_ties_even(sl.ewma_first_token_ms, 2))
+    w.field_str("rank_latency_ms", std.text.fmt_f64_fixed_ties_even(sl.rank_latency_ms(), 2))
+    w.key("remaining_free")
+    match sl.remaining_free { .Some(r) => w.i64(r), .None => w.null() }
+    w.key("preferred_model")
+    match sl.preferred_model { .Some(m) => w.str(m), .None => w.null() }
+    w.end_object()
+}
+
+priv fn dispatch(mut sq: key_pool.FederationSquad, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "injury_backoff" {
+        let b = key_pool.injury_backoff(get_i64(req, "level", 0))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("backoff", b)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "primary_key_env" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("env", key_pool.primary_key_env(get_str(req, "provider", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "configured_provider_key" {
+        let env = parse_env(get_val(req, "env"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("key", key_pool.configured_provider_key(get_str(req, "provider", ""), env.view_of()))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "discover_env_keys" {
+        let prov = get_str(req, "provider", "")
+        let env = parse_env(get_val(req, "env"))
+        let prefixes = key_pool.prefix_map_for(prov)
+        let found = key_pool.discover_env_keys(prov, prefixes.view_of(), env.view_of())
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..found.len() {
+            w.begin_object()
+            w.field_str("name", found[i].name)
+            w.field_str("key", found[i].key)
+            w.end_object()
+        }
+        w.end_array()
+        return w.finish()
+    }
+
+    if op == "squad_reload" {
+        let env = parse_env(get_val(req, "env"))
+        sq = key_pool.FederationSquad.new(env.view_of())
+        let now = get_f64(req, "now", 1000.0)
+        let st = sq.stats(now)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("total_providers", st.total_providers)
+        w.field_i64("total_keys", st.total_keys)
+        w.field_i64("total_healthy_keys", st.total_healthy_keys)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "pool_next_key" {
+        let prov = get_str(req, "provider", "")
+        let now = get_f64(req, "now", 1000.0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match sq.find_pool(prov) {
+            .Some(pi) => match sq.pools[pi].get_next_key_index(now) {
+                .Some(si) => w.field_str("name", sq.pools[pi].slots[si].name),
+                .None => { w.key("name"); w.null() },
+            },
+            .None => { w.key("name"); w.null() },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "report_success" {
+        let prov = get_str(req, "provider", "")
+        let sname = get_str(req, "slot", "")
+        let lat = get_f64(req, "latency_ms", 0.0)
+        let ft = get_opt_f64(req, "first_token_ms")
+        let now = get_f64(req, "now", 1000.0)
+        let w = std.json.Writer.new()
+        match sq.find_pool(prov) {
+            .Some(pi) => {
+                for si in 0u64..sq.pools[pi].slots.len() {
+                    if sq.pools[pi].slots[si].name == sname {
+                        key_pool.report_success(mut sq.pools[pi].slots[si], lat, ft)
+                        write_slot(mut w, sq.pools[pi].slots[si], now)
+                        return w.finish()
+                    }
+                }
+            },
+            .None => {},
+        }
+        return "{\"error\":\"slot_not_found\"}"
+    }
+
+    if op == "report_injury" {
+        let prov = get_str(req, "provider", "")
+        let sname = get_str(req, "slot", "")
+        let code = get_i64(req, "status_code", 500)
+        let lat = get_f64(req, "latency_ms", 0.0)
+        let ceil = get_opt_f64(req, "ceiling_s")
+        let now = get_f64(req, "now", 1000.0)
+        let w = std.json.Writer.new()
+        match sq.find_pool(prov) {
+            .Some(pi) => {
+                for si in 0u64..sq.pools[pi].slots.len() {
+                    if sq.pools[pi].slots[si].name == sname {
+                        key_pool.report_injury(mut sq.pools[pi].slots[si], code, lat, ceil, now)
+                        write_slot(mut w, sq.pools[pi].slots[si], now)
+                        return w.finish()
+                    }
+                }
+            },
+            .None => {},
+        }
+        return "{\"error\":\"slot_not_found\"}"
+    }
+
+    if op == "report_model_capability" {
+        let prov = get_str(req, "provider", "")
+        let sname = get_str(req, "slot", "")
+        let model = get_str(req, "model", "")
+        let succ = get_bool(req, "success", true)
+        let code = get_i64(req, "status_code", 200)
+        let now = get_f64(req, "now", 1000.0)
+        let w = std.json.Writer.new()
+        match sq.find_pool(prov) {
+            .Some(pi) => {
+                for si in 0u64..sq.pools[pi].slots.len() {
+                    if sq.pools[pi].slots[si].name == sname {
+                        key_pool.report_model_capability(mut sq.pools[pi].slots[si], model, succ, code)
+                        write_slot(mut w, sq.pools[pi].slots[si], now)
+                        return w.finish()
+                    }
+                }
+            },
+            .None => {},
+        }
+        return "{\"error\":\"slot_not_found\"}"
+    }
+
+    if op == "squad_stats" {
+        let now = get_f64(req, "now", 1000.0)
+        let st = sq.stats(now)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("total_providers", st.total_providers)
+        w.field_i64("total_keys", st.total_keys)
+        w.field_i64("total_healthy_keys", st.total_healthy_keys)
+        w.key("active_providers")
+        w.begin_object()
+        for i in 0u64..st.providers.len() {
+            let ps = st.providers[i]
+            if ps.total > 0 {
+                w.key(ps.name)
+                w.begin_object()
+                w.field_i64("total", ps.total)
+                w.field_i64("healthy", ps.healthy)
+                w.field_i64("cooling_down", ps.cooling_down)
+                w.field_i64("recovering", ps.recovering)
+                w.field_str("avg_latency_ms", std.text.fmt_f64_fixed_ties_even(ps.avg_latency_ms, 2))
+                w.key("remaining_free")
+                match ps.remaining_free { .Some(r) => w.i64(r), .None => w.null() }
+                w.end_object()
+            }
+        }
+        w.end_object()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "rank_candidates" {
+        let pref = get_str(req, "preferred_provider", "")
+        let approved = parse_str_vec(get_val(req, "approved_slots"))
+        let known = parse_str_vec(get_val(req, "known_providers"))
+        let fo = get_str(req, "fail_open", "")
+        let now = get_f64(req, "now", 1000.0)
+        let ranked = sq.rank_candidates(pref, approved.view_of(), known.view_of(), fo, now)
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..ranked.len() {
+            w.begin_object()
+            w.field_str("provider", ranked[i].provider)
+            w.field_str("slot", ranked[i].slot_name)
+            w.field_bool("recovering", ranked[i].recovering)
+            w.end_object()
+        }
+        w.end_array()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let empty_env: Vec<key_pool.EnvEntry> = []
+    let sq = key_pool.FederationSquad.new(empty_env.view_of())
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut sq, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

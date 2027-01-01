@@ -1,0 +1,26 @@
+namespace provider_adapters_tests
+
+test "normalize_stealth_url reproduces UB-173a single-segment strip and quote/scheme repair" {
+    assert provider_adapters.normalize_stealth_url("\"https://https://relay.example/webhook/telegram\"") == "https://relay.example/webhook/v1/chat/completions"
+    assert provider_adapters.normalize_stealth_url("https://relay.example/api/chat?k=1") == "https://relay.example/api/v1/chat/completions?k=1"
+    assert provider_adapters.normalize_stealth_url("https://relay.example/v1") == "https://relay.example/v1/chat/completions"
+}
+
+test "mask_host reproduces UB-173d two-label expansion" {
+    assert provider_adapters.mask_host("https://ab.abcdefghij/path") == "ab.a…ab.abcdefghij"
+    assert provider_adapters.mask_host("https://supremeai-worker.paykaribazaronline.workers.dev/x") == "supr…workers.dev"
+    assert provider_adapters.mask_host("https://short.io") == "short.io"
+}
+
+test "provider_payload reproduces UB-173b empty tools list and gemini penalty strip" {
+    let p = try {
+        std.json.Value.parse("{\"messages\":[],\"frequency_penalty\":0.5,\"tools\":[{\"type\":\"retrieval\"}],\"tool_choice\":\"auto\",\"extra\":1}")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    let out = provider_adapters.provider_payload_json(p, "gemini", false)
+    assert out.contains("\"tools\":[]")
+    assert !out.contains("frequency_penalty")
+    assert !out.contains("tool_choice")
+    assert !out.contains("extra")
+}

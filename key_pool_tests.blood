@@ -1,0 +1,48 @@
+namespace key_pool_tests
+
+test "injury_backoff escalates 1, 2, 4, 8 and caps at 8" {
+    assert key_pool.injury_backoff(0) == 1
+    assert key_pool.injury_backoff(1) == 1
+    assert key_pool.injury_backoff(2) == 2
+    assert key_pool.injury_backoff(3) == 4
+    assert key_pool.injury_backoff(4) == 8
+    assert key_pool.injury_backoff(9) == 8
+}
+
+test "discover_env_keys reproduces UB-172a KILO_API_KEYSS and UB-172b plural web-slot split" {
+    let env: Vec<key_pool.EnvEntry> = [
+        key_pool.EnvEntry { name: "KILO_API_KEYSS", value: "kilo-double-s-secret-01" },
+        key_pool.EnvEntry { name: "STEALTH_WEBHOOK_URL", value: "https://a.example,https://b.example" },
+        key_pool.EnvEntry { name: "STEALTH_WEBHOOK_URLS", value: "https://c.example,https://d.example" },
+    ]
+    let kp = key_pool.prefix_map_for("kilo")
+    let kf = key_pool.discover_env_keys("kilo", kp.view_of(), env.view_of())
+    assert kf.len() == 1 && kf[0].name == "KILO_API_KEYSS"
+
+    let cp = key_pool.prefix_map_for("claude_web")
+    let cf = key_pool.discover_env_keys("claude_web", cp.view_of(), env.view_of())
+    // Singular comma-containing web-slot ignored, plural STEALTH_WEBHOOK_URLS split!
+    assert cf.len() == 2 && cf[0].name == "STEALTH_WEBHOOK_URLS_POOL_1"
+}
+
+test "probation hysteresis ranks recovering slot strictly behind healthy slots" {
+    let env: Vec<key_pool.EnvEntry> = [
+        key_pool.EnvEntry { name: "GROQ_API_KEY_1", value: "gsk_1111111111111111" },
+        key_pool.EnvEntry { name: "GROQ_API_KEY_2", value: "gsk_2222222222222222" },
+    ]
+    let sq = key_pool.FederationSquad.new(env.view_of())
+    match sq.find_pool("groq") {
+        .Some(pi) => {
+            key_pool.report_injury(mut sq.pools[pi].slots[0], 500, 100.0, Option.None, 1000.0)
+            // After cooldown expires at t=1050, slot 0 is recovering, so slot 1 wins
+            assert sq.pools[pi].slots[0].is_healthy(1050.0)
+            assert sq.pools[pi].slots[0].recovering()
+            assert sq.pools[pi].slots[0].total_calls == 0 // UB-172c
+            match sq.pools[pi].get_next_key_index(1050.0) {
+                .Some(idx) => assert sq.pools[pi].slots[idx].name == "GROQ_API_KEY_2",
+                .None => assert false,
+            }
+        },
+        .None => assert false,
+    }
+}

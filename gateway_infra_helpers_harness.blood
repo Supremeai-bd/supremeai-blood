@@ -1,0 +1,376 @@
+/// Parity harness for `gateway_infra_helpers.blood` vs
+/// `redis_rate_limit.py`, `registry_lookup.py`, `route_seam.py`, `sync_hub.py`, `studio_data.py`.
+namespace gateway_infra_helpers_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(sv) => match sv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(sv) => match sv { .Str { value } => Option.Some(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(bv) => match bv { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(nv) => match nv {
+            .Number { value } => {
+                let p: Option<i64> = try {
+                    Option.Some(std.num.parse_i64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                    std.Overflow { .. } => Option.None,
+                }
+                match p { .Some(n) => n, .None => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(nv) => match nv {
+            .Number { value } => {
+                let p: Option<f64> = try {
+                    Option.Some(std.num.parse_f64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                }
+                match p { .Some(x) => x, .None => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match move obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_entries(v: std.json.Value) -> Vec<gateway_infra_helpers.RegistryEntry> {
+    let out: Vec<gateway_infra_helpers.RegistryEntry> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                let it = items.get(i)
+                out.push(gateway_infra_helpers.RegistryEntry {
+                    service_id: get_str(it, "service_id", ""),
+                    url_with_path: get_str(it, "url_with_path", ""),
+                    url_without_path: get_str(it, "url_without_path", ""),
+                    raises: get_bool(it, "raises", false),
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn dispatch(
+    mut buckets: Vec<gateway_infra_helpers.RedisBucket>,
+    mut hub: gateway_infra_helpers.SyncHubState,
+    line: str,
+) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"parse\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "rl_env_flag" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("flag", gateway_infra_helpers.rl_env_flag(get_opt_str(req, "val"), get_str(req, "default", "1")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "rl_init_config" {
+        let c = gateway_infra_helpers.init_redis_limiter_config(
+            get_i64(req, "window_s", 60),
+            get_i64(req, "max_requests", 10),
+            get_opt_str(req, "redis_url_arg"),
+            get_str(req, "redis_url_env", ""),
+            get_opt_str(req, "prefix_arg"),
+            get_str(req, "prefix_env", ""),
+            get_opt_str(req, "distributed_env"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", c.ok)
+        if c.ok {
+            w.field_str("url", c.url)
+            w.field_str("prefix", c.prefix)
+            w.field_bool("enabled", c.enabled)
+        } else {
+            w.field_str("error", c.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "rl_reset" {
+        buckets = []
+        return "{\"ok\":true}"
+    }
+
+    if op == "rl_check" {
+        let r = gateway_infra_helpers.redis_window_check(
+            mut buckets,
+            get_str(req, "prefix", "rl"),
+            get_i64(req, "window_s", 60),
+            get_i64(req, "max_requests", 2),
+            get_str(req, "key", "u1"),
+            get_f64(req, "now_ts", 100.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("rkey", r.rkey)
+        w.field_i64("expire_s", r.expire_s)
+        w.field_bool("allowed", r.allowed)
+        w.field_i64("remaining", r.remaining)
+        w.field_i64("reset_epoch", r.reset_epoch)
+        w.key("retry_after_s")
+        if r.has_retry_after { w.i64(r.retry_after_s) } else { w.null() }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "registry_lookup" {
+        let entries = parse_entries(get_val(req, "entries"))
+        let avail = get_bool(req, "available", true)
+        let sid = get_str(req, "service_id", "")
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("url", gateway_infra_helpers.registry_url(entries.view_of(), avail, sid))
+        w.field_str("origin", gateway_infra_helpers.registry_origin(entries.view_of(), avail, sid))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "authed_json_object" {
+        let r = gateway_infra_helpers.authed_json_object_check(
+            get_bool(req, "authed", false),
+            get_str(req, "raw_body", ""),
+            get_str(req, "invalid_json", "Invalid JSON"),
+            get_str(req, "not_object", "Expected object"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if !r.ok {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sync_normalize_platform" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("platform", gateway_infra_helpers.sync_normalize_platform(get_str(req, "raw", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sync_supabase_env" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("valid", gateway_infra_helpers.sync_supabase_env_valid(get_str(req, "url", ""), get_str(req, "key", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sync_reset" {
+        hub = gateway_infra_helpers.new_sync_hub()
+        return "{\"ok\":true}"
+    }
+
+    if op == "sync_upsert" {
+        let has_ts = match obj_get(req, "updatedAt") {
+            .Some(v) => !v.is_null(),
+            .None => false,
+        }
+        let has_rev = match obj_get(req, "revision") {
+            .Some(v) => !v.is_null(),
+            .None => false,
+        }
+        let r = gateway_infra_helpers.sync_upsert(
+            mut hub,
+            get_opt_str(req, "user_key"),
+            get_str(req, "domain", ""),
+            get_str(req, "deviceId", ""),
+            get_str(req, "platform", ""),
+            has_ts,
+            get_f64(req, "updatedAt", 0.0),
+            has_rev,
+            get_i64(req, "revision", 1),
+            get_val(req, "payload"),
+            get_i64(req, "now_ms", 1700000000000),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if !r.ok {
+            w.field_str("detail", r.detail)
+        } else if r.guest {
+            w.field_str("status_str", "guest-local-only")
+            w.field_bool("synced", false)
+        } else {
+            w.field_bool("synced", true)
+            w.field_bool("accepted", r.accepted)
+            w.field_str("domain", r.winning_domain)
+            w.field_str("deviceId", r.winning_device_id)
+            w.field_str("platform", r.winning_platform)
+            w.field_i64("updatedAt", r.winning_updated_at)
+            w.field_i64("revision", r.winning_revision)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sync_state" {
+        let uid = get_str(req, "user_key", "")
+        let envs = gateway_infra_helpers.sync_get_envelopes_sorted(hub, uid)
+        let prefs = gateway_infra_helpers.sync_get_preferences(hub, uid)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("domains")
+        w.begin_array()
+        for i in 0u64..envs.len() {
+            w.begin_object()
+            w.field_str("domain", envs[i].domain)
+            w.field_i64("updatedAt", envs[i].updated_at)
+            w.field_str("platform", envs[i].platform)
+            w.end_object()
+        }
+        w.end_array()
+        w.key("pref_keys")
+        w.begin_array()
+        for i in 0u64..prefs.len() {
+            w.str(prefs[i].key)
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "validate_customer" {
+        let r = gateway_infra_helpers.validate_customer_fields(get_val(req, "payload"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            w.field_str("name", r.name)
+            w.field_str("email", r.email)
+            w.field_str("tier", r.tier)
+            w.field_str("status", r.status)
+            w.field_str("mrr", std.text.fmt_f64_fixed_ties_even(r.mrr, 2))
+            w.field_i64("tokensUsed", r.tokens_used)
+            w.field_i64("tokenLimit", r.token_limit)
+            w.field_i64("connectedRepos", r.connected_repos)
+            w.field_bool("isDeveloperEligible", r.is_developer_eligible)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "change_platform" {
+        let r = gateway_infra_helpers.apply_platform_change(
+            get_str(req, "mode", "settings"),
+            get_val(req, "patch"),
+            get_bool(req, "has_revision", true),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_bool("maintenanceMode", r.maintenance_mode)
+            w.field_str("defaultModelId", r.default_model_id)
+            w.field_bool("banner_active", r.banner_active)
+            w.field_str("banner_level", r.banner_level)
+            w.field_bool("policy_m1_enabled", r.policy_m1_enabled)
+            w.field_str("policy_m1_tier", r.policy_m1_tier)
+            w.field_bool("flag_maintenance_mode", r.flag_maintenance_mode)
+            w.field_bool("flag_beta_ui", r.flag_beta_ui)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let buckets: Vec<gateway_infra_helpers.RedisBucket> = []
+    let hub = gateway_infra_helpers.new_sync_hub()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut buckets, mut hub, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

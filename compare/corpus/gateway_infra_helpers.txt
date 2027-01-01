@@ -1,0 +1,49 @@
+{"op":"rl_env_flag","val":null,"default":"1"}
+{"op":"rl_env_flag","val":"","default":"1"}
+{"op":"rl_env_flag","val":"  OFF ","default":"1"}
+{"op":"rl_env_flag","val":"false","default":"1"}
+{"op":"rl_init_config","window_s":0,"max_requests":10,"redis_url_arg":null,"redis_url_env":"","prefix_arg":null,"prefix_env":"","distributed_env":null}
+{"op":"rl_init_config","window_s":60,"max_requests":10,"redis_url_arg":null,"redis_url_env":" rediss://upstash:6379 ","prefix_arg":":::","prefix_env":"","distributed_env":null}
+{"op":"rl_init_config","window_s":60,"max_requests":10,"redis_url_arg":"rediss://h","redis_url_env":"","prefix_arg":":rl:v1:","prefix_env":"","distributed_env":"0"}
+{"op":"rl_reset"}
+{"op":"rl_check","prefix":"rl","window_s":60,"max_requests":2,"key":"ip:1.2.3.4","now_ts":120.2}
+{"op":"rl_check","prefix":"rl","window_s":60,"max_requests":2,"key":"ip:1.2.3.4","now_ts":125.7}
+{"op":"rl_check","prefix":"rl","window_s":60,"max_requests":2,"key":"ip:1.2.3.4","now_ts":179.9}
+{"op":"rl_check","prefix":"rl","window_s":60,"max_requests":2,"key":"ip:1.2.3.4","now_ts":180.0}
+{"op":"registry_lookup","entries":[{"service_id":"core","url_with_path":"https://core.supremeai.io/health/","url_without_path":"https://core.supremeai.io///","raises":false},{"service_id":"broken","url_with_path":"","url_without_path":"","raises":true}],"available":true,"service_id":"core"}
+{"op":"registry_lookup","entries":[{"service_id":"core","url_with_path":"https://core.supremeai.io/health/","url_without_path":"https://core.supremeai.io///","raises":false},{"service_id":"broken","url_with_path":"","url_without_path":"","raises":true}],"available":true,"service_id":"broken"}
+{"op":"registry_lookup","entries":[{"service_id":"core","url_with_path":"https://core.supremeai.io/health/","url_without_path":"https://core.supremeai.io///","raises":false},{"service_id":"broken","url_with_path":"","url_without_path":"","raises":true}],"available":true,"service_id":"missing"}
+{"op":"registry_lookup","entries":[{"service_id":"core","url_with_path":"https://core.supremeai.io/health/","url_without_path":"https://core.supremeai.io///","raises":false},{"service_id":"broken","url_with_path":"","url_without_path":"","raises":true}],"available":false,"service_id":"core"}
+{"op":"authed_json_object","authed":false,"raw_body":"{\"a\":1}","invalid_json":"Bad JSON","not_object":"Need dict"}
+{"op":"authed_json_object","authed":true,"raw_body":"{broken","invalid_json":"Bad JSON","not_object":"Need dict"}
+{"op":"authed_json_object","authed":true,"raw_body":"[1,2,3]","invalid_json":"Bad JSON","not_object":"Need dict"}
+{"op":"authed_json_object","authed":true,"raw_body":"{\"ok\":true}","invalid_json":"Bad JSON","not_object":"Need dict"}
+{"op":"sync_normalize_platform","raw":"  VSIX "}
+{"op":"sync_normalize_platform","raw":"Desktop"}
+{"op":"sync_normalize_platform","raw":"smartwatch"}
+{"op":"sync_supabase_env","url":"https://demo.supabase.co/","key":"svc"}
+{"op":"sync_supabase_env","url":"https://evil.co/path?x=1","key":"svc"}
+{"op":"sync_supabase_env","url":"http://demo.supabase.co","key":"svc"}
+{"op":"sync_reset"}
+{"op":"sync_upsert","user_key":null,"domain":"theme","deviceId":"d1","platform":"web","updatedAt":1000.0,"revision":1,"payload":{"mode":"dark"},"now_ms":5000}
+{"op":"sync_upsert","user_key":"u1","domain":"unknown_dom","deviceId":"d1","platform":"web","updatedAt":1000.0,"revision":1,"payload":{},"now_ms":5000}
+{"op":"sync_upsert","user_key":"u1","domain":"preferences","deviceId":"d1","platform":"ios","updatedAt":2000.9,"revision":1,"payload":{"lang":"bn","old_key":true},"now_ms":5000}
+{"op":"sync_upsert","user_key":"u1","domain":"preferences","deviceId":"d2","platform":"android","updatedAt":1999.0,"revision":2,"payload":{"lang":"en"},"now_ms":5000}
+{"op":"sync_upsert","user_key":"u1","domain":"preferences","deviceId":"d2","platform":"android","updatedAt":2000.0,"revision":3,"payload":{"lang":"en"},"now_ms":5000}
+{"op":"sync_upsert","user_key":"u1","domain":"workspace","deviceId":"","platform":"unknown","updatedAt":0.0,"revision":null,"payload":["p1"],"now_ms":1500}
+{"op":"sync_state","user_key":"u1"}
+{"op":"validate_customer","payload":{"name":"  Ada Lovelace ","email":" ada@example.com ","tier":"Pro","mrr":49.5,"tokensUsed":1200,"isDeveloperEligible":true}}
+{"op":"validate_customer","payload":{"name":"Bob","email":"a@b@c.com"}}
+{"op":"validate_customer","payload":{"name":"Bob","email":"bad@nodot"}}
+{"op":"validate_customer","payload":{"name":"Bob","email":"b@c.com","role":"admin"}}
+{"op":"validate_customer","payload":{"name":"   ","email":"b@c.com"}}
+{"op":"validate_customer","payload":{"name":"Bob","email":"b@c.com","mrr":-1}}
+{"op":"change_platform","mode":"settings","patch":{"maintenanceMode":true,"defaultModelId":"m2","announcementBanner":{"active":true,"level":"warning"},"actor":"ops"},"has_revision":true}
+{"op":"change_platform","mode":"settings","patch":{"actor":"ops"},"has_revision":true}
+{"op":"change_platform","mode":"settings","patch":{"defaultModelId":"nonexistent"},"has_revision":true}
+{"op":"change_platform","mode":"settings","patch":{"bogusField":1},"has_revision":true}
+{"op":"change_platform","mode":"flag","patch":{"name":"maintenance_mode","enabled":true},"has_revision":true}
+{"op":"change_platform","mode":"flag","patch":{"name":"beta_ui","enabled":true},"has_revision":false}
+{"op":"change_platform","mode":"flag","patch":{"name":"unknown_flag","enabled":true},"has_revision":true}
+{"op":"change_platform","mode":"policy","patch":{"modelId":"m1","minTier":"Enterprise","extra_ignored":42},"has_revision":true}
+{"op":"change_platform","mode":"policy","patch":{"modelId":"m1"},"has_revision":true}

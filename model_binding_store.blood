@@ -1,0 +1,877 @@
+/// Pure Blood port of `apps/gateway/service/model_binding_store.py` (commit `9d5065c`,
+/// vendored verbatim at `reference/python/gateway_pkg/service/model_binding_store.py`).
+///
+/// Faithfully reproduces upstream bugs UB-174a..d:
+/// - UB-174a: `validate_binding_payload` uses `isinstance(x, int)` without excluding `bool`
+///   (accepts `rate_limit_per_min: true` and `priority: true/false`), and iterates string
+///   `vision_models` character-by-character.
+/// - UB-174b: `validate_binding_payload` coerces non-string `models` elements (`123`, `None`,
+///   `True`) via `str(m).strip()` and accepts Unicode alphanumerics in `provider`.
+/// - UB-174c: `bound_models` checks `if eligible:`, treating empty `eligible=[]` identically
+///   to `None` and widening zero approved models into `binding["models"]`.
+/// - UB-174d: `resolve_binding` skips `provider == binding["provider"]` for `provider:`/`web:`
+///   scopes; `delete_binding` always writes a `delete` audit row even when missing.
+namespace model_binding_store
+
+pub const CACHE_TTL_S: f64 = 5.0
+pub const DEFAULT_RELATIVE_PATH: str = "config/model_bindings.sqlite3"
+pub const PATH_ENV: str = "SUPREMEAI_MODEL_BINDINGS_PATH"
+
+pub struct Binding {
+    pub binding_key: str,
+    pub scope: str,
+    pub provider: str,
+    pub key_label: str,
+    pub models: Vec<str>,
+    pub default_model: str,
+    pub vision_models: Vec<str>,
+    pub has_rate_limit: bool,
+    pub rate_limit_per_min: i64,
+    pub rate_limit_is_bool: bool,
+    pub enabled: bool,
+    pub priority: i64,
+    pub priority_is_bool: bool,
+    pub note: str,
+    pub updated_by: str,
+}
+
+pub struct AuditEntry {
+    pub action: str,
+    pub binding_key: str,
+    pub actor: str,
+    pub has_payload: bool,
+}
+
+pub struct BindingStore {
+    pub bindings: Vec<Binding>,
+    pub audit: Vec<AuditEntry>,
+}
+
+pub struct KeyResult {
+    pub ok: bool,
+    pub value: str,
+    pub error: str,
+}
+
+pub struct ValidationResult {
+    pub ok: bool,
+    pub error: str,
+    pub binding: Binding,
+}
+
+pub struct StatusSnapshot {
+    pub backend: str,
+    pub db_path: str,
+    pub bindings: i64,
+    pub enabled: i64,
+    pub cache_ttl_s: f64,
+    pub last_error: str,
+    pub path_env: str,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    bytes_to_str(out)
+}
+
+priv fn py_strip(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn truncate_chars(s: str, max_chars: u64) -> str {
+    let bs: [u8] = s
+    let pos: u64 = 0
+    let count: u64 = 0
+    let ci = std.text.chars(s)
+    while ci.next() is .Some(ch) {
+        if count >= max_chars {
+            break
+        }
+        pos = pos + char_utf8_len(ch)
+        count = count + 1
+    }
+    slice_utf8(bs, 0, pos)
+}
+
+priv fn is_alnum_cp(cp: u32) -> bool {
+    if (cp >= 0x30u32 && cp <= 0x39u32) || (cp >= 0x41u32 && cp <= 0x5Au32) || (cp >= 0x61u32 && cp <= 0x7Au32) {
+        return true
+    }
+    if (cp >= 0x00C0u32 && cp <= 0x024Fu32) || (cp >= 0x0980u32 && cp <= 0x09FFu32) || (cp >= 0x0400u32 && cp <= 0x04FFu32) {
+        return true
+    }
+    false
+}
+
+priv fn is_valid_provider_slug(p: str) -> bool {
+    let count: u64 = 0
+    let ci = std.text.chars(p)
+    while ci.next() is .Some(ch) {
+        let cp: u32 = ch
+        if cp == 0x5Fu32 || cp == 0x2Du32 {
+            continue
+        }
+        if !is_alnum_cp(cp) {
+            return false
+        }
+        count = count + 1
+    }
+    count > 0
+}
+
+priv fn is_valid_scope(s: str) -> bool {
+    s == "provider" || s == "key" || s == "web"
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn json_is_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f: Option<f64> = try {
+                Option.Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => Option.None,
+            }
+            match f {
+                .Some(x) => x != 0.0,
+                .None => false,
+            }
+        },
+        .Str { value } => !value.is_empty(),
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_val(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn parse_exact_int(text: str) -> Option<i64> {
+    if text.contains(".") || text.contains("e") || text.contains("E") {
+        return Option.None
+    }
+    try {
+        Option.Some(std.num.parse_i64(text)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+priv fn empty_binding() -> Binding {
+    Binding {
+        binding_key: "",
+        scope: "",
+        provider: "",
+        key_label: "",
+        models: [],
+        default_model: "",
+        vision_models: [],
+        has_rate_limit: false,
+        rate_limit_per_min: 0,
+        rate_limit_is_bool: false,
+        enabled: true,
+        priority: 100,
+        priority_is_bool: false,
+        note: "",
+        updated_by: "",
+    }
+}
+
+priv fn clone_binding(b: Binding) -> Binding {
+    let ms: Vec<str> = []
+    for i in 0u64..b.models.len() {
+        ms.push(b.models[i].clone())
+    }
+    let vs: Vec<str> = []
+    for i in 0u64..b.vision_models.len() {
+        vs.push(b.vision_models[i].clone())
+    }
+    Binding {
+        binding_key: b.binding_key.clone(),
+        scope: b.scope.clone(),
+        provider: b.provider.clone(),
+        key_label: b.key_label.clone(),
+        models: move ms,
+        default_model: b.default_model.clone(),
+        vision_models: move vs,
+        has_rate_limit: b.has_rate_limit,
+        rate_limit_per_min: b.rate_limit_per_min,
+        rate_limit_is_bool: b.rate_limit_is_bool,
+        enabled: b.enabled,
+        priority: b.priority,
+        priority_is_bool: b.priority_is_bool,
+        note: b.note.clone(),
+        updated_by: b.updated_by.clone(),
+    }
+}
+
+priv fn contains_str(list: [str], needle: str) -> bool {
+    for i in 0u64..list.len() {
+        if list[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn py_repr_str_list(items: [str], max_n: u64) -> str {
+    let out = "["
+    let lim = if items.len() < max_n { items.len() } else { max_n }
+    for i in 0u64..lim {
+        if i > 0 {
+            out.push(", ")
+        }
+        out.push("'")
+        out.push(items[i])
+        out.push("'")
+    }
+    out.push("]")
+    out
+}
+
+// ========================================================================= //
+// 1. Config helpers
+// ========================================================================= //
+
+pub fn postgres_dsn(path_env: str, dsn_env: str, supabase_url: str, database_url: str) -> str {
+    if !py_strip(path_env).is_empty() {
+        return ""
+    }
+    let candidates: Vec<str> = [dsn_env.clone(), supabase_url.clone(), database_url.clone()]
+    for i in 0u64..candidates.len() {
+        let v = py_strip(candidates[i])
+        if v.starts_with("postgres://") || v.starts_with("postgresql://") {
+            return v
+        }
+    }
+    ""
+}
+
+pub fn db_path(path_env: str) -> str {
+    let raw = py_strip(path_env)
+    if !raw.is_empty() { raw } else { DEFAULT_RELATIVE_PATH }
+}
+
+// ========================================================================= //
+// 2. Validation (`normalize_binding_key` & `validate_binding_payload`)
+// ========================================================================= //
+
+pub fn normalize_binding_key(scope_in: str, label_in: str) -> KeyResult {
+    let scope = std.text.lower(py_strip(scope_in))
+    let label = py_strip(label_in)
+    if !is_valid_scope(scope) {
+        return KeyResult {
+            ok: false,
+            value: "",
+            error: "scope must be one of ['key', 'provider', 'web']",
+        }
+    }
+    if label.is_empty() {
+        return KeyResult {
+            ok: false,
+            value: "",
+            error: "binding label is required",
+        }
+    }
+    KeyResult {
+        ok: true,
+        value: "${scope}:${label}",
+        error: "",
+    }
+}
+
+pub fn validate_binding_payload(payload: std.json.Value) -> ValidationResult {
+    let scope_raw = match obj_get(payload, "scope") {
+        .Some(v) => if json_is_truthy(v) { py_str_val(v) } else { "provider" },
+        .None => "provider",
+    }
+    let scope = std.text.lower(py_strip(scope_raw))
+
+    let prov_raw = match obj_get(payload, "provider") {
+        .Some(v) => if json_is_truthy(v) { py_str_val(v) } else { "" },
+        .None => "",
+    }
+    let provider = std.text.lower(py_strip(prov_raw))
+
+    let label_v = match obj_get(payload, "label") {
+        .Some(v) => if json_is_truthy(v) { py_str_val(v) } else {
+            match obj_get(payload, "key_label") {
+                .Some(kv) => if json_is_truthy(kv) { py_str_val(kv) } else { "" },
+                .None => "",
+            }
+        },
+        .None => match obj_get(payload, "key_label") {
+            .Some(kv) => if json_is_truthy(kv) { py_str_val(kv) } else { "" },
+            .None => "",
+        },
+    }
+    let label = py_strip(label_v)
+
+    if provider.is_empty() || !is_valid_provider_slug(provider) {
+        return ValidationResult {
+            ok: false,
+            error: "provider must be a short alphanumeric slug (e.g. gemini)",
+            binding: empty_binding(),
+        }
+    }
+    if scope == "key" && label.is_empty() {
+        return ValidationResult {
+            ok: false,
+            error: "scope 'key' needs the provider-key env label (e.g. GEMINI_API_KEY_2)",
+            binding: empty_binding(),
+        }
+    }
+    if scope == "provider" && label.is_empty() {
+        label = provider.clone()
+    }
+
+    let models: Vec<str> = []
+    match obj_get(payload, "models") {
+        .Some(mv) => match mv {
+            .List { items } => {
+                if items.len() == 0 {
+                    return ValidationResult {
+                        ok: false,
+                        error: "models must be a non-empty list of model slugs",
+                        binding: empty_binding(),
+                    }
+                }
+                for i in 0u64..items.len() {
+                    let s = py_strip(py_str_val(items.get(i)))
+                    if !s.is_empty() {
+                        models.push(s)
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+                return ValidationResult {
+                    ok: false,
+                    error: "models must be a non-empty list of model slugs",
+                    binding: empty_binding(),
+                }
+            },
+        },
+        .None => {
+            return ValidationResult {
+                ok: false,
+                error: "models must be a non-empty list of model slugs",
+                binding: empty_binding(),
+            }
+        },
+    }
+    if models.len() == 0 {
+        return ValidationResult {
+            ok: false,
+            error: "models must contain at least one usable slug",
+            binding: empty_binding(),
+        }
+    }
+    for i in 0u64..models.len() {
+        for j in (i + 1)..models.len() {
+            if models[i] == models[j] {
+                return ValidationResult {
+                    ok: false,
+                    error: "models contains duplicates",
+                    binding: empty_binding(),
+                }
+            }
+        }
+    }
+
+    let def_raw = match obj_get(payload, "default_model") {
+        .Some(v) => if json_is_truthy(v) { py_str_val(v) } else { "" },
+        .None => "",
+    }
+    let default_model = py_strip(def_raw)
+    if !default_model.is_empty() && !contains_str(models.view_of(), default_model) {
+        return ValidationResult {
+            ok: false,
+            error: "default_model must be one of models",
+            binding: empty_binding(),
+        }
+    }
+
+    // vision_models (UB-174a: string iterated char-by-char in Python!)
+    let vision: Vec<str> = []
+    match obj_get(payload, "vision_models") {
+        .Some(vv) => match vv {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    let s = py_strip(py_str_val(items.get(i)))
+                    if !s.is_empty() {
+                        vision.push(s)
+                    }
+                }
+            },
+            .Str { value } => {
+                let vbs: [u8] = value
+                let pos: u64 = 0
+                let ci = std.text.chars(value)
+                while ci.next() is .Some(ch) {
+                    let cl = char_utf8_len(ch)
+                    let s = py_strip(slice_utf8(vbs, pos, pos + cl))
+                    if !s.is_empty() {
+                        vision.push(s)
+                    }
+                    pos = pos + cl
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    let unknown_vision: Vec<str> = []
+    for i in 0u64..vision.len() {
+        if !contains_str(models.view_of(), vision[i]) {
+            unknown_vision.push(vision[i].clone())
+        }
+    }
+    if unknown_vision.len() > 0 {
+        let repr = py_repr_str_list(unknown_vision.view_of(), 3)
+        return ValidationResult {
+            ok: false,
+            error: "vision_models must be a subset of models (unknown: ${repr})",
+            binding: empty_binding(),
+        }
+    }
+
+    // rate_limit_per_min (UB-174a: bool accepted as int)
+    let has_rate = false
+    let rate_val: i64 = 0
+    let rate_is_bool = false
+    match obj_get(payload, "rate_limit_per_min") {
+        .Some(rv) => match rv {
+            .Null => {},
+            .Bool { value } => {
+                if !value {
+                    return ValidationResult {
+                        ok: false,
+                        error: "rate_limit_per_min must be a positive integer",
+                        binding: empty_binding(),
+                    }
+                }
+                has_rate = true
+                rate_val = 1
+                rate_is_bool = true
+            },
+            .Number { value } => {
+                match parse_exact_int(value.text) {
+                    .Some(n) => {
+                        if n <= 0 {
+                            return ValidationResult {
+                                ok: false,
+                                error: "rate_limit_per_min must be a positive integer",
+                                binding: empty_binding(),
+                            }
+                        }
+                        has_rate = true
+                        rate_val = n
+                    },
+                    .None => {
+                        return ValidationResult {
+                            ok: false,
+                            error: "rate_limit_per_min must be a positive integer",
+                            binding: empty_binding(),
+                        }
+                    },
+                }
+            },
+            .Str { .. } | .List { .. } | .Object { .. } => {
+                return ValidationResult {
+                    ok: false,
+                    error: "rate_limit_per_min must be a positive integer",
+                    binding: empty_binding(),
+                }
+            },
+        },
+        .None => {},
+    }
+
+    // priority (UB-174a: bool accepted as int)
+    let priority: i64 = 100
+    let priority_is_bool = false
+    match obj_get(payload, "priority") {
+        .Some(pv) => match pv {
+            .Bool { value } => {
+                priority = if value { 1 } else { 0 }
+                priority_is_bool = true
+            },
+            .Number { value } => {
+                match parse_exact_int(value.text) {
+                    .Some(n) => { priority = n },
+                    .None => {
+                        return ValidationResult {
+                            ok: false,
+                            error: "priority must be an integer",
+                            binding: empty_binding(),
+                        }
+                    },
+                }
+            },
+            .Null | .Str { .. } | .List { .. } | .Object { .. } => {
+                return ValidationResult {
+                    ok: false,
+                    error: "priority must be an integer",
+                    binding: empty_binding(),
+                }
+            },
+        },
+        .None => {},
+    }
+
+    // enabled (strict bool)
+    let enabled = true
+    match obj_get(payload, "enabled") {
+        .Some(ev) => match ev {
+            .Bool { value } => { enabled = value },
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                return ValidationResult {
+                    ok: false,
+                    error: "enabled must be a boolean",
+                    binding: empty_binding(),
+                }
+            },
+        },
+        .None => {},
+    }
+
+    let kr = normalize_binding_key(scope, label)
+    if !kr.ok {
+        return ValidationResult {
+            ok: false,
+            error: kr.error,
+            binding: empty_binding(),
+        }
+    }
+
+    let note_raw = match obj_get(payload, "note") {
+        .Some(nv) => if json_is_truthy(nv) { py_str_val(nv) } else { "" },
+        .None => "",
+    }
+    let note = truncate_chars(note_raw, 300)
+    let eff_default = if !default_model.is_empty() { default_model } else { models[0].clone() }
+
+    ValidationResult {
+        ok: true,
+        error: "",
+        binding: Binding {
+            binding_key: kr.value,
+            scope: scope,
+            provider: provider,
+            key_label: label,
+            models: move models,
+            default_model: eff_default,
+            vision_models: move vision,
+            has_rate_limit: has_rate,
+            rate_limit_per_min: rate_val,
+            rate_limit_is_bool: rate_is_bool,
+            enabled: enabled,
+            priority: priority,
+            priority_is_bool: priority_is_bool,
+            note: note,
+            updated_by: "",
+        },
+    }
+}
+
+// ========================================================================= //
+// 3. BindingStore (CRUD, Audit, Resolution, Status)
+// ========================================================================= //
+
+pub fn new_store() -> BindingStore {
+    BindingStore { bindings: [], audit: [] }
+}
+
+pub fn store_upsert(mut store: BindingStore, binding: Binding, actor: str) {
+    let b = clone_binding(binding)
+    b.updated_by = actor.clone()
+    b.rate_limit_is_bool = false
+    b.priority_is_bool = false
+
+    let idx: Option<u64> = Option.None
+    for i in 0u64..store.bindings.len() {
+        if store.bindings[i].binding_key == b.binding_key {
+            idx = Option.Some(i)
+            break
+        }
+    }
+    let bkey = b.binding_key.clone()
+    match idx {
+        .Some(pos) => { store.bindings[pos] = move b },
+        .None => { store.bindings.push(move b) },
+    }
+    store.audit.push(AuditEntry {
+        action: "upsert",
+        binding_key: bkey,
+        actor: actor.clone(),
+        has_payload: true,
+    })
+}
+
+pub fn store_delete(mut store: BindingStore, binding_key: str, actor: str) -> bool {
+    let found_idx: Option<u64> = Option.None
+    for i in 0u64..store.bindings.len() {
+        if store.bindings[i].binding_key == binding_key {
+            found_idx = Option.Some(i)
+            break
+        }
+    }
+    let deleted = false
+    match found_idx {
+        .Some(pos) => {
+            deleted = true
+            let next: Vec<Binding> = []
+            for i in 0u64..store.bindings.len() {
+                if i != pos {
+                    next.push(clone_binding(store.bindings[i]))
+                }
+            }
+            store.bindings = move next
+        },
+        .None => {},
+    }
+    store.audit.push(AuditEntry {
+        action: "delete",
+        binding_key: binding_key.clone(),
+        actor: actor.clone(),
+        has_payload: false,
+    })
+    deleted
+}
+
+pub fn store_get(store: BindingStore, binding_key: str) -> Option<Binding> {
+    for i in 0u64..store.bindings.len() {
+        if store.bindings[i].binding_key == binding_key {
+            return Option.Some(clone_binding(store.bindings[i]))
+        }
+    }
+    Option.None
+}
+
+priv fn binding_less(a: Binding, b: Binding) -> bool {
+    if a.priority != b.priority {
+        return a.priority < b.priority
+    }
+    lex_lt(a.binding_key, b.binding_key)
+}
+
+pub fn store_list(store: BindingStore, include_disabled: bool) -> Vec<Binding> {
+    let out: Vec<Binding> = []
+    for i in 0u64..store.bindings.len() {
+        if include_disabled || store.bindings[i].enabled {
+            out.push(clone_binding(store.bindings[i]))
+        }
+    }
+    let n = out.len()
+    let i: u64 = 1
+    while i < n {
+        let j = i
+        while j > 0 && binding_less(out[j], out[j - 1]) {
+            let tmp = clone_binding(out[j - 1])
+            out[j - 1] = clone_binding(out[j])
+            out[j] = move tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn store_recent_audit(store: BindingStore, limit: i64) -> Vec<AuditEntry> {
+    let out: Vec<AuditEntry> = []
+    if limit <= 0 || store.audit.len() == 0 {
+        return out
+    }
+    let lim = limit.to_u64()
+    let idx = store.audit.len()
+    while idx > 0 && out.len() < lim {
+        idx = idx - 1
+        out.push(AuditEntry {
+            action: store.audit[idx].action.clone(),
+            binding_key: store.audit[idx].binding_key.clone(),
+            actor: store.audit[idx].actor.clone(),
+            has_payload: store.audit[idx].has_payload,
+        })
+    }
+    out
+}
+
+pub fn store_resolve_binding(store: BindingStore, provider_in: str, key_label_in: str) -> Option<Binding> {
+    let provider = std.text.lower(provider_in)
+    let label = py_strip(key_label_in)
+    if !label.is_empty() {
+        match move store_get(store, "key:${label}") {
+            .Some(exact) => {
+                if exact.enabled && exact.provider == provider {
+                    return Option.Some(move exact)
+                }
+            },
+            .None => {},
+        }
+    }
+    match move store_get(store, "provider:${provider}") {
+        .Some(pb) => {
+            if pb.enabled {
+                return Option.Some(move pb)
+            }
+        },
+        .None => {},
+    }
+    match move store_get(store, "web:${provider}") {
+        .Some(wb) => {
+            if wb.enabled {
+                return Option.Some(move wb)
+            }
+        },
+        .None => {},
+    }
+    Option.None
+}
+
+pub fn store_bound_models(
+    store: BindingStore,
+    provider: str,
+    has_eligible: bool,
+    eligible: Vec<str>,
+    key_label: str,
+) -> Option<Vec<str>> {
+    let b = match move store_resolve_binding(store, provider, key_label) {
+        .Some(v) => move v,
+        .None => return Option.None,
+    }
+    if has_eligible && eligible.len() > 0 {
+        let out: Vec<str> = []
+        for i in 0u64..eligible.len() {
+            if contains_str(b.models.view_of(), eligible[i]) {
+                out.push(eligible[i].clone())
+            }
+        }
+        return Option.Some(move out)
+    }
+    Option.Some(move b.models)
+}
+
+pub fn store_bound_default_model(store: BindingStore, provider: str, key_label: str) -> Option<str> {
+    match move store_resolve_binding(store, provider, key_label) {
+        .Some(b) => if !b.default_model.is_empty() { Option.Some(b.default_model.clone()) } else { Option.None },
+        .None => Option.None,
+    }
+}
+
+pub fn store_status_snapshot(
+    store: BindingStore,
+    path_env: str,
+    dsn_env: str,
+    supabase_url: str,
+    database_url: str,
+    last_error: str,
+) -> StatusSnapshot {
+    let dsn = postgres_dsn(path_env, dsn_env, supabase_url, database_url)
+    let backend = if !dsn.is_empty() { "postgres" } else { "sqlite" }
+    let p = if backend == "sqlite" { db_path(path_env) } else { "postgres" }
+    let enabled_cnt: i64 = 0
+    for i in 0u64..store.bindings.len() {
+        if store.bindings[i].enabled {
+            enabled_cnt = enabled_cnt + 1
+        }
+    }
+    StatusSnapshot {
+        backend: backend,
+        db_path: p,
+        bindings: store.bindings.len().to_i64(),
+        enabled: enabled_cnt,
+        cache_ttl_s: CACHE_TTL_S,
+        last_error: last_error.clone(),
+        path_env: PATH_ENV,
+    }
+}

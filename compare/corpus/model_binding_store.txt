@@ -1,0 +1,56 @@
+{"op":"postgres_dsn","path_env":"","dsn_env":"","supabase_url":"","database_url":""}
+{"op":"postgres_dsn","path_env":"/tmp/local.db","dsn_env":"postgres://a@b/c","supabase_url":"","database_url":""}
+{"op":"postgres_dsn","path_env":"","dsn_env":"http://not-pg","supabase_url":"postgresql://u:p@h/d","database_url":"postgres://fallback/d"}
+{"op":"postgres_dsn","path_env":"","dsn_env":"","supabase_url":"","database_url":"  postgres://db/main  "}
+{"op":"db_path","path_env":""}
+{"op":"db_path","path_env":"  /var/data/bindings.sqlite3  "}
+{"op":"normalize_binding_key","scope":"provider","label":"groq"}
+{"op":"normalize_binding_key","scope":" KEY ","label":" GEMINI_API_KEY_2 "}
+{"op":"normalize_binding_key","scope":"web","label":"chatgpt_web"}
+{"op":"normalize_binding_key","scope":"invalid","label":"groq"}
+{"op":"normalize_binding_key","scope":"web","label":"   "}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["llama-3.3-70b","qwen-32b"]}}
+{"op":"validate_binding_payload","payload":{"scope":"key","provider":"gemini","label":"GEMINI_API_KEY_2","models":["gemini-2.5-flash","gemini-2.5-pro"],"default_model":"gemini-2.5-pro","vision_models":["gemini-2.5-flash"],"rate_limit_per_min":60,"priority":10,"enabled":false,"note":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}
+{"op":"validate_binding_payload","payload":{"scope":"key","provider":"gemini","models":["m1"]}}
+{"op":"validate_binding_payload","payload":{"provider":"bad/slug","models":["m1"]}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":[]}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["   ","\t"]}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1","m1"]}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"default_model":"m2"}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"vision_models":["v1","v2","v3","v4"]}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"rate_limit_per_min":true,"priority":false}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"rate_limit_per_min":false}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"rate_limit_per_min":0}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"priority":1.5}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["m1"],"enabled":"yes"}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":[123,null,true],"note":true}}
+{"op":"validate_binding_payload","payload":{"provider":"groq","models":["a","b"],"vision_models":"ab"}}
+{"op":"validate_binding_payload","payload":{"scope":"web","provider":"chatgpt_web","models":["gpt-5"]}}
+{"op":"reset_store"}
+{"op":"upsert_binding","actor":"alice","payload":{"scope":"provider","provider":"groq","models":["qwen-32b","llama-3.3-70b"],"default_model":"llama-3.3-70b","priority":50}}
+{"op":"upsert_binding","actor":"bob","payload":{"scope":"key","provider":"groq","label":"GROQ_API_KEY_2","models":["qwen-32b"],"priority":10}}
+{"op":"upsert_binding","actor":"bob","payload":{"scope":"web","provider":"chatgpt_web","label":"chatgpt_web","models":["gpt-5","gpt-4o"],"priority":20}}
+{"op":"upsert_binding","actor":"carol","payload":{"scope":"provider","provider":"openai","label":"gemini","models":["gpt-4o-mini"],"priority":30}}
+{"op":"upsert_binding","actor":"carol","payload":{"scope":"provider","provider":"mistral","models":["mistral-small"],"enabled":false,"priority":5}}
+{"op":"list_bindings","include_disabled":true}
+{"op":"list_bindings","include_disabled":false}
+{"op":"get_binding","binding_key":"key:GROQ_API_KEY_2"}
+{"op":"get_binding","binding_key":"provider:missing"}
+{"op":"resolve_binding","provider":"GROQ","key_label":"GROQ_API_KEY_2"}
+{"op":"resolve_binding","provider":"groq","key_label":"GROQ_API_KEY_99"}
+{"op":"resolve_binding","provider":"chatgpt_web","key_label":""}
+{"op":"resolve_binding","provider":"gemini","key_label":""}
+{"op":"resolve_binding","provider":"mistral","key_label":""}
+{"op":"bound_models","provider":"groq","eligible":["gemma-9b","llama-3.3-70b","qwen-32b"],"key_label":""}
+{"op":"bound_models","provider":"groq","eligible":["gemma-9b"],"key_label":""}
+{"op":"bound_models","provider":"groq","eligible":[],"key_label":""}
+{"op":"bound_models","provider":"chatgpt_web","eligible":null,"key_label":""}
+{"op":"bound_models","provider":"unknown","eligible":["m1"],"key_label":""}
+{"op":"bound_default_model","provider":"groq","key_label":""}
+{"op":"bound_default_model","provider":"groq","key_label":"GROQ_API_KEY_2"}
+{"op":"bound_default_model","provider":"mistral","key_label":""}
+{"op":"delete_binding","binding_key":"provider:mistral","actor":"ops"}
+{"op":"delete_binding","binding_key":"provider:never_existed","actor":"ops"}
+{"op":"recent_audit","limit":10}
+{"op":"status_snapshot","path_env":"/tmp/custom.sqlite3","dsn_env":"","supabase_url":"","database_url":"","last_error":""}
+{"op":"status_snapshot","path_env":"","dsn_env":"postgres://u@h/d","supabase_url":"","database_url":"","last_error":"OperationalError"}

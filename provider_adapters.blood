@@ -1,0 +1,802 @@
+/// Pure Blood port of the pure-logic core of
+/// `apps/gateway/service/providers/adapters.py` (commit `9d5065c`, vendored
+/// verbatim at `reference/python/gateway_pkg/service/providers/adapters.py`).
+///
+/// Covers:
+/// - `_completion_text(data)`
+/// - `_apply_openrouter_headers(headers, provider, openrouter_referer, render_url, default_referer)`
+/// - `_mask_host(url)`
+/// - `normalize_stealth_url(url)`
+/// - `has_image_input(payload)`
+/// - `_provider_payload(payload, provider, stream)`
+/// - `_cascade_deadline_s(explicit, env_raw)`
+/// - `_remaining_cascade_budget(deadline, now)`
+/// - `eligible_chat_models` & `_resolve_candidate_models` (composing
+///   `free_route_policy.approved_route` + `CATALOG_REQUIRED` + `_PAID_MODELS` +
+///   `unsupported_models` filtering!)
+/// - `classify_cascade_step` (composing `response_guard.is_degenerate_repetition`!)
+///
+/// Faithfully reproduces upstream bugs documented as `UB-173`:
+/// - `UB-173a`: `normalize_stealth_url` strips only the last `/` segment on
+///   `/api/chat` and `/webhook/telegram`, yielding `/api/v1/chat/completions`
+///   and `/webhook/v1/chat/completions`.
+/// - `UB-173b`: `_provider_payload` keeps `"tools": []` in the outgoing body
+///   when `tools` is `[]` or contains only non-function entries.
+/// - `UB-173c`: `has_image_input` substring-matches `"image"` in any part
+///   `type` (`"text_without_image"` → `true`), and `_completion_text` stringifies
+///   non-string truthy `content`.
+/// - `UB-173d`: `_mask_host` leaks and lengthens 2-label hostnames >12 chars
+///   (`"ab.abcdefghij"` → `"ab.a…ab.abcdefghij"`).
+namespace provider_adapters
+
+pub struct HeaderPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct PaidModel {
+    pub provider: str,
+    pub model: str,
+}
+
+pub struct SlotMeta {
+    pub has_slot: bool,
+    pub has_catalog_identity: bool,
+    pub catalog_identity: free_route_policy.RouteIdentity,
+    pub catalog_valid_until: f64,
+    pub discovered_models: Vec<str>,
+    pub unsupported_models: Vec<str>,
+    pub preferred_model: Option<str>,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    bytes_to_str(out)
+}
+
+priv fn trim_unicode_ws(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(_) { n = n + 1 }
+    n
+}
+
+priv fn take_chars(s: str, max_n: u64) -> str {
+    let bs: [u8] = s
+    let pos: u64 = 0
+    let cnt: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        if cnt >= max_n { break }
+        pos = pos + char_utf8_len(ch)
+        cnt = cnt + 1
+    }
+    slice_utf8(bs, 0, pos)
+}
+
+priv fn rstrip_slashes(s: str) -> str {
+    let bs: [u8] = s
+    let end = bs.len()
+    while end > 0 && bs[end - 1] == '/' {
+        end = end - 1
+    }
+    slice_utf8(bs, 0, end)
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn str_vec_contains(xs: [str], needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None, std.Overflow { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+// ========================================================================= //
+// 1. _completion_text
+// ========================================================================= //
+
+priv fn py_str_or_empty_val(v: std.json.Value) -> str {
+    match v {
+        .Null => "",
+        .Bool { value } => if value { "True" } else { "" },
+        .Number { value } => {
+            if value.text == "0" || value.text == "0.0" { "" } else { value.text.clone() }
+        },
+        .Str { value } => value.clone(),
+        .List { items } => if items.len() == 0 { "" } else { v.encode() },
+        .Object { keys, .. } => if keys.len() == 0 { "" } else { v.encode() },
+    }
+}
+
+/// Port of `adapters._completion_text(data)`.
+pub fn completion_text(data: std.json.Value) -> str {
+    if !data.is_object() {
+        return ""
+    }
+    match obj_get(data, "choices") {
+        .Some(cv) => match cv {
+            .List { items } => {
+                if items.len() == 0 || !items.get(0).is_object() {
+                    return ""
+                }
+                let c0 = items.get(0)
+                match obj_get(c0, "message") {
+                    .Some(mv) => {
+                        if mv.is_object() {
+                            return match obj_get(mv, "content") {
+                                .Some(ct) => py_str_or_empty_val(ct),
+                                .None => "",
+                            }
+                        }
+                    },
+                    .None => {},
+                }
+                match obj_get(c0, "text") {
+                    .Some(tv) => py_str_or_empty_val(tv),
+                    .None => "",
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+}
+
+// ========================================================================= //
+// 2. _apply_openrouter_headers
+// ========================================================================= //
+
+/// Port of `adapters._apply_openrouter_headers(headers, provider)`.
+pub fn apply_openrouter_headers(
+    mut headers: Vec<HeaderPair>,
+    provider: str,
+    openrouter_referer: str,
+    render_external_url: str,
+    default_referer: str,
+) {
+    if provider != "openrouter" {
+        return
+    }
+    let referer = if openrouter_referer.len() > 0 {
+        openrouter_referer.clone()
+    } else if render_external_url.len() > 0 {
+        render_external_url.clone()
+    } else {
+        default_referer.clone()
+    }
+    if referer.len() > 0 {
+        set_header(mut headers, "HTTP-Referer", referer)
+    }
+    set_header(mut headers, "X-Title", "SupremeAI Gateway")
+}
+
+priv fn set_header(mut headers: Vec<HeaderPair>, name: str, value: str) {
+    for i in 0u64..headers.len() {
+        if headers[i].name == name {
+            headers[i] = HeaderPair { name: name.clone(), value: value.clone() }
+            return
+        }
+    }
+    headers.push(HeaderPair { name: name.clone(), value: value.clone() })
+}
+
+// ========================================================================= //
+// 3. _mask_host & normalize_stealth_url
+// ========================================================================= //
+
+priv fn find_sub_bytes(hay: [u8], needle: [u8], start: u64) -> Option<u64> {
+    let n = hay.len()
+    let m = needle.len()
+    if m == 0 || start + m > n { return Option.None }
+    let i = start
+    while i + m <= n {
+        let eq = true
+        for j in 0u64..m {
+            if hay[i + j] != needle[j] { eq = false; break }
+        }
+        if eq { return Option.Some(i) }
+        i = i + 1
+    }
+    Option.None
+}
+
+/// Extract lowercased hostname matching Python `urllib.parse.urlsplit(full).hostname`.
+priv fn extract_url_hostname(url: str) -> str {
+    let full = if url.contains("://") { url.clone() } else { "http://${url}" }
+    let bs: [u8] = full
+    let n = bs.len()
+    let after_scheme: u64 = match find_sub_bytes(bs, b"://", 0) {
+        .Some(p) => p + 3,
+        .None => 0,
+    }
+    // Authority ends at '/', '?', or '#'
+    let auth_end = after_scheme
+    while auth_end < n && bs[auth_end] != '/' && bs[auth_end] != '?' && bs[auth_end] != '#' {
+        auth_end = auth_end + 1
+    }
+    // Strip userinfo (last '@' before auth_end)
+    let host_start = after_scheme
+    let k = after_scheme
+    while k < auth_end {
+        if bs[k] == '@' {
+            host_start = k + 1
+        }
+        k = k + 1
+    }
+    if host_start >= auth_end {
+        return ""
+    }
+    // Bracketed IPv6
+    if bs[host_start] == '[' {
+        let close = host_start + 1
+        while close < auth_end && bs[close] != ']' {
+            close = close + 1
+        }
+        if close >= auth_end {
+            // Invalid IPv6 URL -> urlsplit raises ValueError -> ""
+            return ""
+        }
+        return std.text.lower(slice_utf8(bs, host_start + 1, close))
+    }
+    // Unmatched ']' raises ValueError in urlsplit
+    let m = host_start
+    while m < auth_end {
+        if bs[m] == ']' || bs[m] == '[' { return "" }
+        m = m + 1
+    }
+    // Strip ':port'
+    let host_end = host_start
+    while host_end < auth_end && bs[host_end] != ':' {
+        host_end = host_end + 1
+    }
+    std.text.lower(slice_utf8(bs, host_start, host_end))
+}
+
+/// Port of `adapters._mask_host(url)`. Reproduces `UB-173d`.
+pub fn mask_host(url: str) -> str {
+    let host = extract_url_hostname(url)
+    if host.len() == 0 {
+        return "(unparseable-host)"
+    }
+    let labels = std.text.split(host, ".")
+    let tail = if labels.len() >= 2 {
+        let a = labels[labels.len() - 2]
+        let b = labels[labels.len() - 1]
+        "${a}.${b}"
+    } else {
+        host.clone()
+    }
+    if char_len(host) > 12 {
+        let p4 = take_chars(host, 4)
+        "${p4}…${tail}"
+    } else {
+        host
+    }
+}
+
+priv fn collapse_all_ws(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bs: [u8] = s
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            for k in pos..(pos + cl) {
+                out.push_byte(bs[k])
+            }
+        }
+        pos = pos + cl
+    }
+    bytes_to_str(out)
+}
+
+priv fn rsplit_last_slash(s: str) -> str {
+    let bs: [u8] = s
+    let i = bs.len()
+    while i > 0 {
+        i = i - 1
+        if bs[i] == '/' {
+            return slice_utf8(bs, 0, i)
+        }
+    }
+    s.clone()
+}
+
+/// Port of `adapters.normalize_stealth_url(url)`. Reproduces `UB-173a`.
+pub fn normalize_stealth_url(url: str) -> str {
+    let raw = trim_unicode_ws(url)
+    if raw.len() == 0 {
+        return ""
+    }
+    loop {
+        let rb: [u8] = raw
+        let n = rb.len()
+        if n >= 2 && rb[0] == rb[n - 1] && (rb[0] == '"' || rb[0] == '\'') {
+            raw = trim_unicode_ws(slice_utf8(rb, 1, n - 1))
+        } else {
+            break
+        }
+    }
+    if raw.len() == 0 {
+        return ""
+    }
+    raw = collapse_all_ws(raw)
+    let low = std.text.lower(raw)
+    if low.starts_with("https://https://")
+        || low.starts_with("https://http://")
+        || low.starts_with("http://https://")
+        || low.starts_with("http://http://")
+    {
+        let rb: [u8] = raw
+        match find_sub_bytes(rb, b"://", 0) {
+            .Some(pos) => { raw = slice_utf8(rb, pos + 3, rb.len()) },
+            .None => {},
+        }
+    }
+    let full = if raw.contains("://") { raw } else { "http://${raw}" }
+    let fb: [u8] = full
+    let q_pos: Option<u64> = Option.None
+    for i in 0u64..fb.len() {
+        if fb[i] == '?' { q_pos = Option.Some(i); break }
+    }
+    let base: str = ""
+    let query: str = ""
+    match q_pos {
+        .Some(qp) => {
+            base = rstrip_slashes(slice_utf8(fb, 0, qp))
+            query = slice_utf8(fb, qp, fb.len())
+        },
+        .None => {
+            base = rstrip_slashes(full)
+        },
+    }
+    // UB-173a: single-segment rsplit('/', 1) on /api/chat and /webhook/telegram!
+    if base.ends_with("/api/chat")
+        || base.ends_with("/chat")
+        || base.ends_with("/dispatch")
+        || base.ends_with("/mcp")
+        || base.ends_with("/webhook/telegram")
+    {
+        base = rstrip_slashes(rsplit_last_slash(base))
+    }
+    if !base.ends_with("/v1/chat/completions") {
+        if base.ends_with("/v1") {
+            base.push("/chat/completions")
+        } else {
+            base.push("/v1/chat/completions")
+        }
+    }
+    base.push(query)
+    base
+}
+
+// ========================================================================= //
+// 4. has_image_input & _provider_payload
+// ========================================================================= //
+
+/// Port of `adapters.has_image_input(payload)`. Reproduces `UB-173c`.
+pub fn has_image_input(payload: std.json.Value) -> bool {
+    match obj_get(payload, "messages") {
+        .Some(mv) => match mv {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    let msg = items.get(i)
+                    if !msg.is_object() { continue }
+                    match obj_get(msg, "content") {
+                        .Some(cv) => match cv {
+                            .List { items: parts } => {
+                                for j in 0u64..parts.len() {
+                                    let part = parts.get(j)
+                                    if !part.is_object() { continue }
+                                    let t_str = match obj_get(part, "type") {
+                                        .Some(tv) => match tv {
+                                            .Str { value } => value.clone(),
+                                            .Null => "None",
+                                            .Bool { value } => if value { "True" } else { "False" },
+                                            .Number { value } => value.text.clone(),
+                                            .List { .. } | .Object { .. } => tv.encode(),
+                                        },
+                                        .None => "",
+                                    }
+                                    if std.text.lower(t_str).contains("image") {
+                                        return true
+                                    }
+                                }
+                            },
+                            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                        },
+                        .None => {},
+                    }
+                }
+                false
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn is_chat_field(k: str) -> bool {
+    k == "messages" || k == "model" || k == "temperature" || k == "top_p"
+        || k == "max_tokens" || k == "max_completion_tokens" || k == "stop"
+        || k == "seed" || k == "presence_penalty" || k == "frequency_penalty"
+        || k == "response_format" || k == "tools" || k == "tool_choice"
+        || k == "parallel_tool_calls" || k == "stream_options" || k == "reasoning_effort"
+}
+
+/// Port of `adapters._provider_payload(payload, provider, stream=...)`.
+/// Reproduces `UB-173b` (keeps empty `"tools": []` when input `tools` is a list).
+pub fn provider_payload_json(payload: std.json.Value, provider: str, stream: bool) -> str {
+    // Filter tools first to know whether tools are truthy
+    let has_tools_list = false
+    let filtered_tools: Vec<std.json.Value> = []
+    match obj_get(payload, "tools") {
+        .Some(tv) => match tv {
+            .List { items } => {
+                has_tools_list = true
+                for i in 0u64..items.len() {
+                    let t = items.get(i)
+                    if !t.is_object() { continue }
+                    let is_fn = match obj_get(t, "type") {
+                        .Some(ttv) => match ttv { .Str { value } => value == "function", .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false },
+                        .None => false,
+                    }
+                    if !is_fn { continue }
+                    match move obj_get(t, "function") {
+                        .Some(fv) => if fv.is_object() { filtered_tools.push(move fv) },
+                        .None => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    let tools_truthy = filtered_tools.len() > 0
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    match payload {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let k = keys.get(i)
+                if !is_chat_field(k) { continue }
+                if !stream && k == "stream_options" { continue }
+                if provider == "gemini" && (k == "frequency_penalty" || k == "presence_penalty") { continue }
+                if k == "tools" {
+                    if has_tools_list {
+                        w.key("tools")
+                        w.begin_array()
+                        for ti in 0u64..filtered_tools.len() {
+                            w.begin_object()
+                            w.field_str("type", "function")
+                            w.key("function")
+                            write_json_val(mut w, filtered_tools[ti])
+                            w.end_object()
+                        }
+                        w.end_array()
+                    }
+                    continue
+                }
+                if !tools_truthy && (k == "tool_choice" || k == "parallel_tool_calls") { continue }
+                w.key(k)
+                write_json_val(mut w, values.get(i))
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    // Python inserts `body["stream"] = stream` right after dict comprehension (so at end!)
+    w.field_bool("stream", stream)
+    w.end_object()
+    w.finish()
+}
+
+// ========================================================================= //
+// 5. Cascade deadline, eligible_chat_models, _resolve_candidate_models
+// ========================================================================= //
+
+/// Port of `adapters._cascade_deadline_s(deadline_s)` with explicit env string.
+pub fn cascade_deadline_s(explicit: Option<f64>, env_raw: str) -> f64 {
+    match explicit {
+        .Some(v) => {
+            if !v.is_nan() && !v.is_infinite() && v > 0.0 {
+                return v
+            }
+        },
+        .None => {},
+    }
+    let src = if env_raw.len() > 0 { env_raw.clone() } else { "5" }
+    let parsed: Option<f64> = try {
+        Option.Some(std.num.parse_f64(src)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+    match parsed {
+        .Some(c) => if !c.is_nan() && !c.is_infinite() && c > 0.0 { c } else { 5.0 },
+        .None => 5.0,
+    }
+}
+
+priv fn is_catalog_required(provider: str) -> bool {
+    provider == "openrouter" || provider == "kilo"
+}
+
+priv fn identity_eq(a: free_route_policy.RouteIdentity, b: free_route_policy.RouteIdentity) -> bool {
+    a.provider == b.provider && a.base_url == b.base_url && a.key_hmac_sha256 == b.key_hmac_sha256
+}
+
+priv fn is_paid(paid: [PaidModel], provider: str, model: str) -> bool {
+    for i in 0u64..paid.len() {
+        if paid[i].provider == provider && paid[i].model == model {
+            return true
+        }
+    }
+    false
+}
+
+/// Port of `adapters.eligible_chat_models` composing `free_route_policy.approved_route`.
+pub fn eligible_chat_models(
+    provider: str,
+    base_url: str,
+    api_key: str,
+    slot: SlotMeta,
+    vision: bool,
+    policy_raw: str,
+    fingerprint_salt: str,
+    paid_models: [PaidModel],
+    now_utc: f64,
+    now_mono: f64,
+) -> Vec<str> {
+    if base_url.len() == 0 {
+        return []
+    }
+    let route_opt = free_route_policy.approved_route(
+        policy_raw,
+        fingerprint_salt,
+        now_utc,
+        provider,
+        base_url,
+        api_key,
+        vision,
+    )
+    let route = match route_opt {
+        .Some(r) => move r,
+        .None => return [],
+    }
+    let approved: Vec<str> = []
+    if is_catalog_required(provider) {
+        if !slot.has_slot || !slot.has_catalog_identity
+            || !identity_eq(slot.catalog_identity, route.identity)
+            || slot.catalog_valid_until <= now_mono
+        {
+            return []
+        }
+        for i in 0u64..route.models.len() {
+            if str_vec_contains(slot.discovered_models.view_of(), route.models[i]) {
+                approved.push(route.models[i].clone())
+            }
+        }
+    } else {
+        for i in 0u64..route.models.len() {
+            approved.push(route.models[i].clone())
+        }
+    }
+
+    let out: Vec<str> = []
+    for i in 0u64..approved.len() {
+        let m = approved[i]
+        let unsup = slot.has_slot && str_vec_contains(slot.unsupported_models.view_of(), m)
+        if !is_paid(paid_models, provider, m) && !unsup {
+            out.push(m.clone())
+        }
+    }
+    out
+}
+
+/// Port of `adapters._resolve_candidate_models`.
+pub fn resolve_candidate_models(
+    provider: str,
+    base_url: str,
+    api_key: str,
+    slot: SlotMeta,
+    client_model: str,
+    vision: bool,
+    policy_raw: str,
+    fingerprint_salt: str,
+    paid_models: [PaidModel],
+    now_utc: f64,
+    now_mono: f64,
+) -> Vec<str> {
+    let eligible = eligible_chat_models(
+        provider, base_url, api_key, slot, vision,
+        policy_raw, fingerprint_salt, paid_models, now_utc, now_mono,
+    )
+    let out: Vec<str> = []
+    if str_vec_contains(eligible.view_of(), client_model) {
+        out.push(client_model.clone())
+    }
+    if slot.has_slot {
+        match slot.preferred_model {
+            .Some(pm) => {
+                if str_vec_contains(eligible.view_of(), pm) && !str_vec_contains(out.view_of(), pm) {
+                    out.push(pm.clone())
+                }
+            },
+            .None => {},
+        }
+    }
+    for i in 0u64..eligible.len() {
+        if !str_vec_contains(out.view_of(), eligible[i]) {
+            out.push(eligible[i].clone())
+        }
+    }
+    out
+}
+
+pub struct CascadeStepDecision {
+    pub action: str,          // "return_ok" | "cascade" | "stop_error"
+    pub effective_status: i64,
+    pub mark_paid: bool,
+    pub mark_unsupported: bool,
+    pub zero_remaining_free: bool,
+}
+
+/// Pure status/quality decision inside `forward_chat_completion`, composing
+/// `response_guard.is_degenerate_repetition`.
+pub fn classify_cascade_step(status_code: i64, data: std.json.Value) -> CascadeStepDecision {
+    if status_code >= 200 && status_code < 300 {
+        let txt = completion_text(data)
+        if response_guard.is_degenerate_repetition(Option.Some(txt), Option.None) {
+            return CascadeStepDecision {
+                action: "cascade",
+                effective_status: 502,
+                mark_paid: false,
+                mark_unsupported: false,
+                zero_remaining_free: false,
+            }
+        }
+        return CascadeStepDecision {
+            action: "return_ok",
+            effective_status: status_code,
+            mark_paid: false,
+            mark_unsupported: false,
+            zero_remaining_free: false,
+        }
+    }
+    if status_code == 402 {
+        return CascadeStepDecision {
+            action: "cascade",
+            effective_status: 402,
+            mark_paid: true,
+            mark_unsupported: true,
+            zero_remaining_free: false,
+        }
+    }
+    if status_code == 404 || status_code == 400 || status_code == 429 || status_code == 503 {
+        return CascadeStepDecision {
+            action: "cascade",
+            effective_status: status_code,
+            mark_paid: false,
+            mark_unsupported: status_code == 404 || status_code == 400,
+            zero_remaining_free: status_code == 429,
+        }
+    }
+    CascadeStepDecision {
+        action: "stop_error",
+        effective_status: status_code,
+        mark_paid: false,
+        mark_unsupported: false,
+        zero_remaining_free: false,
+    }
+}

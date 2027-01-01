@@ -1,0 +1,974 @@
+/// Pure Blood port of 5 gateway infrastructure modules (`apps/gateway/service/` @ 9d5065c):
+/// 1. `redis_rate_limit.py`
+/// 2. `registry_lookup.py`
+/// 3. `route_seam.py`
+/// 4. `sync_hub.py`
+/// 5. `studio_data.py`
+///
+/// Faithfully reproduces upstream bugs UB-177a..d.
+namespace gateway_infra_helpers
+
+pub const SYNC_PROTOCOL_VERSION: str = "1.0.0"
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    bytes_to_str(out)
+}
+
+priv fn py_strip(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn strip_char_both(s: str, ch: u8) -> str {
+    let bs: [u8] = s
+    let start: u64 = 0
+    let end: u64 = bs.len()
+    while start < end && bs[start] == ch {
+        start = start + 1
+    }
+    while end > start && bs[end - 1] == ch {
+        end = end - 1
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn rstrip_char(s: str, ch: u8) -> str {
+    let bs: [u8] = s
+    let end: u64 = bs.len()
+    while end > 0 && bs[end - 1] == ch {
+        end = end - 1
+    }
+    slice_utf8(bs, 0, end)
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn parse_exact_int(text: str) -> Option<i64> {
+    if text.contains(".") || text.contains("e") || text.contains("E") {
+        return Option.None
+    }
+    try {
+        Option.Some(std.num.parse_i64(text)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+priv fn parse_f64_opt(text: str) -> Option<f64> {
+    try {
+        Option.Some(std.num.parse_f64(text)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    let ci = std.text.chars(s)
+    while ci.next() is .Some(_) {
+        n = n + 1
+    }
+    n
+}
+
+priv fn truncate_chars(s: str, max_chars: u64) -> str {
+    let bs: [u8] = s
+    let pos: u64 = 0
+    let count: u64 = 0
+    let ci = std.text.chars(s)
+    while ci.next() is .Some(ch) {
+        if count >= max_chars {
+            break
+        }
+        pos = pos + char_utf8_len(ch)
+        count = count + 1
+    }
+    slice_utf8(bs, 0, pos)
+}
+
+priv fn floor_i64(q: f64) -> i64 {
+    let t = q.to_i64()
+    if q < 0.0 && q != t.to_f64() { t - 1 } else { t }
+}
+
+// ========================================================================= //
+// 1. `redis_rate_limit.py`
+// ========================================================================= //
+
+pub fn rl_env_flag(val: Option<str>, default_val: str) -> bool {
+    let raw = match val {
+        .Some(s) => s.clone(),
+        .None => default_val.clone(),
+    }
+    let clean = std.text.lower(py_strip(raw))
+    !(clean == "0" || clean == "false" || clean == "no" || clean == "off")
+}
+
+pub struct RedisLimiterConfig {
+    pub ok: bool,
+    pub error: str,
+    pub window_s: i64,
+    pub max_requests: i64,
+    pub url: str,
+    pub prefix: str,
+    pub enabled: bool,
+}
+
+pub fn init_redis_limiter_config(
+    window_s: i64,
+    max_requests: i64,
+    redis_url_arg: Option<str>,
+    redis_url_env: str,
+    prefix_arg: Option<str>,
+    prefix_env: str,
+    distributed_env: Option<str>,
+) -> RedisLimiterConfig {
+    if window_s <= 0 || max_requests <= 0 {
+        return RedisLimiterConfig {
+            ok: false,
+            error: "window_s and max_requests must be positive (fail-closed)",
+            window_s: window_s,
+            max_requests: max_requests,
+            url: "",
+            prefix: "",
+            enabled: false,
+        }
+    }
+    let raw_url = match redis_url_arg {
+        .Some(u) => if !u.is_empty() { u.clone() } else { redis_url_env.clone() },
+        .None => redis_url_env.clone(),
+    }
+    let url = py_strip(raw_url)
+    let raw_prefix = match prefix_arg {
+        .Some(p) => if !p.is_empty() { p.clone() } else if !prefix_env.is_empty() { prefix_env.clone() } else { "rl" },
+        .None => if !prefix_env.is_empty() { prefix_env.clone() } else { "rl" },
+    }
+    let prefix = strip_char_both(raw_prefix, 58u8)
+    let enabled = rl_env_flag(distributed_env, "1") && !url.is_empty()
+    RedisLimiterConfig {
+        ok: true,
+        error: "",
+        window_s: window_s,
+        max_requests: max_requests,
+        url: url,
+        prefix: prefix,
+        enabled: enabled,
+    }
+}
+
+pub struct RedisBucket {
+    pub rkey: str,
+    pub count: i64,
+}
+
+pub struct RedisCheckResult {
+    pub rkey: str,
+    pub expire_s: i64,
+    pub allowed: bool,
+    pub remaining: i64,
+    pub reset_epoch: i64,
+    pub has_retry_after: bool,
+    pub retry_after_s: i64,
+}
+
+pub fn redis_window_check(
+    mut buckets: Vec<RedisBucket>,
+    prefix: str,
+    window_s: i64,
+    max_requests: i64,
+    key: str,
+    now_ts: f64,
+) -> RedisCheckResult {
+    let now_int = now_ts.to_i64()
+    let window_id = floor_i64(now_ts / window_s.to_f64())
+    let rkey = "${prefix}:${window_s}:${max_requests}:${key}:${window_id}"
+    let count: i64 = 1
+    let found = false
+    for i in 0u64..buckets.len() {
+        if buckets[i].rkey == rkey {
+            buckets[i].count = buckets[i].count + 1
+            count = buckets[i].count
+            found = true
+            break
+        }
+    }
+    if !found {
+        buckets.push(RedisBucket { rkey: rkey.clone(), count: 1 })
+    }
+    let reset_epoch = (window_id + 1) * window_s
+    let rem = max_requests - count
+    let remaining = if rem > 0 { rem } else { 0 }
+    let allowed = count <= max_requests
+    let has_retry = !allowed
+    let diff = reset_epoch - now_int
+    let retry_after = if diff > 1 { diff } else { 1 }
+    RedisCheckResult {
+        rkey: rkey,
+        expire_s: window_s + 1,
+        allowed: allowed,
+        remaining: remaining,
+        reset_epoch: reset_epoch,
+        has_retry_after: has_retry,
+        retry_after_s: if has_retry { retry_after } else { 0 },
+    }
+}
+
+// ========================================================================= //
+// 2. `registry_lookup.py`
+// ========================================================================= //
+
+pub struct RegistryEntry {
+    pub service_id: str,
+    pub url_with_path: str,
+    pub url_without_path: str,
+    pub raises: bool,
+}
+
+pub fn registry_url(entries: [RegistryEntry], available: bool, service_id: str) -> str {
+    if !available {
+        return ""
+    }
+    for i in 0u64..entries.len() {
+        if entries[i].service_id == service_id {
+            if entries[i].raises {
+                return ""
+            }
+            return entries[i].url_with_path.clone()
+        }
+    }
+    ""
+}
+
+pub fn registry_origin(entries: [RegistryEntry], available: bool, service_id: str) -> str {
+    if !available {
+        return ""
+    }
+    for i in 0u64..entries.len() {
+        if entries[i].service_id == service_id {
+            if entries[i].raises {
+                return ""
+            }
+            return rstrip_char(entries[i].url_without_path, 47u8)
+        }
+    }
+    ""
+}
+
+// ========================================================================= //
+// 3. `route_seam.py`
+// ========================================================================= //
+
+pub struct SeamJsonResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub body_json: str,
+}
+
+pub fn authed_json_object_check(
+    authed: bool,
+    raw_body: str,
+    invalid_json_msg: str,
+    not_object_msg: str,
+) -> SeamJsonResult {
+    if !authed {
+        return SeamJsonResult { ok: false, status: 401, detail: "Unauthorized", body_json: "" }
+    }
+    let parsed_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_body)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let val = match move parsed_opt {
+        .Some(v) => move v,
+        .None => return SeamJsonResult { ok: false, status: 400, detail: invalid_json_msg.clone(), body_json: "" },
+    }
+    if !val.is_object() {
+        return SeamJsonResult { ok: false, status: 400, detail: not_object_msg.clone(), body_json: "" }
+    }
+    SeamJsonResult { ok: true, status: 200, detail: "", body_json: val.encode() }
+}
+
+// ========================================================================= //
+// 4. `sync_hub.py`
+// ========================================================================= //
+
+pub fn is_sync_domain(d: str) -> bool {
+    d == "chats" || d == "theme" || d == "roles" || d == "models" || d == "preferences"
+        || d == "projects" || d == "knowledge" || d == "plugins" || d == "voice_avatar"
+        || d == "workspace"
+}
+
+pub fn sync_normalize_platform(raw: str) -> str {
+    let clean = std.text.lower(py_strip(raw))
+    if clean == "web" || clean == "desktop" || clean == "android" || clean == "ios" || clean == "vsix" {
+        return clean
+    }
+    "web"
+}
+
+pub fn sync_supabase_env_valid(raw_url: str, raw_key: str) -> bool {
+    let u = rstrip_char(py_strip(raw_url), 47u8)
+    let k = py_strip(raw_key)
+    u.starts_with("https://") && !k.is_empty()
+}
+
+pub struct SyncEnvelope {
+    pub domain: str,
+    pub device_id: str,
+    pub platform: str,
+    pub updated_at: i64,
+    pub revision: i64,
+    pub payload_json: str,
+}
+
+pub struct PrefPair {
+    pub key: str,
+    pub val_json: str,
+}
+
+pub struct SyncUserState {
+    pub user_id: str,
+    pub envelopes: Vec<SyncEnvelope>,
+    pub preferences: Vec<PrefPair>,
+    pub updated_at: i64,
+}
+
+pub struct SyncHubState {
+    pub users: Vec<SyncUserState>,
+}
+
+pub fn new_sync_hub() -> SyncHubState {
+    SyncHubState { users: [] }
+}
+
+priv fn clone_env(e: SyncEnvelope) -> SyncEnvelope {
+    SyncEnvelope {
+        domain: e.domain.clone(),
+        device_id: e.device_id.clone(),
+        platform: e.platform.clone(),
+        updated_at: e.updated_at,
+        revision: e.revision,
+        payload_json: e.payload_json.clone(),
+    }
+}
+
+pub struct SyncUpsertResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub guest: bool,
+    pub accepted: bool,
+    pub winning_domain: str,
+    pub winning_device_id: str,
+    pub winning_platform: str,
+    pub winning_updated_at: i64,
+    pub winning_revision: i64,
+    pub winning_payload_json: str,
+}
+
+pub fn sync_upsert(
+    mut hub: SyncHubState,
+    user_key: Option<str>,
+    domain_in: str,
+    device_id_in: str,
+    platform_in: str,
+    has_updated_at: bool,
+    updated_at_in: f64,
+    has_revision: bool,
+    revision_in: i64,
+    payload: std.json.Value,
+    now_ms: i64,
+) -> SyncUpsertResult {
+    let uid = match user_key {
+        .Some(u) => if !u.is_empty() { u.clone() } else {
+            return SyncUpsertResult { ok: true, status: 200, detail: "", guest: true, accepted: false, winning_domain: "", winning_device_id: "", winning_platform: "", winning_updated_at: 0, winning_revision: 0, winning_payload_json: "" }
+        },
+        .None => return SyncUpsertResult { ok: true, status: 200, detail: "", guest: true, accepted: false, winning_domain: "", winning_device_id: "", winning_platform: "", winning_updated_at: 0, winning_revision: 0, winning_payload_json: "" },
+    }
+    let domain = py_strip(domain_in)
+    if !is_sync_domain(domain) {
+        return SyncUpsertResult { ok: false, status: 400, detail: "Unsupported sync domain: ${domain}", guest: false, accepted: false, winning_domain: "", winning_device_id: "", winning_platform: "", winning_updated_at: 0, winning_revision: 0, winning_payload_json: "" }
+    }
+    let dev_raw = if !device_id_in.is_empty() { device_id_in.clone() } else { "dev-${now_ms}" }
+    let device_id = truncate_chars(py_strip(dev_raw), 128)
+    let platform = sync_normalize_platform(platform_in)
+    let updated_at = if has_updated_at && !updated_at_in.is_nan() && !updated_at_in.is_infinite() && updated_at_in > 0.0 {
+        updated_at_in.to_i64()
+    } else {
+        now_ms
+    }
+    let revision = if has_revision { revision_in } else { 1 }
+    let payload_eff = if payload.is_null() {
+        let po: Option<std.json.Value> = try { Option.Some(std.json.Value.parse("{}")?) } catch { std.json.Bad { .. } => Option.None }
+        match move po { .Some(v) => move v, .None => std.json.Value.Null }
+    } else {
+        payload.clone()
+    }
+    let payload_json = payload_eff.encode()
+
+    let uidx: u64 = 0
+    let found_u = false
+    for i in 0u64..hub.users.len() {
+        if hub.users[i].user_id == uid {
+            uidx = i
+            found_u = true
+            break
+        }
+    }
+    if !found_u {
+        uidx = hub.users.len()
+        hub.users.push(SyncUserState {
+            user_id: uid.clone(),
+            envelopes: [],
+            preferences: [],
+            updated_at: now_ms,
+        })
+    }
+
+    let didx: Option<u64> = Option.None
+    for i in 0u64..hub.users[uidx].envelopes.len() {
+        if hub.users[uidx].envelopes[i].domain == domain {
+            didx = Option.Some(i)
+            break
+        }
+    }
+    let is_newer_or_equal = match didx {
+        .Some(pos) => updated_at >= hub.users[uidx].envelopes[pos].updated_at,
+        .None => true,
+    }
+    if is_newer_or_equal {
+        let env = SyncEnvelope {
+            domain: domain.clone(),
+            device_id: device_id.clone(),
+            platform: platform.clone(),
+            updated_at: updated_at,
+            revision: revision,
+            payload_json: payload_json.clone(),
+        }
+        match didx {
+            .Some(pos) => { hub.users[uidx].envelopes[pos] = move env },
+            .None => { hub.users[uidx].envelopes.push(move env) },
+        }
+        if updated_at > hub.users[uidx].updated_at {
+            hub.users[uidx].updated_at = updated_at
+        }
+        if domain == "preferences" {
+            match payload_eff {
+                .Object { keys, values } => {
+                    let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                    for i in 0u64..n {
+                        let pk = keys.get(i)
+                        let pv = values.get(i).encode()
+                        let pfound = false
+                        for j in 0u64..hub.users[uidx].preferences.len() {
+                            if hub.users[uidx].preferences[j].key == pk {
+                                hub.users[uidx].preferences[j].val_json = pv.clone()
+                                pfound = true
+                                break
+                            }
+                        }
+                        if !pfound {
+                            hub.users[uidx].preferences.push(PrefPair { key: pk.clone(), val_json: pv })
+                        }
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            }
+        }
+    }
+
+    let win_idx: u64 = 0
+    for i in 0u64..hub.users[uidx].envelopes.len() {
+        if hub.users[uidx].envelopes[i].domain == domain {
+            win_idx = i
+            break
+        }
+    }
+    let w = clone_env(hub.users[uidx].envelopes[win_idx])
+    SyncUpsertResult {
+        ok: true,
+        status: 200,
+        detail: "",
+        guest: false,
+        accepted: is_newer_or_equal,
+        winning_domain: w.domain,
+        winning_device_id: w.device_id,
+        winning_platform: w.platform,
+        winning_updated_at: w.updated_at,
+        winning_revision: w.revision,
+        winning_payload_json: w.payload_json,
+    }
+}
+
+pub fn sync_get_envelopes_sorted(hub: SyncHubState, user_key: str) -> Vec<SyncEnvelope> {
+    let out: Vec<SyncEnvelope> = []
+    for i in 0u64..hub.users.len() {
+        if hub.users[i].user_id == user_key {
+            for j in 0u64..hub.users[i].envelopes.len() {
+                out.push(clone_env(hub.users[i].envelopes[j]))
+            }
+            break
+        }
+    }
+    let n = out.len()
+    let i: u64 = 1
+    while i < n {
+        let j = i
+        while j > 0 && out[j].updated_at < out[j - 1].updated_at {
+            let tmp = clone_env(out[j - 1])
+            out[j - 1] = clone_env(out[j])
+            out[j] = move tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn sync_get_preferences(hub: SyncHubState, user_key: str) -> Vec<PrefPair> {
+    let out: Vec<PrefPair> = []
+    for i in 0u64..hub.users.len() {
+        if hub.users[i].user_id == user_key {
+            for j in 0u64..hub.users[i].preferences.len() {
+                out.push(PrefPair {
+                    key: hub.users[i].preferences[j].key.clone(),
+                    val_json: hub.users[i].preferences[j].val_json.clone(),
+                })
+            }
+            break
+        }
+    }
+    out
+}
+
+// ========================================================================= //
+// 5. `studio_data.py`
+// ========================================================================= //
+
+priv fn matches_customer_email(s: str) -> bool {
+    let bs: [u8] = s
+    let n = bs.len()
+    if n < 5u64 {
+        return false
+    }
+    let ci = std.text.chars(s)
+    while ci.next() is .Some(ch) {
+        let cp: u32 = ch
+        if text_helpers.is_py_space(cp) {
+            return false
+        }
+    }
+    for at in 1u64..(n - 3u64) {
+        if bs[at] == 64u8 {
+            for dot in (at + 2u64)..(n - 1u64) {
+                if bs[dot] == 46u8 {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+pub struct CustomerValidationResult {
+    pub ok: bool,
+    pub name: str,
+    pub email: str,
+    pub tier: str,
+    pub status: str,
+    pub mrr: f64,
+    pub tokens_used: i64,
+    pub token_limit: i64,
+    pub connected_repos: i64,
+    pub github_handle: Option<str>,
+    pub cust_region: Option<str>,
+    pub is_developer_eligible: bool,
+}
+
+priv fn cust_err() -> CustomerValidationResult {
+    CustomerValidationResult {
+        ok: false, name: "", email: "", tier: "", status: "", mrr: 0.0,
+        tokens_used: 0, token_limit: 0, connected_repos: 0,
+        github_handle: Option.None, cust_region: Option.None, is_developer_eligible: false,
+    }
+}
+
+priv fn is_allowed_customer_key(k: str) -> bool {
+    k == "name" || k == "email" || k == "tier" || k == "status" || k == "mrr"
+        || k == "tokensUsed" || k == "tokenLimit" || k == "connectedRepos"
+        || k == "githubHandle" || k == "region" || k == "isDeveloperEligible"
+}
+
+pub fn validate_customer_fields(payload: std.json.Value) -> CustomerValidationResult {
+    match payload {
+        .Object { keys, .. } => {
+            for i in 0u64..keys.len() {
+                if !is_allowed_customer_key(keys.get(i)) {
+                    return cust_err()
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => return cust_err(),
+    }
+
+    let name = match obj_get(payload, "name") {
+        .Some(v) => match v { .Str { value } => py_strip(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return cust_err() },
+        .None => return cust_err(),
+    }
+    if char_len(name) < 1u64 || char_len(name) > 255u64 {
+        return cust_err()
+    }
+
+    let email = match obj_get(payload, "email") {
+        .Some(v) => match v { .Str { value } => py_strip(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return cust_err() },
+        .None => return cust_err(),
+    }
+    if char_len(email) > 255u64 || !matches_customer_email(email) {
+        return cust_err()
+    }
+
+    let tier = match obj_get(payload, "tier") {
+        .Some(v) => match v { .Str { value } => py_strip(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return cust_err() },
+        .None => "Free",
+    }
+    if tier != "Free" && tier != "Pro" && tier != "Enterprise" {
+        return cust_err()
+    }
+
+    let status = match obj_get(payload, "status") {
+        .Some(v) => match v { .Str { value } => py_strip(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return cust_err() },
+        .None => "active",
+    }
+    if status != "active" && status != "past_due" && status != "suspended" {
+        return cust_err()
+    }
+
+    let mrr: f64 = match obj_get(payload, "mrr") {
+        .Some(v) => match v {
+            .Number { value } => match parse_f64_opt(value.text) {
+                .Some(x) => x,
+                .None => return cust_err(),
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => 0.0,
+    }
+    if mrr.is_nan() || mrr.is_infinite() || mrr < 0.0 {
+        return cust_err()
+    }
+
+    let tokens_used: i64 = match obj_get(payload, "tokensUsed") {
+        .Some(v) => match v {
+            .Number { value } => match parse_exact_int(value.text) {
+                .Some(n) => if n >= 0 { n } else { return cust_err() },
+                .None => return cust_err(),
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => 0,
+    }
+
+    let token_limit: i64 = match obj_get(payload, "tokenLimit") {
+        .Some(v) => match v {
+            .Number { value } => match parse_exact_int(value.text) {
+                .Some(n) => if n >= 0 { n } else { return cust_err() },
+                .None => return cust_err(),
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => 100000,
+    }
+
+    let connected_repos: i64 = match obj_get(payload, "connectedRepos") {
+        .Some(v) => match v {
+            .Number { value } => match parse_exact_int(value.text) {
+                .Some(n) => if n >= 0 { n } else { return cust_err() },
+                .None => return cust_err(),
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => 0,
+    }
+
+    let github_handle: Option<str> = match obj_get(payload, "githubHandle") {
+        .Some(v) => match v {
+            .Null => Option.None,
+            .Str { value } => {
+                let s = py_strip(value)
+                if char_len(s) > 255u64 { return cust_err() }
+                Option.Some(s)
+            },
+            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => Option.None,
+    }
+
+    let cust_region: Option<str> = match obj_get(payload, "region") {
+        .Some(v) => match v {
+            .Null => Option.None,
+            .Str { value } => {
+                let s = py_strip(value)
+                if char_len(s) > 100u64 { return cust_err() }
+                Option.Some(s)
+            },
+            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => Option.None,
+    }
+
+    let is_dev: bool = match obj_get(payload, "isDeveloperEligible") {
+        .Some(v) => match v {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => return cust_err(),
+        },
+        .None => false,
+    }
+
+    CustomerValidationResult {
+        ok: true,
+        name: name,
+        email: email,
+        tier: tier,
+        status: status,
+        mrr: mrr,
+        tokens_used: tokens_used,
+        token_limit: token_limit,
+        connected_repos: connected_repos,
+        github_handle: github_handle,
+        cust_region: cust_region,
+        is_developer_eligible: is_dev,
+    }
+}
+
+pub struct PlatformChangeResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub maintenance_mode: bool,
+    pub default_model_id: str,
+    pub banner_active: bool,
+    pub banner_message: str,
+    pub banner_level: str,
+    pub policy_m1_enabled: bool,
+    pub policy_m1_tier: str,
+    pub flag_maintenance_mode: bool,
+    pub flag_beta_ui: bool,
+}
+
+priv fn plat_err(status: i64, detail: str) -> PlatformChangeResult {
+    PlatformChangeResult {
+        ok: false, status: status, detail: detail.clone(),
+        maintenance_mode: false, default_model_id: "",
+        banner_active: false, banner_message: "", banner_level: "",
+        policy_m1_enabled: false, policy_m1_tier: "",
+        flag_maintenance_mode: false, flag_beta_ui: false,
+    }
+}
+
+pub fn apply_platform_change(
+    mode: str,
+    patch_val: std.json.Value,
+    has_revision: bool,
+) -> PlatformChangeResult {
+    let maint = false
+    let def_model = "m1"
+    let b_active = false
+    let b_msg = "hello"
+    let b_level = "info"
+    let p_m1_en = true
+    let p_m1_tier = "Free"
+    let f_maint = false
+    let f_beta = false
+
+    if mode == "settings" {
+        let non_actor_count: u64 = 0
+        match patch_val {
+            .Object { keys, values } => {
+                let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                for i in 0u64..n {
+                    let k = keys.get(i)
+                    if k == "actor" { continue }
+                    non_actor_count = non_actor_count + 1
+                    if !(k == "maintenanceMode" || k == "maintenanceMessage" || k == "announcementBanner" || k == "allowNewSignups" || k == "defaultModelId") {
+                        return plat_err(422, "Invalid platform settings update.")
+                    }
+                    let val = values.get(i)
+                    if k == "maintenanceMode" {
+                        match val { .Bool { value } => { maint = value }, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Invalid Studio configuration.") }
+                    } else if k == "defaultModelId" {
+                        match val {
+                            .Str { value } => {
+                                if value != "m1" && value != "m2" {
+                                    return plat_err(422, "Unknown default model.")
+                                }
+                                def_model = value.clone()
+                            },
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Unknown default model."),
+                        }
+                    } else if k == "announcementBanner" {
+                        match val {
+                            .Object { keys: bk, values: bv } => {
+                                let bn = if bk.len() < bv.len() { bk.len() } else { bv.len() }
+                                for bi in 0u64..bn {
+                                    let bkey = bk.get(bi)
+                                    let bval = bv.get(bi)
+                                    if bkey == "active" {
+                                        match bval { .Bool { value } => { b_active = value }, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Invalid Studio configuration.") }
+                                    } else if bkey == "message" {
+                                        match bval { .Str { value } => { b_msg = value.clone() }, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Invalid Studio configuration.") }
+                                    } else if bkey == "level" {
+                                        match bval {
+                                            .Str { value } => {
+                                                if value != "info" && value != "warning" && value != "critical" {
+                                                    return plat_err(422, "Invalid Studio configuration.")
+                                                }
+                                                b_level = value.clone()
+                                            },
+                                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Invalid Studio configuration."),
+                                        }
+                                    }
+                                }
+                            },
+                            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => return plat_err(422, "Invalid Studio configuration."),
+                        }
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => return plat_err(422, "Invalid platform settings update."),
+        }
+        if non_actor_count == 0u64 {
+            return plat_err(422, "Invalid platform settings update.")
+        }
+        f_maint = maint
+    } else if mode == "flag" {
+        let name = match obj_get(patch_val, "name") {
+            .Some(v) => match v { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Unknown flag or invalid enabled value.") },
+            .None => return plat_err(422, "Unknown flag or invalid enabled value."),
+        }
+        let enabled = match obj_get(patch_val, "enabled") {
+            .Some(v) => match v { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Unknown flag or invalid enabled value.") },
+            .None => return plat_err(422, "Unknown flag or invalid enabled value."),
+        }
+        if name == "maintenance_mode" {
+            f_maint = enabled
+            maint = enabled
+        } else if name == "beta_ui" {
+            f_beta = enabled
+        } else {
+            return plat_err(422, "Unknown flag or invalid enabled value.")
+        }
+    } else if mode == "policy" {
+        let model = match obj_get(patch_val, "modelId") {
+            .Some(v) => match v { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Unknown model or missing policy.") },
+            .None => return plat_err(422, "Unknown model or missing policy."),
+        }
+        if model != "m1" && model != "m2" {
+            return plat_err(422, "Unknown model or missing policy.")
+        }
+        let has_en = match obj_get(patch_val, "enabled") { .Some(_) => true, .None => false }
+        let has_tier = match obj_get(patch_val, "minTier") { .Some(_) => true, .None => false }
+        if !has_en && !has_tier {
+            return plat_err(422, "Unknown model or missing policy.")
+        }
+        if has_en {
+            match obj_get(patch_val, "enabled") {
+                .Some(v) => match v { .Bool { value } => { if model == "m1" { p_m1_en = value } }, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Invalid Studio configuration.") },
+                .None => {},
+            }
+        }
+        if has_tier {
+            match obj_get(patch_val, "minTier") {
+                .Some(v) => match v {
+                    .Str { value } => {
+                        if value != "Free" && value != "Pro" && value != "Enterprise" {
+                            return plat_err(422, "Invalid Studio configuration.")
+                        }
+                        if model == "m1" { p_m1_tier = value.clone() }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return plat_err(422, "Invalid Studio configuration."),
+                },
+                .None => {},
+            }
+        }
+    }
+
+    if !has_revision {
+        return plat_err(503, "Studio settings lack a revision timestamp.")
+    }
+    PlatformChangeResult {
+        ok: true, status: 200, detail: "",
+        maintenance_mode: maint, default_model_id: def_model,
+        banner_active: b_active, banner_message: b_msg, banner_level: b_level,
+        policy_m1_enabled: p_m1_en, policy_m1_tier: p_m1_tier,
+        flag_maintenance_mode: f_maint, flag_beta_ui: f_beta,
+    }
+}

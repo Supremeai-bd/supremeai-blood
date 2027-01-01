@@ -1,0 +1,356 @@
+/// Parity harness for `model_binding_store.blood` vs
+/// `reference/python/gateway_pkg/service/model_binding_store.py`.
+namespace model_binding_store_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, default_val: str) -> str {
+    match obj_get(v, key) {
+        .Some(sv) => match sv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => default_val.clone() },
+        .None => default_val.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, default_val: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(bv) => match bv { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => default_val },
+        .None => default_val,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, default_val: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(nv) => match nv {
+            .Number { value } => {
+                let p: Option<i64> = try {
+                    Option.Some(std.num.parse_i64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                    std.Overflow { .. } => Option.None,
+                }
+                match p { .Some(n) => n, .None => default_val }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => default_val,
+        },
+        .None => default_val,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match move obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn write_binding(mut w: std.json.Writer, b: model_binding_store.Binding, include_updated_by: bool) {
+    w.begin_object()
+    w.field_str("binding_key", b.binding_key)
+    w.field_str("scope", b.scope)
+    w.field_str("provider", b.provider)
+    w.field_str("key_label", b.key_label)
+    w.key("models")
+    w.begin_array()
+    for i in 0u64..b.models.len() {
+        w.str(b.models[i])
+    }
+    w.end_array()
+    w.field_str("default_model", b.default_model)
+    w.key("vision_models")
+    w.begin_array()
+    for i in 0u64..b.vision_models.len() {
+        w.str(b.vision_models[i])
+    }
+    w.end_array()
+    w.key("rate_limit_per_min")
+    if !b.has_rate_limit {
+        w.null()
+    } else if b.rate_limit_is_bool {
+        w.bool(b.rate_limit_per_min != 0)
+    } else {
+        w.i64(b.rate_limit_per_min)
+    }
+    w.field_bool("enabled", b.enabled)
+    w.key("priority")
+    if b.priority_is_bool {
+        w.bool(b.priority != 0)
+    } else {
+        w.i64(b.priority)
+    }
+    w.field_str("note", b.note)
+    if include_updated_by {
+        w.field_str("updated_by", b.updated_by)
+    }
+    w.end_object()
+}
+
+priv fn dispatch(mut store: model_binding_store.BindingStore, line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"parse\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "postgres_dsn" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str(
+            "dsn",
+            model_binding_store.postgres_dsn(
+                get_str(req, "path_env", ""),
+                get_str(req, "dsn_env", ""),
+                get_str(req, "supabase_url", ""),
+                get_str(req, "database_url", ""),
+            ),
+        )
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "db_path" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("path", model_binding_store.db_path(get_str(req, "path_env", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "normalize_binding_key" {
+        let r = model_binding_store.normalize_binding_key(
+            get_str(req, "scope", ""),
+            get_str(req, "label", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            w.field_str("key", r.value)
+        } else {
+            w.field_str("error", r.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "validate_binding_payload" {
+        let r = model_binding_store.validate_binding_payload(get_val(req, "payload"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            w.key("binding")
+            write_binding(mut w, r.binding, false)
+        } else {
+            w.field_str("error", r.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "reset_store" {
+        store = model_binding_store.new_store()
+        return "{\"ok\":true}"
+    }
+
+    if op == "upsert_binding" {
+        let r = model_binding_store.validate_binding_payload(get_val(req, "payload"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            model_binding_store.store_upsert(mut store, r.binding, get_str(req, "actor", "admin"))
+            w.field_str("binding_key", r.binding.binding_key)
+        } else {
+            w.field_str("error", r.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "delete_binding" {
+        let del = model_binding_store.store_delete(
+            mut store,
+            get_str(req, "binding_key", ""),
+            get_str(req, "actor", "admin"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("deleted", del)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "get_binding" {
+        let w = std.json.Writer.new()
+        match model_binding_store.store_get(store, get_str(req, "binding_key", "")) {
+            .Some(b) => write_binding(mut w, b, true),
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "list_bindings" {
+        let rows = model_binding_store.store_list(store, get_bool(req, "include_disabled", true))
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..rows.len() {
+            write_binding(mut w, rows[i], true)
+        }
+        w.end_array()
+        return w.finish()
+    }
+
+    if op == "recent_audit" {
+        let rows = model_binding_store.store_recent_audit(store, get_i64(req, "limit", 50))
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..rows.len() {
+            w.begin_object()
+            w.field_str("action", rows[i].action)
+            w.field_str("binding_key", rows[i].binding_key)
+            w.field_str("actor", rows[i].actor)
+            w.field_bool("has_payload", rows[i].has_payload)
+            w.end_object()
+        }
+        w.end_array()
+        return w.finish()
+    }
+
+    if op == "resolve_binding" {
+        let w = std.json.Writer.new()
+        match model_binding_store.store_resolve_binding(
+            store,
+            get_str(req, "provider", ""),
+            get_str(req, "key_label", ""),
+        ) {
+            .Some(b) => w.str(b.binding_key),
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "bound_models" {
+        let ev = get_val(req, "eligible")
+        let has_e = !ev.is_null()
+        let el = parse_str_vec(ev)
+        let w = std.json.Writer.new()
+        match model_binding_store.store_bound_models(
+            store,
+            get_str(req, "provider", ""),
+            has_e,
+            el,
+            get_str(req, "key_label", ""),
+        ) {
+            .Some(ms) => {
+                w.begin_array()
+                for i in 0u64..ms.len() {
+                    w.str(ms[i])
+                }
+                w.end_array()
+            },
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "bound_default_model" {
+        let w = std.json.Writer.new()
+        match model_binding_store.store_bound_default_model(
+            store,
+            get_str(req, "provider", ""),
+            get_str(req, "key_label", ""),
+        ) {
+            .Some(m) => w.str(m),
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "status_snapshot" {
+        let s = model_binding_store.store_status_snapshot(
+            store,
+            get_str(req, "path_env", ""),
+            get_str(req, "dsn_env", ""),
+            get_str(req, "supabase_url", ""),
+            get_str(req, "database_url", ""),
+            get_str(req, "last_error", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("backend", s.backend)
+        w.field_str("db_path", s.db_path)
+        w.field_i64("bindings", s.bindings)
+        w.field_i64("enabled", s.enabled)
+        w.field_str("cache_ttl_s", std.text.fmt_f64_fixed_ties_even(s.cache_ttl_s, 1))
+        w.field_str("last_error", s.last_error)
+        w.field_str("path_env", s.path_env)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let store = model_binding_store.new_store()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut store, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

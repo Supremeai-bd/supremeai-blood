@@ -1,0 +1,858 @@
+/// Pure Blood port of `apps/gateway/service/passkey_auth.py` and `passkey_store.py`
+/// (commit `9d5065c`).
+///
+/// Composes `webauthn_codec`, `auth_identity`, `keygen`, `std.crypto.sha256`,
+/// `std.crypto.ct_eq`, and `std.enc`.
+/// Reproduces UB-175a..d.
+namespace passkey_auth
+
+pub const ADMIN_OWNER: str = "usr-admin-primary"
+pub const CHALLENGE_TTL_SECONDS: f64 = 300.0
+pub const USER_SESSION_TTL_SECONDS: i64 = 43200
+pub const ADMIN_SESSION_TTL_SECONDS: i64 = 86400
+
+pub struct RelyingParty {
+    pub rp_id: str,
+    pub origin: str,
+}
+
+pub struct Challenge {
+    pub challenge_b64: str,
+    pub user_id: str,
+    pub expires_at: f64,
+    pub ceremony: str,
+    pub rp_id: str,
+    pub origin: str,
+}
+
+pub struct ChallengeStore {
+    pub items: Vec<Challenge>,
+}
+
+pub struct ConsumeResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub user_id: str,
+    pub rp_id: str,
+    pub raw_hex: str,
+}
+
+pub struct AuthCheckResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub sign_count: u64,
+    pub has_cred: bool,
+}
+
+pub struct MintParams {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub client: str,
+    pub quota: str,
+    pub role: str,
+    pub ttl: i64,
+}
+
+pub struct PasskeyRecord {
+    pub credential_id: str,
+    pub user_id: str,
+    pub role: str,
+    pub public_key_spki: str,
+    pub device_name: str,
+    pub counter: i64,
+    pub created_at: f64,
+    pub last_used_at: f64,
+    pub revoked: bool,
+}
+
+pub struct PasskeyStore {
+    pub rows: Vec<PasskeyRecord>,
+}
+
+pub struct SaveResult {
+    pub ok: bool,
+    pub status: i64,
+    pub detail: str,
+    pub record: PasskeyRecord,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
+priv fn bytes_to_str_opt(b: std.bytes.Bytes) -> Option<str> {
+    try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+}
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    bytes_to_str(out)
+}
+
+priv fn py_strip(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        let cp: u32 = ch
+        if !text_helpers.is_py_space(cp) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn find_sub_bytes(hay: [u8], needle: [u8], start: u64) -> Option<u64> {
+    if needle.len() == 0 {
+        return Option.Some(start)
+    }
+    if hay.len() < needle.len() {
+        return Option.None
+    }
+    let limit = hay.len() - needle.len() + 1
+    let i = start
+    while i < limit {
+        let ok = true
+        for j in 0u64..needle.len() {
+            if hay[i + j] != needle[j] {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn find_byte_first(bs: [u8], b: u8) -> Option<u64> {
+    for i in 0u64..bs.len() {
+        if bs[i] == b {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn is_lower_hex_byte(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+pub fn is_legacy_supabase_user(s: str) -> bool {
+    let bs: [u8] = s
+    if bs.len() != 20u64 {
+        return false
+    }
+    if !s.starts_with("usr-") {
+        return false
+    }
+    for i in 4u64..12u64 {
+        if !is_lower_hex_byte(bs[i]) { return false }
+    }
+    if bs[12u64] != 45u8 { return false }
+    for i in 13u64..17u64 {
+        if !is_lower_hex_byte(bs[i]) { return false }
+    }
+    if bs[17u64] != 45u8 { return false }
+    if !is_lower_hex_byte(bs[18u64]) || !is_lower_hex_byte(bs[19u64]) {
+        return false
+    }
+    true
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn py_url_hostname(url: str) -> str {
+    let ub: [u8] = url
+    let scheme_pos = match find_sub_bytes(ub, b"://", 0) {
+        .Some(p) => p,
+        .None => return "",
+    }
+    let after = slice_utf8(ub, scheme_pos + 3, ub.len())
+    let ab: [u8] = after
+    let end = ab.len()
+    for i in 0u64..ab.len() {
+        let b = ab[i]
+        if b == 47u8 || b == 63u8 || b == 35u8 {
+            end = i
+            break
+        }
+    }
+    let netloc = slice_utf8(ab, 0, end)
+    let nb: [u8] = netloc
+    let at_pos: Option<u64> = Option.None
+    for i in 0u64..nb.len() {
+        if nb[i] == 64u8 {
+            at_pos = Option.Some(i)
+        }
+    }
+    let hostport = match at_pos {
+        .Some(p) => slice_utf8(nb, p + 1, nb.len()),
+        .None => netloc,
+    }
+    let hb: [u8] = hostport
+    if hb.len() == 0 {
+        return ""
+    }
+    if hb[0] == 91u8 {
+        match find_byte_first(hb, 93u8) {
+            .Some(rb) => return std.text.lower(slice_utf8(hb, 1, rb)),
+            .None => return "",
+        }
+    }
+    match find_byte_first(hb, 58u8) {
+        .Some(cp) => std.text.lower(slice_utf8(hb, 0, cp)),
+        .None => std.text.lower(hostport),
+    }
+}
+
+// ========================================================================= //
+// 1. Base64URL encode / decode (reproducing UB-175a!)
+// ========================================================================= //
+
+pub fn b64url_encode(data: [u8]) -> str {
+    std.enc.base64_str(data, .UrlNoPad)
+}
+
+priv fn b64url_val(b: u8) -> i64 {
+    if b >= 65u8 && b <= 90u8 { return (b - 65u8).to_i64() }
+    if b >= 97u8 && b <= 122u8 { return (b - 97u8 + 26u8).to_i64() }
+    if b >= 48u8 && b <= 57u8 { return (b - 48u8 + 52u8).to_i64() }
+    if b == 45u8 || b == 43u8 { return 62 }
+    if b == 95u8 || b == 47u8 { return 63 }
+    -1
+}
+
+/// Port of `_b64url_decode(s)` reproducing UB-175a (ignores non-b64 bytes like CPython).
+pub fn b64url_decode(s: str) -> Option<Vec<u8>> {
+    let sb: [u8] = s
+    let padding = 4u64 - (sb.len() % 4u64)
+    let padded = s.clone()
+    if padding > 0u64 && padding < 4u64 {
+        for _i in 0u64..padding {
+            padded.push("=")
+        }
+    }
+    let pb: [u8] = padded
+    let vals: Vec<u8> = []
+    let saw_pad = false
+    for i in 0u64..pb.len() {
+        let b = pb[i]
+        if b == 61u8 {
+            saw_pad = true
+            let rem = vals.len() % 4u64
+            if rem == 2u64 || rem == 3u64 {
+                break
+            }
+            continue
+        }
+        let v = b64url_val(b)
+        if v >= 0 {
+            if saw_pad {
+                if vals.len() % 4u64 == 0u64 {
+                    vals.push(v.to_u8())
+                    saw_pad = false
+                }
+            } else {
+                vals.push(v.to_u8())
+            }
+        }
+    }
+    let count = vals.len()
+    if count % 4u64 == 1u64 {
+        return Option.None
+    }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i + 4u64 <= count {
+        let a = vals[i].to_u32()
+        let b = vals[i + 1].to_u32()
+        let c = vals[i + 2].to_u32()
+        let d = vals[i + 3].to_u32()
+        out.push(((a << 2u32) | (b >> 4u32)).to_u8())
+        out.push((((b & 0x0Fu32) << 4u32) | (c >> 2u32)).to_u8())
+        out.push((((c & 0x03u32) << 6u32) | d).to_u8())
+        i = i + 4
+    }
+    let rem = count - i
+    if rem == 2u64 {
+        let a = vals[i].to_u32()
+        let b = vals[i + 1].to_u32()
+        out.push(((a << 2u32) | (b >> 4u32)).to_u8())
+    } else if rem == 3u64 {
+        let a = vals[i].to_u32()
+        let b = vals[i + 1].to_u32()
+        let c = vals[i + 2].to_u32()
+        out.push(((a << 2u32) | (b >> 4u32)).to_u8())
+        out.push((((b & 0x0Fu32) << 4u32) | (c >> 2u32)).to_u8())
+    }
+    Option.Some(move out)
+}
+
+// ========================================================================= //
+// 2. Relying party & Challenge lifecycle
+// ========================================================================= //
+
+pub fn relying_party(origin_hdr: str, host_hdr: str, has_host_hdr: bool) -> RelyingParty {
+    let origin = py_strip(origin_hdr)
+    let origin_host = if !origin.is_empty() { py_url_hostname(origin) } else { "" }
+    let raw_rp = if !origin_host.is_empty() {
+        origin_host
+    } else {
+        let h = if has_host_hdr { host_hdr.clone() } else { "localhost" }
+        let hb: [u8] = h
+        let first = match find_byte_first(hb, 58u8) {
+            .Some(p) => slice_utf8(hb, 0, p),
+            .None => h.clone(),
+        }
+        if !first.is_empty() { first } else { "localhost" }
+    }
+    let rp_id = std.text.lower(raw_rp)
+    if rp_id == "localhost" || rp_id == "127.0.0.1" {
+        rp_id = "localhost"
+    }
+    RelyingParty { rp_id: rp_id, origin: origin }
+}
+
+pub fn new_challenge_store() -> ChallengeStore {
+    ChallengeStore { items: [] }
+}
+
+pub fn clean_expired_challenges(mut store: ChallengeStore, now_ts: f64) {
+    let next: Vec<Challenge> = []
+    for i in 0u64..store.items.len() {
+        if !(store.items[i].expires_at < now_ts) {
+            next.push(Challenge {
+                challenge_b64: store.items[i].challenge_b64.clone(),
+                user_id: store.items[i].user_id.clone(),
+                expires_at: store.items[i].expires_at,
+                ceremony: store.items[i].ceremony.clone(),
+                rp_id: store.items[i].rp_id.clone(),
+                origin: store.items[i].origin.clone(),
+            })
+        }
+    }
+    store.items = move next
+}
+
+pub fn issue_challenge_with_token(
+    mut store: ChallengeStore,
+    user_id: str,
+    ceremony: str,
+    origin_hdr: str,
+    host_hdr: str,
+    has_host_hdr: bool,
+    challenge_b64: str,
+    now_ts: f64,
+) -> RelyingParty {
+    clean_expired_challenges(mut store, now_ts)
+    let rp = relying_party(origin_hdr, host_hdr, has_host_hdr)
+    let replaced = false
+    for i in 0u64..store.items.len() {
+        if store.items[i].challenge_b64 == challenge_b64 {
+            store.items[i] = Challenge {
+                challenge_b64: challenge_b64.clone(),
+                user_id: user_id.clone(),
+                expires_at: now_ts + CHALLENGE_TTL_SECONDS,
+                ceremony: ceremony.clone(),
+                rp_id: rp.rp_id.clone(),
+                origin: rp.origin.clone(),
+            }
+            replaced = true
+            break
+        }
+    }
+    if !replaced {
+        store.items.push(Challenge {
+            challenge_b64: challenge_b64.clone(),
+            user_id: user_id.clone(),
+            expires_at: now_ts + CHALLENGE_TTL_SECONDS,
+            ceremony: ceremony.clone(),
+            rp_id: rp.rp_id.clone(),
+            origin: rp.origin.clone(),
+        })
+    }
+    rp
+}
+
+priv fn vec_to_str(bytes: [u8]) -> Option<str> {
+    let b = std.bytes.Bytes.new()
+    for i in 0u64..bytes.len() {
+        b.push_byte(bytes[i])
+    }
+    bytes_to_str_opt(b)
+}
+
+priv fn consume_err(detail: str) -> ConsumeResult {
+    ConsumeResult {
+        ok: false, status: 400, detail: detail.clone(), user_id: "", rp_id: "", raw_hex: "",
+    }
+}
+
+pub fn consume_challenge(
+    mut store: ChallengeStore,
+    client_data_b64: str,
+    ceremony: str,
+    now_ts: f64,
+) -> ConsumeResult {
+    clean_expired_challenges(mut store, now_ts)
+    let raw = match move b64url_decode(client_data_b64) {
+        .Some(b) => move b,
+        .None => return consume_err("Malformed clientDataJSON"),
+    }
+    let raw_hex = webauthn_codec.bytes_to_hex(raw)
+    let raw_str = match vec_to_str(raw.view_of()) {
+        .Some(s) => s,
+        .None => return consume_err("Malformed clientDataJSON"),
+    }
+    let cd_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_str)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let cd = match move cd_opt {
+        .Some(v) => move v,
+        .None => return consume_err("Malformed clientDataJSON"),
+    }
+    if !cd.is_object() {
+        return consume_err("Malformed clientDataJSON")
+    }
+    let ch_key_opt: Option<str> = match obj_get(cd, "challenge") {
+        .Some(cv) => match cv {
+            .Str { value } => Option.Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+    let ch_key = match ch_key_opt {
+        .Some(s) => s,
+        .None => return consume_err("Invalid or expired passkey challenge"),
+    }
+    let found_idx: Option<u64> = Option.None
+    for i in 0u64..store.items.len() {
+        if store.items[i].challenge_b64 == ch_key {
+            found_idx = Option.Some(i)
+            break
+        }
+    }
+    let idx = match found_idx {
+        .Some(p) => p,
+        .None => return consume_err("Invalid or expired passkey challenge"),
+    }
+    let ch_user = store.items[idx].user_id.clone()
+    let ch_ceremony = store.items[idx].ceremony.clone()
+    let ch_rp_id = store.items[idx].rp_id.clone()
+    let ch_origin = store.items[idx].origin.clone()
+    let next: Vec<Challenge> = []
+    for i in 0u64..store.items.len() {
+        if i != idx {
+            next.push(Challenge {
+                challenge_b64: store.items[i].challenge_b64.clone(),
+                user_id: store.items[i].user_id.clone(),
+                expires_at: store.items[i].expires_at,
+                ceremony: store.items[i].ceremony.clone(),
+                rp_id: store.items[i].rp_id.clone(),
+                origin: store.items[i].origin.clone(),
+            })
+        }
+    }
+    store.items = move next
+
+    if ch_ceremony != ceremony {
+        return consume_err("Challenge ceremony mismatch")
+    }
+    let expected_type = if ceremony == "register" { "webauthn.create" } else { "webauthn.get" }
+    let actual_type = match obj_get(cd, "type") {
+        .Some(tv) => match tv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+        .None => "",
+    }
+    if actual_type != expected_type {
+        return consume_err("Unexpected WebAuthn ceremony type")
+    }
+    let cd_origin = match obj_get(cd, "origin") {
+        .Some(ov) => match ov {
+            .Str { value } => value.clone(),
+            .Null => "",
+            .Bool { value } => if value { "True" } else { "" },
+            .Number { value } => if value.text == "0" { "" } else { value.text.clone() },
+            .List { .. } | .Object { .. } => ov.encode(),
+        },
+        .None => "",
+    }
+    let origin_ok = if !ch_origin.is_empty() {
+        cd_origin == ch_origin
+    } else {
+        let host = py_url_hostname(cd_origin)
+        let suffix = ".${ch_rp_id}"
+        !host.is_empty() && (host == ch_rp_id || host.ends_with(suffix))
+    }
+    if !origin_ok {
+        return consume_err("Passkey origin mismatch")
+    }
+    ConsumeResult {
+        ok: true,
+        status: 200,
+        detail: "",
+        user_id: ch_user,
+        rp_id: ch_rp_id,
+        raw_hex: raw_hex,
+    }
+}
+
+// ========================================================================= //
+// 3. Authenticator data & Sign counter checks
+// ========================================================================= //
+
+pub fn check_authenticator_data(auth_data: Vec<u8>, rp_id: str) -> AuthCheckResult {
+    let parsed = webauthn_codec.parse_authenticator_data(auth_data)
+    if !parsed.ok {
+        return AuthCheckResult {
+            ok: false, status: 400, detail: "Malformed authenticator assertion",
+            sign_count: 0, has_cred: false,
+        }
+    }
+    let rpb: [u8] = rp_id
+    let expected = std.crypto.sha256(rpb)
+    let exp_vec: Vec<u8> = []
+    for i in 0u64..32u64 {
+        exp_vec.push(expected[i])
+    }
+    if !std.crypto.ct_eq(parsed.rp_id_hash.view_of(), exp_vec.view_of()) {
+        return AuthCheckResult {
+            ok: false, status: 400, detail: "Passkey relying party mismatch",
+            sign_count: parsed.sign_count, has_cred: parsed.has_cred,
+        }
+    }
+    let up = (parsed.flags & webauthn_codec.FLAG_UP) != 0u8
+    let uv = (parsed.flags & webauthn_codec.FLAG_UV) != 0u8
+    if !(up && uv) {
+        return AuthCheckResult {
+            ok: false, status: 400, detail: "Biometric / PIN verification is required",
+            sign_count: parsed.sign_count, has_cred: parsed.has_cred,
+        }
+    }
+    AuthCheckResult {
+        ok: true, status: 200, detail: "",
+        sign_count: parsed.sign_count, has_cred: parsed.has_cred,
+    }
+}
+
+pub fn check_sign_counter(stored_counter: i64, auth_sign_count: u64) -> bool {
+    if auth_sign_count > 0u64 && auth_sign_count.to_i64() <= stored_counter {
+        return false
+    }
+    true
+}
+
+// ========================================================================= //
+// 4. Identity & session minting parameters
+// ========================================================================= //
+
+pub fn owner_from_keygen_token(
+    token: str,
+    env: Vec<keygen.EnvPair>,
+    now_s: i64,
+    server_state: keygen.ServerState,
+) -> Option<str> {
+    let resolved = auth_identity.resolve_user_id_from_token(token, true, env, now_s, server_state)
+    if resolved.ok {
+        return Option.Some(resolved.user_id)
+    }
+    match keygen.verify_key(token, env, now_s, true, server_state) {
+        .Some(v) => {
+            if is_legacy_supabase_user(v.client) {
+                Option.Some(v.client.clone())
+            } else {
+                Option.None
+            }
+        },
+        .None => Option.None,
+    }
+}
+
+pub fn mint_session_params(owner: str) -> MintParams {
+    if owner == ADMIN_OWNER {
+        return MintParams {
+            ok: true, status: 200, detail: "",
+            client: "studio-admin", quota: "unlimited", role: "admin",
+            ttl: ADMIN_SESSION_TTL_SECONDS,
+        }
+    }
+    if is_legacy_supabase_user(owner) {
+        return MintParams {
+            ok: true, status: 200, detail: "",
+            client: owner.clone(), quota: "standard", role: "user",
+            ttl: USER_SESSION_TTL_SECONDS,
+        }
+    }
+    if auth_identity.is_registered_user_id(owner) {
+        return MintParams {
+            ok: true, status: 200, detail: "",
+            client: "usr-${owner}", quota: "standard", role: "user",
+            ttl: USER_SESSION_TTL_SECONDS,
+        }
+    }
+    MintParams {
+        ok: false, status: 401,
+        detail: "This passkey is not linked to a registered account.",
+        client: "", quota: "", role: "", ttl: 0,
+    }
+}
+
+// ========================================================================= //
+// 5. `passkey_store.py` parity (`durable_config` + CRUD & conflict rules)
+// ========================================================================= //
+
+pub fn durable_config_valid(raw_url: str, raw_key: str) -> bool {
+    let u0 = py_strip(raw_url)
+    let ub0: [u8] = u0
+    let uend = ub0.len()
+    while uend > 0 && ub0[uend - 1] == 47u8 {
+        uend = uend - 1
+    }
+    let u = slice_utf8(ub0, 0, uend)
+    let k = py_strip(raw_key)
+    if u.is_empty() || k.is_empty() {
+        return false
+    }
+    let ub: [u8] = u
+    let scheme_pos = match find_sub_bytes(ub, b"://", 0) {
+        .Some(p) => p,
+        .None => return false,
+    }
+    if std.text.lower(slice_utf8(ub, 0, scheme_pos)) != "https" {
+        return false
+    }
+    let rest = slice_utf8(ub, scheme_pos + 3, ub.len())
+    if rest.contains("/") || rest.contains("?") || rest.contains("#") {
+        return false
+    }
+    let rb: [u8] = rest
+    let at_pos: Option<u64> = Option.None
+    for i in 0u64..rb.len() {
+        if rb[i] == 64u8 {
+            at_pos = Option.Some(i)
+        }
+    }
+    let hostport = rest.clone()
+    match at_pos {
+        .Some(ap) => {
+            let userinfo = slice_utf8(rb, 0, ap)
+            let uib: [u8] = userinfo
+            let uname = match find_byte_first(uib, 58u8) {
+                .Some(cp) => slice_utf8(uib, 0, cp),
+                .None => userinfo.clone(),
+            }
+            // UB-175d: `if parsed.username:` is False when uname is empty (`https://:pass@host`)
+            if !uname.is_empty() {
+                return false
+            }
+            hostport = slice_utf8(rb, ap + 1, rb.len())
+        },
+        .None => {},
+    }
+    let hb: [u8] = hostport
+    let host = if hb.len() > 0 && hb[0] == 91u8 {
+        match find_byte_first(hb, 93u8) {
+            .Some(rp) => slice_utf8(hb, 1, rp),
+            .None => "",
+        }
+    } else {
+        match find_byte_first(hb, 58u8) {
+            .Some(cp) => slice_utf8(hb, 0, cp),
+            .None => hostport,
+        }
+    }
+    !host.is_empty()
+}
+
+pub fn new_passkey_store() -> PasskeyStore {
+    PasskeyStore { rows: [] }
+}
+
+priv fn clone_pk(r: PasskeyRecord) -> PasskeyRecord {
+    PasskeyRecord {
+        credential_id: r.credential_id.clone(),
+        user_id: r.user_id.clone(),
+        role: r.role.clone(),
+        public_key_spki: r.public_key_spki.clone(),
+        device_name: r.device_name.clone(),
+        counter: r.counter,
+        created_at: r.created_at,
+        last_used_at: r.last_used_at,
+        revoked: r.revoked,
+    }
+}
+
+priv fn empty_pk() -> PasskeyRecord {
+    PasskeyRecord {
+        credential_id: "", user_id: "", role: "", public_key_spki: "",
+        device_name: "", counter: 0, created_at: 0.0, last_used_at: 0.0, revoked: false,
+    }
+}
+
+pub fn pk_save(
+    mut store: PasskeyStore,
+    credential_id: str,
+    user_id: str,
+    role: str,
+    public_key_spki: str,
+    device_name: str,
+    counter: i64,
+    now_ts: f64,
+) -> SaveResult {
+    let eff_counter = if counter < 0 { 0 } else { counter }
+    for i in 0u64..store.rows.len() {
+        if store.rows[i].credential_id == credential_id {
+            if store.rows[i].user_id != user_id || store.rows[i].revoked {
+                return SaveResult {
+                    ok: false, status: 409, detail: "Passkey credential already exists.",
+                    record: empty_pk(),
+                }
+            }
+            store.rows[i].device_name = device_name.clone()
+            store.rows[i].last_used_at = now_ts
+            return SaveResult {
+                ok: true, status: 200, detail: "",
+                record: PasskeyRecord {
+                    credential_id: credential_id.clone(),
+                    user_id: user_id.clone(),
+                    role: role.clone(),
+                    public_key_spki: store.rows[i].public_key_spki.clone(),
+                    device_name: device_name.clone(),
+                    counter: store.rows[i].counter,
+                    created_at: now_ts,
+                    last_used_at: now_ts,
+                    revoked: false,
+                },
+            }
+        }
+    }
+    let rec = PasskeyRecord {
+        credential_id: credential_id.clone(),
+        user_id: user_id.clone(),
+        role: role.clone(),
+        public_key_spki: public_key_spki.clone(),
+        device_name: device_name.clone(),
+        counter: eff_counter,
+        created_at: now_ts,
+        last_used_at: now_ts,
+        revoked: false,
+    }
+    let ret = clone_pk(rec)
+    store.rows.push(move rec)
+    SaveResult { ok: true, status: 200, detail: "", record: move ret }
+}
+
+pub fn pk_get(store: PasskeyStore, credential_id: str) -> Option<PasskeyRecord> {
+    for i in 0u64..store.rows.len() {
+        if store.rows[i].credential_id == credential_id && !store.rows[i].revoked {
+            return Option.Some(clone_pk(store.rows[i]))
+        }
+    }
+    Option.None
+}
+
+pub fn pk_update_usage(mut store: PasskeyStore, credential_id: str, new_counter: i64, now_ts: f64) {
+    let eff = if new_counter < 0 { 0 } else { new_counter }
+    for i in 0u64..store.rows.len() {
+        if store.rows[i].credential_id == credential_id {
+            store.rows[i].counter = eff
+            store.rows[i].last_used_at = now_ts
+        }
+    }
+}
+
+pub fn pk_list(store: PasskeyStore, user_id: str) -> Vec<PasskeyRecord> {
+    let out: Vec<PasskeyRecord> = []
+    for i in 0u64..store.rows.len() {
+        if store.rows[i].user_id == user_id && !store.rows[i].revoked {
+            out.push(clone_pk(store.rows[i]))
+        }
+    }
+    let n = out.len()
+    let i: u64 = 1
+    while i < n {
+        let j = i
+        while j > 0 && out[j].created_at > out[j - 1].created_at {
+            let tmp = clone_pk(out[j - 1])
+            out[j - 1] = clone_pk(out[j])
+            out[j] = move tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn pk_revoke(mut store: PasskeyStore, credential_id: str, user_id: str) -> bool {
+    for i in 0u64..store.rows.len() {
+        if store.rows[i].credential_id == credential_id
+            && store.rows[i].user_id == user_id
+            && !store.rows[i].revoked
+        {
+            store.rows[i].revoked = true
+            return true
+        }
+    }
+    false
+}

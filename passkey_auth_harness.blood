@@ -1,0 +1,373 @@
+/// Parity harness for `passkey_auth.blood` vs
+/// `reference/python/gateway_pkg/service/passkey_auth.py` & `passkey_store.py`.
+namespace passkey_auth_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(sv) => match sv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(bv) => match bv { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(nv) => match nv {
+            .Number { value } => {
+                let p: Option<i64> = try {
+                    Option.Some(std.num.parse_i64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                    std.Overflow { .. } => Option.None,
+                }
+                match p { .Some(n) => n, .None => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(nv) => match nv {
+            .Number { value } => {
+                let p: Option<f64> = try {
+                    Option.Some(std.num.parse_f64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                }
+                match p { .Some(x) => x, .None => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn dispatch(
+    mut ch_store: passkey_auth.ChallengeStore,
+    mut pk_store: passkey_auth.PasskeyStore,
+    line: str,
+) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"parse\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "b64url_encode" {
+        let raw = match move webauthn_codec.hex_to_bytes(get_str(req, "hex", "")) {
+            .Some(b) => move b,
+            .None => [],
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("b64", passkey_auth.b64url_encode(raw.view_of()))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "b64url_decode" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match move passkey_auth.b64url_decode(get_str(req, "s", "")) {
+            .Some(bs) => {
+                w.field_bool("ok", true)
+                w.field_str("hex", webauthn_codec.bytes_to_hex(bs))
+            },
+            .None => {
+                w.field_bool("ok", false)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "relying_party" {
+        let rp = passkey_auth.relying_party(
+            get_str(req, "origin", ""),
+            get_str(req, "host", ""),
+            get_bool(req, "has_host", true),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("rp_id", rp.rp_id)
+        w.field_str("origin", rp.origin)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "reset_challenges" {
+        ch_store = passkey_auth.new_challenge_store()
+        return "{\"ok\":true}"
+    }
+
+    if op == "issue_challenge" {
+        let rp = passkey_auth.issue_challenge_with_token(
+            mut ch_store,
+            get_str(req, "user_id", ""),
+            get_str(req, "ceremony", "register"),
+            get_str(req, "origin", ""),
+            get_str(req, "host", ""),
+            get_bool(req, "has_host", true),
+            get_str(req, "challenge_b64", ""),
+            get_f64(req, "now_ts", 1000.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("rp_id", rp.rp_id)
+        w.field_str("origin", rp.origin)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "consume_challenge" {
+        let r = passkey_auth.consume_challenge(
+            mut ch_store,
+            get_str(req, "client_data_b64", ""),
+            get_str(req, "ceremony", "register"),
+            get_f64(req, "now_ts", 1000.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("user_id", r.user_id)
+            w.field_str("rp_id", r.rp_id)
+            w.field_str("raw_hex", r.raw_hex)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "check_authenticator_data" {
+        let raw = match move webauthn_codec.hex_to_bytes(get_str(req, "auth_hex", "")) {
+            .Some(b) => move b,
+            .None => [],
+        }
+        let r = passkey_auth.check_authenticator_data(raw, get_str(req, "rp_id", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_i64("sign_count", r.sign_count.to_i64())
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "check_sign_counter" {
+        let ok = passkey_auth.check_sign_counter(
+            get_i64(req, "stored_counter", 0),
+            get_i64(req, "auth_sign_count", 0).to_u64(),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "owner_from_keygen_token" {
+        let env: Vec<keygen.EnvPair> = [
+            keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: get_str(req, "secret", "") },
+            keygen.EnvPair { name: "ENV", value: get_str(req, "env_mode", "test") },
+        ]
+        let ss = keygen.ServerState {
+            db_error: false,
+            active_session: get_bool(req, "active_session", true),
+            has_api_key_auth: false,
+            api_key_type: "",
+        }
+        let w = std.json.Writer.new()
+        match passkey_auth.owner_from_keygen_token(
+            get_str(req, "token", ""),
+            env,
+            get_i64(req, "now_s", 1700000000),
+            ss,
+        ) {
+            .Some(u) => w.str(u),
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "mint_session_params" {
+        let r = passkey_auth.mint_session_params(get_str(req, "owner", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("client", r.client)
+            w.field_str("quota", r.quota)
+            w.field_str("role", r.role)
+            w.field_i64("ttl", r.ttl)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "durable_config" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("durable", passkey_auth.durable_config_valid(get_str(req, "url", ""), get_str(req, "key", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "reset_pk_store" {
+        pk_store = passkey_auth.new_passkey_store()
+        return "{\"ok\":true}"
+    }
+
+    if op == "pk_save" {
+        let r = passkey_auth.pk_save(
+            mut pk_store,
+            get_str(req, "credential_id", ""),
+            get_str(req, "user_id", ""),
+            get_str(req, "role", "user"),
+            get_str(req, "public_key_spki", ""),
+            get_str(req, "device_name", ""),
+            get_i64(req, "counter", 0),
+            get_f64(req, "now_ts", 1000.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("credential_id", r.record.credential_id)
+            w.field_str("user_id", r.record.user_id)
+            w.field_str("role", r.record.role)
+            w.field_str("device_name", r.record.device_name)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "pk_get" {
+        let w = std.json.Writer.new()
+        match passkey_auth.pk_get(pk_store, get_str(req, "credential_id", "")) {
+            .Some(r) => {
+                w.begin_object()
+                w.field_str("credential_id", r.credential_id)
+                w.field_str("user_id", r.user_id)
+                w.field_str("role", r.role)
+                w.field_str("device_name", r.device_name)
+                w.field_i64("counter", r.counter)
+                w.field_i64("revoked", if r.revoked { 1 } else { 0 })
+                w.end_object()
+            },
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "pk_update_usage" {
+        passkey_auth.pk_update_usage(
+            mut pk_store,
+            get_str(req, "credential_id", ""),
+            get_i64(req, "new_counter", 0),
+            get_f64(req, "now_ts", 1000.0),
+        )
+        return "{\"ok\":true}"
+    }
+
+    if op == "pk_list" {
+        let rows = passkey_auth.pk_list(pk_store, get_str(req, "user_id", ""))
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..rows.len() {
+            w.begin_object()
+            w.field_str("credential_id", rows[i].credential_id)
+            w.field_str("device_name", rows[i].device_name)
+            w.end_object()
+        }
+        w.end_array()
+        return w.finish()
+    }
+
+    if op == "pk_revoke" {
+        let ok = passkey_auth.pk_revoke(
+            mut pk_store,
+            get_str(req, "credential_id", ""),
+            get_str(req, "user_id", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("revoked", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let ch_store = passkey_auth.new_challenge_store()
+    let pk_store = passkey_auth.new_passkey_store()
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(mut ch_store, mut pk_store, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

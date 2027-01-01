@@ -1,0 +1,34 @@
+namespace gateway_infra_helpers_tests
+
+fn parse_j(s: str) -> std.json.Value {
+    let r: Option<std.json.Value> = try { Option.Some(std.json.Value.parse(s)?) } catch { std.json.Bad { .. } => Option.None }
+    match move r { .Some(v) => move v, .None => std.json.Value.Null }
+}
+
+test "redis_rate_limit UB-177a prefix colons and bucket math" {
+    let cfg = gateway_infra_helpers.init_redis_limiter_config(
+        60, 2, Option.Some("rediss://x"), "", Option.Some(":::"), "", Option.Some(""),
+    )
+    assert cfg.ok && cfg.prefix == "" && cfg.enabled
+
+    let buckets: Vec<gateway_infra_helpers.RedisBucket> = []
+    let r1 = gateway_infra_helpers.redis_window_check(mut buckets, "rl", 60, 2, "u1", 125.0)
+    let r2 = gateway_infra_helpers.redis_window_check(mut buckets, "rl", 60, 2, "u1", 126.0)
+    let r3 = gateway_infra_helpers.redis_window_check(mut buckets, "rl", 60, 2, "u1", 127.0)
+    assert r1.allowed && r2.allowed && !r3.allowed && r3.retry_after_s == 53
+}
+
+test "sync_hub LWW and studio_data customer email UB-177c" {
+    let hub = gateway_infra_helpers.new_sync_hub()
+    let r1 = gateway_infra_helpers.sync_upsert(
+        mut hub, Option.Some("u1"), "preferences", "d1", "ios", true, 2000.0, true, 1, parse_j("{\"a\":1,\"b\":2}"), 1000,
+    )
+    assert r1.accepted
+    let r2 = gateway_infra_helpers.sync_upsert(
+        mut hub, Option.Some("u1"), "preferences", "d2", "web", true, 1999.0, true, 2, parse_j("{\"a\":9}"), 1000,
+    )
+    assert !r2.accepted
+
+    let cv = gateway_infra_helpers.validate_customer_fields(parse_j("{\"name\":\"Alice\",\"email\":\"a@b@c.com\"}"))
+    assert cv.ok
+}
