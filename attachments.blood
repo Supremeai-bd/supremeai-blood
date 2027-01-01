@@ -1,0 +1,1604 @@
+/// Pure Blood port of `apps/gateway/service/doc_extract.py` and
+/// `apps/gateway/service/attachments.py` (commit `9d5065c`, vendored verbatim
+/// under `reference/python/gateway_pkg/service/{doc_extract,attachments}.py`).
+///
+/// Covers:
+/// - `doc_extract`: `decode_attachment_data`, `sniff_mime`, `clean_text`,
+///   plain-text multi-encoding extraction (UTF-8-BOM / UTF-8 / UTF-16 / Latin-1),
+///   minimal PDF content-stream scanner (`Tj` / `TJ` / `'` / `"`, literal &
+///   hex strings, escapes, zlib & raw-deflate `FlateDecode` via
+///   `std.compress.deflate`), ZIP/DOCX `<w:t>` + `</w:p>` + XML entity
+///   extraction, and `extract_text`.
+/// - `attachments`: `clean_name`, `image_magic_matches` (PNG/JPEG/GIF/WEBP/
+///   BMP/TIFF/AVIF + fail-closed SVG rejection), `collect_attachments`,
+///   `inject_image_parts`, and `content_text`.
+///
+/// Faithfully reproduces upstream quirks documented as `UB-166`:
+/// - `decode_attachment_data` checks `startswith("data:")` case-sensitively.
+/// - `collect_attachments` falls through to the document branch (`doc_budget`)
+///   when an `image/*` attachment omits `data` and supplies `extractedText`.
+/// - `extract_text` returns `mime="text/plain"` for every `DOC_MIME_TEXT`
+///   subtype (`text/markdown`, `application/json`, `text/csv`, etc.).
+/// - `content_text` raises `TypeError` when a list part carries a truthy
+///   non-string `"text"` value (surfaced via `ContentTextResult.type_error`).
+namespace attachments
+
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
+priv fn is_py_ws(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    text_helpers.is_py_space(cp)
+}
+
+pub const MAX_INPUT_BYTES: u64 = 2_097_152
+pub const MAX_TEXT_CHARS: u64 = 24_000
+pub const MAX_STREAM_BYTES: u64 = 8_388_608
+
+pub const MAX_IMAGES_PER_REQUEST: i64 = 4
+pub const MAX_DOCS_PER_REQUEST: i64 = 4
+pub const MAX_IMAGE_BYTES: u64 = 6_291_456
+pub const MAX_DOC_BYTES: u64 = 2_097_152
+pub const MAX_EXTRACTED_TEXT_CHARS: u64 = 12_000
+pub const MAX_ATTACHMENT_NAME_CHARS: u64 = 200
+
+pub const DOCX_MIME: str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+pub struct DecodeResult {
+    pub ok: bool,
+    pub bytes: Vec<u8>,
+    pub error: str,
+}
+
+pub struct ExtractResult {
+    pub text: str,
+    pub status: str,
+    pub mime: str,
+}
+
+pub fn ExtractResult.is_ok(r: ExtractResult) -> bool {
+    r.status == "ok" && r.text.len() > 0
+}
+
+pub struct ImagePartEntry {
+    pub message_index: i64,
+    pub data_url: str,
+}
+
+pub struct AttachmentBatch {
+    pub image_parts: Vec<ImagePartEntry>,
+    pub doc_blocks: Vec<str>,
+    pub notices: Vec<str>,
+    pub had_attachments: bool,
+}
+
+pub struct ContentTextResult {
+    pub ok: bool,
+    pub text: str,
+    pub type_error: bool,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    bytes_to_str(out)
+}
+
+priv fn trim_unicode_ws(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        if !is_py_ws(ch) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        if !is_py_ws(ch) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn take_chars(s: str, max_chars: u64) -> str {
+    let bs: [u8] = s
+    let count: u64 = 0
+    let pos: u64 = 0
+    let ci2 = std.text.chars(s)
+    while ci2.next() is .Some(ch) {
+        if count >= max_chars {
+            return slice_utf8(bs, 0, pos)
+        }
+        pos = pos + char_utf8_len(ch)
+        count = count + 1
+    }
+    s.clone()
+}
+
+priv fn starts_with_bytes(data: [u8], prefix: [u8]) -> bool {
+    if data.len() < prefix.len() {
+        return false
+    }
+    for i in 0u64..prefix.len() {
+        if data[i] != prefix[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn eq_bytes_at(data: [u8], offset: u64, target: [u8]) -> bool {
+    if offset + target.len() > data.len() {
+        return false
+    }
+    for i in 0u64..target.len() {
+        if data[offset + i] != target[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_bytes(data: [u8], needle: [u8], from: u64) -> Option<u64> {
+    let nlen = needle.len()
+    if nlen == 0 {
+        return Option.Some(from)
+    }
+    if data.len() < nlen || from > data.len() - nlen {
+        return Option.None
+    }
+    let limit = data.len() - nlen
+    let i = from
+    while i <= limit {
+        if data[i] == needle[0] && eq_bytes_at(data, i, needle) {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn push_utf8_cp(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 0x80u32 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 0x800u32 {
+        out.push_byte((0xC0u32 | (cp >> 6)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        out.push_byte((0xE0u32 | (cp >> 12)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp <= 0x10FFFFu32 {
+        out.push_byte((0xF0u32 | (cp >> 18)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 12) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6) & 0x3Fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else {
+        push_utf8_cp(mut out, 0xFFFDu32)
+    }
+}
+
+priv fn decode_latin1(data: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..data.len() {
+        push_utf8_cp(mut out, data[i].to_u32())
+    }
+    bytes_to_str(out)
+}
+
+priv fn decode_utf8_replace(data: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = data.len()
+    while i < n {
+        let b0 = data[i]
+        if b0 < 0x80u8 {
+            out.push_byte(b0)
+            i = i + 1
+        } else if b0 >= 0xC2u8 && b0 <= 0xDFu8 {
+            if i + 1 < n && (data[i + 1] & 0xC0u8) == 0x80u8 {
+                out.push_byte(b0)
+                out.push_byte(data[i + 1])
+                i = i + 2
+            } else {
+                push_utf8_cp(mut out, 0xFFFDu32)
+                i = i + 1
+            }
+        } else if b0 >= 0xE0u8 && b0 <= 0xEFu8 {
+            if i + 2 < n && (data[i + 1] & 0xC0u8) == 0x80u8 && (data[i + 2] & 0xC0u8) == 0x80u8 {
+                let b1 = data[i + 1]
+                let ok_range = if b0 == 0xE0u8 { b1 >= 0xA0u8 }
+                    else if b0 == 0xEDu8 { b1 <= 0x9Fu8 }
+                    else { true }
+                if ok_range {
+                    out.push_byte(b0)
+                    out.push_byte(b1)
+                    out.push_byte(data[i + 2])
+                    i = i + 3
+                } else {
+                    push_utf8_cp(mut out, 0xFFFDu32)
+                    i = i + 1
+                }
+            } else {
+                push_utf8_cp(mut out, 0xFFFDu32)
+                i = i + 1
+            }
+        } else if b0 >= 0xF0u8 && b0 <= 0xF4u8 {
+            if i + 3 < n
+                && (data[i + 1] & 0xC0u8) == 0x80u8
+                && (data[i + 2] & 0xC0u8) == 0x80u8
+                && (data[i + 3] & 0xC0u8) == 0x80u8
+            {
+                let b1 = data[i + 1]
+                let ok_range = if b0 == 0xF0u8 { b1 >= 0x90u8 }
+                    else if b0 == 0xF4u8 { b1 <= 0x8Fu8 }
+                    else { true }
+                if ok_range {
+                    out.push_byte(b0)
+                    out.push_byte(b1)
+                    out.push_byte(data[i + 2])
+                    out.push_byte(data[i + 3])
+                    i = i + 4
+                } else {
+                    push_utf8_cp(mut out, 0xFFFDu32)
+                    i = i + 1
+                }
+            } else {
+                push_utf8_cp(mut out, 0xFFFDu32)
+                i = i + 1
+            }
+        } else {
+            push_utf8_cp(mut out, 0xFFFDu32)
+            i = i + 1
+        }
+    }
+    bytes_to_str(out)
+}
+
+priv fn decode_utf16_strict(data: [u8], big_endian: bool) -> Option<str> {
+    if (data.len() % 2) != 0 {
+        return Option.None
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = data.len()
+    while i < n {
+        let u: u32 = if big_endian {
+            (data[i].to_u32() << 8) | data[i + 1].to_u32()
+        } else {
+            data[i].to_u32() | (data[i + 1].to_u32() << 8)
+        }
+        i = i + 2
+        if u >= 0xD800u32 && u <= 0xDBFFu32 {
+            if i + 2 > n {
+                return Option.None
+            }
+            let lo: u32 = if big_endian {
+                (data[i].to_u32() << 8) | data[i + 1].to_u32()
+            } else {
+                data[i].to_u32() | (data[i + 1].to_u32() << 8)
+            }
+            if lo < 0xDC00u32 || lo > 0xDFFFu32 {
+                return Option.None
+            }
+            i = i + 2
+            let cp = 0x10000u32 + ((u - 0xD800u32) << 10) + (lo - 0xDC00u32)
+            push_utf8_cp(mut out, cp)
+        } else if u >= 0xDC00u32 && u <= 0xDFFFu32 {
+            return Option.None
+        } else {
+            push_utf8_cp(mut out, u)
+        }
+    }
+    let s_opt: Option<str> = try {
+        Option.Some(out.to_str()?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+    s_opt
+}
+
+priv fn decode_utf16_replace(data: [u8], big_endian: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = data.len()
+    while i + 1 < n {
+        let u: u32 = if big_endian {
+            (data[i].to_u32() << 8) | data[i + 1].to_u32()
+        } else {
+            data[i].to_u32() | (data[i + 1].to_u32() << 8)
+        }
+        i = i + 2
+        if u >= 0xD800u32 && u <= 0xDBFFu32 {
+            if i + 1 < n {
+                let lo: u32 = if big_endian {
+                    (data[i].to_u32() << 8) | data[i + 1].to_u32()
+                } else {
+                    data[i].to_u32() | (data[i + 1].to_u32() << 8)
+                }
+                if lo >= 0xDC00u32 && lo <= 0xDFFFu32 {
+                    i = i + 2
+                    let cp = 0x10000u32 + ((u - 0xD800u32) << 10) + (lo - 0xDC00u32)
+                    push_utf8_cp(mut out, cp)
+                } else {
+                    push_utf8_cp(mut out, 0xFFFDu32)
+                }
+            } else {
+                push_utf8_cp(mut out, 0xFFFDu32)
+            }
+        } else if u >= 0xDC00u32 && u <= 0xDFFFu32 {
+            push_utf8_cp(mut out, 0xFFFDu32)
+        } else {
+            push_utf8_cp(mut out, u)
+        }
+    }
+    if i < n {
+        push_utf8_cp(mut out, 0xFFFDu32)
+    }
+    bytes_to_str(out)
+}
+
+priv fn split_before_semi_lower(s: str) -> str {
+    let bs: [u8] = s
+    let end = bs.len()
+    for i in 0u64..bs.len() {
+        if bs[i] == ';' {
+            end = i
+            break
+        }
+    }
+    std.text.lower(trim_unicode_ws(slice_utf8(bs, 0, end)))
+}
+
+// ========================================================================= //
+// doc_extract: base64 decoding (matching Python b64decode(..., validate=True))
+// ========================================================================= //
+
+priv fn b64_val(b: u8) -> i64 {
+    if b >= 'A' && b <= 'Z' { (b - 'A').to_i64() }
+    else if b >= 'a' && b <= 'z' { (b - 'a').to_i64() + 26 }
+    else if b >= '0' && b <= '9' { (b - '0').to_i64() + 52 }
+    else if b == '+' { 62 }
+    else if b == '/' { 63 }
+    else { -1 }
+}
+
+priv fn b64_decode_python_validate(s: str) -> Option<Vec<u8>> {
+    let bs: [u8] = s
+    let n = bs.len()
+    if n == 0 {
+        return Option.Some([])
+    }
+    if (n % 4) != 0 {
+        return Option.None
+    }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < n {
+        let b0 = bs[i]
+        let b1 = bs[i + 1]
+        let b2 = bs[i + 2]
+        let b3 = bs[i + 3]
+        let v0 = b64_val(b0)
+        let v1 = b64_val(b1)
+        if v0 < 0 || v1 < 0 {
+            return Option.None
+        }
+        let is_last = (i + 4) == n
+        if b2 == '=' {
+            if !is_last || b3 != '=' {
+                return Option.None
+            }
+            let triple = ((v0.to_u32()) << 18) | ((v1.to_u32()) << 12)
+            out.push(((triple >> 16) & 0xFFu32).to_u8())
+        } else if b3 == '=' {
+            if !is_last {
+                return Option.None
+            }
+            let v2 = b64_val(b2)
+            if v2 < 0 {
+                return Option.None
+            }
+            let triple = ((v0.to_u32()) << 18) | ((v1.to_u32()) << 12) | ((v2.to_u32()) << 6)
+            out.push(((triple >> 16) & 0xFFu32).to_u8())
+            out.push(((triple >> 8) & 0xFFu32).to_u8())
+        } else {
+            let v2 = b64_val(b2)
+            let v3 = b64_val(b3)
+            if v2 < 0 || v3 < 0 {
+                return Option.None
+            }
+            let triple = ((v0.to_u32()) << 18) | ((v1.to_u32()) << 12) | ((v2.to_u32()) << 6) | v3.to_u32()
+            out.push(((triple >> 16) & 0xFFu32).to_u8())
+            out.push(((triple >> 8) & 0xFFu32).to_u8())
+            out.push((triple & 0xFFu32).to_u8())
+        }
+        i = i + 4
+    }
+    Option.Some(out)
+}
+
+/// Port of `doc_extract.decode_attachment_data(data)`.
+pub fn decode_attachment_data(data: str) -> DecodeResult {
+    let payload = trim_unicode_ws(data)
+    if payload.len() == 0 {
+        return DecodeResult { ok: false, bytes: [], error: "attachment data is empty" }
+    }
+    let work = payload
+    if work.starts_with("data:") {
+        let wb: [u8] = work
+        let comma_pos: i64 = -1
+        for i in 0u64..wb.len() {
+            if wb[i] == ',' {
+                comma_pos = i.to_i64()
+                break
+            }
+        }
+        if comma_pos < 0 {
+            return DecodeResult {
+                ok: false,
+                bytes: [],
+                error: "malformed data URL in attachment",
+            }
+        }
+        work = slice_utf8(wb, (comma_pos + 1).to_u64(), wb.len())
+    }
+    // Strip all Unicode whitespace (`re.sub(r"\s+", "", payload)`).
+    let compact = std.bytes.Bytes.new()
+    let ci3 = std.text.chars(work)
+    while ci3.next() is .Some(ch) {
+        if !is_py_ws(ch) {
+            let cp: u32 = ch
+            push_utf8_cp(mut compact, cp)
+        }
+    }
+    let compact_str = try {
+        compact.to_str()?
+    } catch {
+        std.Malformed { .. } => return DecodeResult {
+            ok: false,
+            bytes: [],
+            error: "attachment data is not valid base64",
+        },
+    }
+    match b64_decode_python_validate(compact_str) {
+        .Some(raw) => DecodeResult { ok: true, bytes: move raw, error: "" },
+        .None => DecodeResult {
+            ok: false,
+            bytes: [],
+            error: "attachment data is not valid base64",
+        },
+    }
+}
+
+// ========================================================================= //
+// doc_extract: MIME sniffing & text cleaning
+// ========================================================================= //
+
+priv fn is_doc_mime_text(m: str) -> bool {
+    m == "text/plain" || m == "text/markdown" || m == "text/x-markdown"
+        || m == "text/csv" || m == "text/html" || m == "application/json"
+        || m == "application/xml" || m == "text/xml"
+}
+
+priv fn is_supported_doc_mime(m: str) -> bool {
+    is_doc_mime_text(m) || m == DOCX_MIME || m == "application/pdf"
+}
+
+/// Port of `doc_extract.sniff_mime(data, declared, name)`.
+pub fn sniff_mime(data: [u8], declared: str, name: str) -> str {
+    let decl = split_before_semi_lower(declared)
+    if starts_with_bytes(data, b"%PDF") {
+        return "application/pdf"
+    }
+    if starts_with_bytes(data, b"PK\x03\x04") {
+        if decl == DOCX_MIME {
+            return decl
+        }
+        let lowered = std.text.lower(name)
+        if lowered.ends_with(".docx") {
+            return DOCX_MIME
+        }
+        return if decl.len() > 0 { decl } else { "application/zip" }
+    }
+    if is_supported_doc_mime(decl) {
+        return decl
+    }
+    let lowered = std.text.lower(name)
+    if lowered.ends_with(".txt") { return "text/plain" }
+    if lowered.ends_with(".md") || lowered.ends_with(".markdown") { return "text/markdown" }
+    if lowered.ends_with(".csv") { return "text/csv" }
+    if lowered.ends_with(".json") { return "application/json" }
+    if lowered.ends_with(".html") || lowered.ends_with(".htm") { return "text/html" }
+    if lowered.ends_with(".xml") { return "text/xml" }
+    if lowered.ends_with(".pdf") { return "application/pdf" }
+    if lowered.ends_with(".docx") { return DOCX_MIME }
+    if decl.len() > 0 { decl } else { "application/octet-stream" }
+}
+
+/// Port of `doc_extract._clean_text(text)`.
+pub fn clean_text(text: str) -> str {
+    // 1. Replace control chars `[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]` with space
+    //    and normalize `\r\n` / `\r` -> `\n`.
+    let bs: [u8] = text
+    let n = bs.len()
+    let norm = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let b = bs[i]
+        if b == 0x0Du8 {
+            norm.push_byte(0x0Au8)
+            if i + 1 < n && bs[i + 1] == 0x0Au8 {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if (b <= 0x08u8) || b == 0x0Bu8 || b == 0x0Cu8 || (b >= 0x0Eu8 && b <= 0x1Fu8) || b == 0x7Fu8 {
+            norm.push_byte(0x20u8)
+            i = i + 1
+        } else {
+            norm.push_byte(b)
+            i = i + 1
+        }
+    }
+    let norm_str = bytes_to_str(norm)
+    // 2. rstrip(" \t") on each line and collapse 3+ consecutive `\n` -> `\n\n`.
+    let nb: [u8] = norm_str
+    let nn = nb.len()
+    let out = std.bytes.Bytes.new()
+    let line_start: u64 = 0
+    let nl_run: u64 = 0
+    let idx: u64 = 0
+    while idx <= nn {
+        let is_end = idx == nn
+        if is_end || nb[idx] == 0x0Au8 {
+            let line_end = idx
+            while line_end > line_start && (nb[line_end - 1] == 0x20u8 || nb[line_end - 1] == 0x09u8) {
+                line_end = line_end - 1
+            }
+            if line_end > line_start {
+                let k = line_start
+                while k < line_end {
+                    out.push_byte(nb[k])
+                    k = k + 1
+                }
+                nl_run = 0
+            }
+            if !is_end {
+                if nl_run < 2 {
+                    out.push_byte(0x0Au8)
+                }
+                nl_run = nl_run + 1
+            }
+            line_start = idx + 1
+        }
+        idx = idx + 1
+    }
+    let joined = bytes_to_str(out)
+    take_chars(trim_unicode_ws(joined), MAX_TEXT_CHARS)
+}
+
+// ========================================================================= //
+// doc_extract: plain text extraction
+// ========================================================================= //
+
+priv fn extract_text_like(data: [u8]) -> ExtractResult {
+    // 1. utf-8-sig / utf-8
+    let utf8_slice_start: u64 = if starts_with_bytes(data, b"\xef\xbb\xbf") { 3 } else { 0 }
+    let u8_buf = std.bytes.Bytes.new()
+    for i in utf8_slice_start..data.len() {
+        u8_buf.push_byte(data[i])
+    }
+    let decoded_opt: Option<str> = try {
+        Option.Some(u8_buf.to_str()?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+    let decoded = match move decoded_opt {
+        .Some(s) => move s,
+        .None => {
+            // 2. utf-16 (with BOM or host little-endian on x86_64)
+            let u16_opt: Option<str> = if starts_with_bytes(data, b"\xff\xfe") {
+                let sub: Vec<u8> = []
+                for i in 2u64..data.len() { sub.push(data[i]) }
+                decode_utf16_strict(sub.view_of(), false)
+            } else if starts_with_bytes(data, b"\xfe\xff") {
+                let sub: Vec<u8> = []
+                for i in 2u64..data.len() { sub.push(data[i]) }
+                decode_utf16_strict(sub.view_of(), true)
+            } else {
+                decode_utf16_strict(data, false)
+            }
+            match move u16_opt {
+                .Some(s) => move s,
+                .None => decode_latin1(data),
+            }
+        },
+    }
+    let text = clean_text(decoded)
+    let status = if text.len() > 0 { "ok" } else { "empty" }
+    ExtractResult { text, status, mime: "text/plain" }
+}
+
+// ========================================================================= //
+// doc_extract: PDF extraction
+// ========================================================================= //
+
+priv fn try_inflate(raw: [u8]) -> Option<Vec<u8>> {
+    let z_opt: Option<Vec<u8>> = try {
+        Option.Some(std.compress.deflate.inflate_zlib(
+            raw,
+            std.compress.deflate.Options { max_out: MAX_STREAM_BYTES },
+        )?)
+    } catch {
+        std.compress.deflate.Error.Malformed
+        | std.compress.deflate.Error.Truncated
+        | std.compress.deflate.Error.OutputTooLarge
+        | std.compress.deflate.Error.ChecksumMismatch
+        | std.compress.deflate.Error.BlockLimit
+        | std.compress.deflate.Error.UnsupportedDictionary => Option.None,
+    }
+    match move z_opt {
+        .Some(v) => if v.len() > 0 && v.len() <= MAX_STREAM_BYTES { return Option.Some(move v) },
+        .None => {},
+    }
+    let r_opt: Option<Vec<u8>> = try {
+        Option.Some(std.compress.deflate.inflate_raw(raw, MAX_STREAM_BYTES)?)
+    } catch {
+        std.compress.deflate.Error.Malformed
+        | std.compress.deflate.Error.Truncated
+        | std.compress.deflate.Error.OutputTooLarge
+        | std.compress.deflate.Error.ChecksumMismatch
+        | std.compress.deflate.Error.BlockLimit
+        | std.compress.deflate.Error.UnsupportedDictionary => Option.None,
+    }
+    match move r_opt {
+        .Some(v) => if v.len() > 0 && v.len() <= MAX_STREAM_BYTES { return Option.Some(move v) },
+        .None => {},
+    }
+    Option.None
+}
+
+pub fn pdf_unescape(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let n = raw.len()
+    while i < n {
+        let ch = raw[i]
+        if ch != 0x5Cu8 {
+            out.push(ch)
+            i = i + 1
+            continue
+        }
+        i = i + 1
+        if i >= n {
+            break
+        }
+        let esc = raw[i]
+        if esc == 0x6Eu8 { out.push(0x0Au8); i = i + 1 }
+        else if esc == 0x72u8 { out.push(0x0Du8); i = i + 1 }
+        else if esc == 0x74u8 { out.push(0x09u8); i = i + 1 }
+        else if esc == 0x62u8 { out.push(0x08u8); i = i + 1 }
+        else if esc == 0x66u8 { out.push(0x0Cu8); i = i + 1 }
+        else if esc == 0x28u8 || esc == 0x29u8 || esc == 0x5Cu8 {
+            out.push(esc)
+            i = i + 1
+        } else if esc >= 0x30u8 && esc <= 0x37u8 {
+            let j = i
+            let limit = if i + 3 < n { i + 3 } else { n }
+            let acc: u32 = 0
+            while j < limit && raw[j] >= 0x30u8 && raw[j] <= 0x37u8 {
+                acc = (acc * 8u32) + (raw[j] - 0x30u8).to_u32()
+                j = j + 1
+            }
+            out.push((acc & 0xFFu32).to_u8())
+            i = j
+        } else if esc == 0x0Au8 || esc == 0x0Du8 {
+            i = i + 1
+        } else {
+            out.push(esc)
+            i = i + 1
+        }
+    }
+    out
+}
+
+pub fn decode_pdf_string(raw: [u8]) -> str {
+    if starts_with_bytes(raw, b"\xfe\xff") {
+        let sub: Vec<u8> = []
+        for i in 2u64..raw.len() { sub.push(raw[i]) }
+        return decode_utf16_replace(sub.view_of(), true)
+    }
+    if starts_with_bytes(raw, b"\xff\xfe") {
+        let sub: Vec<u8> = []
+        for i in 2u64..raw.len() { sub.push(raw[i]) }
+        return decode_utf16_replace(sub.view_of(), false)
+    }
+    let has_nul = false
+    for i in 0u64..raw.len() {
+        if raw[i] == 0u8 {
+            has_nul = true
+            break
+        }
+    }
+    if has_nul {
+        return decode_utf16_replace(raw, true)
+    }
+    decode_latin1(raw)
+}
+
+priv struct PdfTok {
+    priv ok: bool,
+    priv text: str,
+    priv next_i: u64,
+}
+
+priv fn pdf_literal_at(stream: [u8], i: u64) -> PdfTok {
+    let n = stream.len()
+    if i >= n || stream[i] != 0x28u8 {
+        return PdfTok { ok: false, text: "", next_i: i }
+    }
+    let depth: i64 = 0
+    let j = i
+    while j < n {
+        let ch = stream[j]
+        if ch == 0x5Cu8 && j + 1 < n {
+            j = j + 2
+            continue
+        }
+        if ch == 0x28u8 {
+            depth = depth + 1
+        } else if ch == 0x29u8 {
+            depth = depth - 1
+            if depth == 0 {
+                let inner: Vec<u8> = []
+                for k in (i + 1)..j { inner.push(stream[k]) }
+                let unesc = pdf_unescape(inner.view_of())
+                return PdfTok {
+                    ok: true,
+                    text: decode_pdf_string(unesc.view_of()),
+                    next_i: j + 1,
+                }
+            }
+        }
+        j = j + 1
+    }
+    PdfTok { ok: false, text: "", next_i: i }
+}
+
+priv fn hex_val(b: u8) -> i64 {
+    if b >= '0' && b <= '9' { (b - '0').to_i64() }
+    else if b >= 'A' && b <= 'F' { (b - 'A').to_i64() + 10 }
+    else if b >= 'a' && b <= 'f' { (b - 'a').to_i64() + 10 }
+    else { -1 }
+}
+
+priv fn pdf_hex_at(stream: [u8], i: u64) -> PdfTok {
+    let n = stream.len()
+    if i >= n || stream[i] != 0x3Cu8 {
+        return PdfTok { ok: false, text: "", next_i: i }
+    }
+    let end_opt = find_bytes(stream, b">", i + 1)
+    let j = match end_opt {
+        .Some(pos) => pos,
+        .None => return PdfTok { ok: false, text: "", next_i: i },
+    }
+    let nibs: Vec<u8> = []
+    for k in (i + 1)..j {
+        let v = hex_val(stream[k])
+        if v >= 0 {
+            nibs.push(v.to_u8())
+        }
+    }
+    if (nibs.len() % 2) == 1 {
+        nibs.push(0u8)
+    }
+    let raw: Vec<u8> = []
+    let p: u64 = 0
+    while p < nibs.len() {
+        raw.push((nibs[p] << 4) | nibs[p + 1])
+        p = p + 2
+    }
+    PdfTok {
+        ok: true,
+        text: decode_pdf_string(raw.view_of()),
+        next_i: j + 1,
+    }
+}
+
+pub fn pdf_stream_text(content: [u8]) -> str {
+    let pieces: Vec<str> = []
+    let pending: str = ""
+    let has_pending = false
+    let i: u64 = 0
+    let n = content.len()
+    while i < n {
+        let ch = content[i]
+        if ch == 0x28u8 {
+            let got = pdf_literal_at(content, i)
+            if !got.ok {
+                i = i + 1
+                continue
+            }
+            pending.push(got.text)
+            has_pending = true
+            i = got.next_i
+            continue
+        }
+        if ch == 0x3Cu8 && i + 1 < n && content[i + 1] != 0x3Cu8 {
+            let got = pdf_hex_at(content, i)
+            if !got.ok {
+                i = i + 1
+                continue
+            }
+            pending.push(got.text)
+            has_pending = true
+            i = got.next_i
+            continue
+        }
+        if ch == 0x5Bu8 {
+            i = i + 1
+            continue
+        }
+        if (ch >= 0x41u8 && ch <= 0x5Au8) || (ch >= 0x61u8 && ch <= 0x7Au8) {
+            let j = i
+            while j < n && ((content[j] >= 0x41u8 && content[j] <= 0x5Au8) || (content[j] >= 0x61u8 && content[j] <= 0x7Au8)) {
+                j = j + 1
+            }
+            let op_len = j - i
+            let is_text_op = op_len == 2 && content[i] == 'T' && (content[i + 1] == 'j' || content[i + 1] == 'J')
+            i = j
+            if is_text_op && has_pending {
+                if pending.len() > 0 {
+                    pieces.push(pending.clone())
+                }
+                pending = ""
+                has_pending = false
+            }
+            continue
+        }
+        if ch == 0x27u8 || ch == 0x22u8 {
+            i = i + 1
+            if has_pending {
+                if pending.len() > 0 {
+                    pieces.push(pending.clone())
+                }
+                pending = ""
+                has_pending = false
+            }
+            continue
+        }
+        i = i + 1
+    }
+    let joined: str = ""
+    for k in 0u64..pieces.len() {
+        if k > 0 {
+            joined.push(" ")
+        }
+        joined.push(pieces[k])
+    }
+    joined
+}
+
+priv fn extract_pdf(data: [u8]) -> ExtractResult {
+    let mime = "application/pdf"
+    if data.len() > MAX_INPUT_BYTES {
+        return ExtractResult { text: "", status: "too_large", mime }
+    }
+    let pieces: Vec<str> = []
+    let search: u64 = 0
+    loop {
+        let start = match find_bytes(data, b"stream", search) {
+            .Some(pos) => pos,
+            .None => break,
+        }
+        let body_start = start + 6
+        if eq_bytes_at(data, body_start, b"\r\n") {
+            body_start = body_start + 2
+        } else if body_start < data.len() && data[body_start] == 0x0Au8 {
+            body_start = body_start + 1
+        } else {
+            search = start + 1
+            continue
+        }
+        let end = match find_bytes(data, b"endstream", body_start) {
+            .Some(pos) => pos,
+            .None => break,
+        }
+        if end == 0 || data[end - 1] != 0x0Au8 {
+            search = end + 1
+            continue
+        }
+        let cut: u64 = if end >= 2 && data[end - 2] == 0x0Du8 && data[end - 1] == 0x0Au8 { 2 } else { 1 }
+        if end - cut < body_start {
+            search = end + 9
+            continue
+        }
+        let raw_len = (end - cut) - body_start
+        if raw_len > MAX_STREAM_BYTES {
+            search = end + 9
+            continue
+        }
+        let raw: Vec<u8> = []
+        for k in body_start..(end - cut) {
+            raw.push(data[k])
+        }
+        let text = match try_inflate(raw.view_of()) {
+            .Some(inflated) => pdf_stream_text(inflated.view_of()),
+            .None => pdf_stream_text(raw.view_of()),
+        }
+        if trim_unicode_ws(text).len() > 0 {
+            pieces.push(move text)
+        }
+        search = end + 9
+    }
+    let joined: str = ""
+    for i in 0u64..pieces.len() {
+        if i > 0 {
+            joined.push("\n")
+        }
+        joined.push(pieces[i])
+    }
+    let cleaned = clean_text(joined)
+    if cleaned.len() == 0 {
+        return ExtractResult { text: "", status: "empty", mime }
+    }
+    ExtractResult { text: cleaned, status: "ok", mime }
+}
+
+// ========================================================================= //
+// doc_extract: minimal ZIP reader + DOCX <w:t> extractor
+// ========================================================================= //
+
+priv fn read_u16_le(data: [u8], at: u64) -> u64 {
+    data[at].to_u64() | (data[at + 1].to_u64() << 8)
+}
+
+priv fn read_u32_le(data: [u8], at: u64) -> u64 {
+    data[at].to_u64()
+        | (data[at + 1].to_u64() << 8)
+        | (data[at + 2].to_u64() << 16)
+        | (data[at + 3].to_u64() << 24)
+}
+
+priv fn unescape_xml_entities(s: str) -> str {
+    let bs: [u8] = s
+    let n = bs.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        if bs[i] != '&' {
+            out.push_byte(bs[i])
+            i = i + 1
+            continue
+        }
+        // Find ';' within next 12 bytes
+        let semi: i64 = -1
+        let lim = if i + 12 < n { i + 12 } else { n }
+        for j in (i + 1)..lim {
+            if bs[j] == ';' {
+                semi = j.to_i64()
+                break
+            }
+            if bs[j] == '&' || bs[j] == '<' || bs[j] == ' ' {
+                break
+            }
+        }
+        if semi < 0 {
+            out.push_byte('&')
+            i = i + 1
+            continue
+        }
+        let ent = slice_utf8(bs, i + 1, semi.to_u64())
+        if ent == "amp" { out.push_byte('&'); i = semi.to_u64() + 1 }
+        else if ent == "lt" { out.push_byte('<'); i = semi.to_u64() + 1 }
+        else if ent == "gt" { out.push_byte('>'); i = semi.to_u64() + 1 }
+        else if ent == "quot" { out.push_byte('"'); i = semi.to_u64() + 1 }
+        else if ent == "apos" || ent == "#39" || ent == "#x27" || ent == "#X27" {
+            out.push_byte('\'')
+            i = semi.to_u64() + 1
+        } else if ent.starts_with("#x") || ent.starts_with("#X") {
+            let eb: [u8] = ent
+            let cp: u32 = 0
+            let ok = eb.len() > 2
+            for k in 2u64..eb.len() {
+                let hv = hex_val(eb[k])
+                if hv < 0 { ok = false; break }
+                cp = (cp << 4) | hv.to_u32()
+            }
+            if ok && cp > 0u32 && cp <= 0x10FFFFu32 {
+                push_utf8_cp(mut out, cp)
+                i = semi.to_u64() + 1
+            } else {
+                out.push_byte('&')
+                i = i + 1
+            }
+        } else if ent.starts_with("#") {
+            let eb: [u8] = ent
+            let cp: u32 = 0
+            let ok = eb.len() > 1
+            for k in 1u64..eb.len() {
+                if eb[k] < '0' || eb[k] > '9' { ok = false; break }
+                cp = cp * 10u32 + (eb[k] - '0').to_u32()
+            }
+            if ok && cp > 0u32 && cp <= 0x10FFFFu32 {
+                push_utf8_cp(mut out, cp)
+                i = semi.to_u64() + 1
+            } else {
+                out.push_byte('&')
+                i = i + 1
+            }
+        } else {
+            out.push_byte('&')
+            i = i + 1
+        }
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => s.clone(),
+    }
+}
+
+priv fn extract_docx(data: [u8]) -> ExtractResult {
+    let mime = DOCX_MIME
+    let n = data.len()
+    if n > MAX_INPUT_BYTES {
+        return ExtractResult { text: "", status: "too_large", mime }
+    }
+    if n < 22 {
+        return ExtractResult { text: "", status: "invalid", mime }
+    }
+    // Find End of Central Directory (PK\x05\x06) scanning backwards
+    let eocd_opt: Option<u64> = Option.None
+    let min_eocd = if n > 65557 { n - 65557 } else { 0 }
+    let p = n - 22
+    loop {
+        if eq_bytes_at(data, p, b"PK\x05\x06") {
+            let comment_len = read_u16_le(data, p + 20)
+            if p + 22 + comment_len == n {
+                eocd_opt = Option.Some(p)
+                break
+            }
+        }
+        if p == min_eocd {
+            break
+        }
+        p = p - 1
+    }
+    let eocd = match eocd_opt {
+        .Some(pos) => pos,
+        .None => return ExtractResult { text: "", status: "invalid", mime },
+    }
+    let total_entries = read_u16_le(data, eocd + 10)
+    let cd_size = read_u32_le(data, eocd + 12)
+    let cd_off = read_u32_le(data, eocd + 16)
+    if cd_off + cd_size > n {
+        return ExtractResult { text: "", status: "invalid", mime }
+    }
+
+    let found_doc = false
+    let doc_method: u64 = 0
+    let doc_comp_size: u64 = 0
+    let doc_uncomp_size: u64 = 0
+    let doc_lho: u64 = 0
+
+    let cur = cd_off
+    for _ in 0u64..total_entries {
+        if cur + 46 > n || !eq_bytes_at(data, cur, b"PK\x01\x02") {
+            return ExtractResult { text: "", status: "invalid", mime }
+        }
+        let method = read_u16_le(data, cur + 10)
+        let comp_size = read_u32_le(data, cur + 20)
+        let uncomp_size = read_u32_le(data, cur + 24)
+        let name_len = read_u16_le(data, cur + 28)
+        let extra_len = read_u16_le(data, cur + 30)
+        let cmt_len = read_u16_le(data, cur + 32)
+        let lho = read_u32_le(data, cur + 42)
+        if cur + 46 + name_len + extra_len + cmt_len > n {
+            return ExtractResult { text: "", status: "invalid", mime }
+        }
+        if uncomp_size > MAX_STREAM_BYTES {
+            return ExtractResult { text: "", status: "too_large", mime }
+        }
+        if name_len == 17 && eq_bytes_at(data, cur + 46, b"word/document.xml") {
+            found_doc = true
+            doc_method = method
+            doc_comp_size = comp_size
+            doc_uncomp_size = uncomp_size
+            doc_lho = lho
+        }
+        cur = cur + 46 + name_len + extra_len + cmt_len
+    }
+
+    if !found_doc {
+        return ExtractResult { text: "", status: "invalid", mime }
+    }
+    if doc_lho + 30 > n || !eq_bytes_at(data, doc_lho, b"PK\x03\x04") {
+        return ExtractResult { text: "", status: "invalid", mime }
+    }
+    let lh_name_len = read_u16_le(data, doc_lho + 26)
+    let lh_extra_len = read_u16_le(data, doc_lho + 28)
+    let data_start = doc_lho + 30 + lh_name_len + lh_extra_len
+    if data_start + doc_comp_size > n {
+        return ExtractResult { text: "", status: "invalid", mime }
+    }
+    let comp_bytes: Vec<u8> = []
+    for i in data_start..(data_start + doc_comp_size) {
+        comp_bytes.push(data[i])
+    }
+    let xml_bytes: Vec<u8> = if doc_method == 0 {
+        move comp_bytes
+    } else if doc_method == 8 {
+        let inf: Option<Vec<u8>> = try {
+            Option.Some(std.compress.deflate.inflate_raw(comp_bytes.view_of(), MAX_STREAM_BYTES)?)
+        } catch {
+            std.compress.deflate.Error.Malformed
+        | std.compress.deflate.Error.Truncated
+        | std.compress.deflate.Error.OutputTooLarge
+        | std.compress.deflate.Error.ChecksumMismatch
+        | std.compress.deflate.Error.BlockLimit
+        | std.compress.deflate.Error.UnsupportedDictionary => Option.None,
+        }
+        match move inf {
+            .Some(v) => move v,
+            .None => return ExtractResult { text: "", status: "invalid", mime },
+        }
+    } else {
+        return ExtractResult { text: "", status: "invalid", mime }
+    }
+    if xml_bytes.len() > MAX_STREAM_BYTES || (doc_uncomp_size > MAX_STREAM_BYTES) {
+        return ExtractResult { text: "", status: "too_large", mime }
+    }
+
+    // Extract `<w:t[^>]*>(.*?)</w:t>` with `</w:p>` paragraph break detection.
+    let xb = xml_bytes.view_of()
+    let pieces: str = ""
+    let pos: u64 = 0
+    loop {
+        let open_pos = match find_bytes(xb, b"<w:t", pos) {
+            .Some(o) => o,
+            .None => break,
+        }
+        let gt_pos = match find_bytes(xb, b">", open_pos + 4) {
+            .Some(g) => g,
+            .None => break,
+        }
+        let close_pos = match find_bytes(xb, b"</w:t>", gt_pos + 1) {
+            .Some(c) => c,
+            .None => break,
+        }
+        // Check if `</w:p>` occurred in gap `[pos..open_pos]`
+        match find_bytes(xb, b"</w:p>", pos) {
+            .Some(wp) => if wp + 6 <= open_pos { pieces.push("\n") },
+            .None => {},
+        }
+        let inner: Vec<u8> = []
+        for k in (gt_pos + 1)..close_pos {
+            inner.push(xb[k])
+        }
+        pieces.push(unescape_xml_entities(decode_utf8_replace(inner.view_of())))
+        pos = close_pos + 6
+    }
+    let cleaned = clean_text(pieces)
+    let st = if cleaned.len() > 0 { "ok" } else { "empty" }
+    ExtractResult {
+        text: cleaned,
+        status: st,
+        mime,
+    }
+}
+
+/// Port of `doc_extract.extract_text(data, mime, name)`.
+pub fn extract_text(data: [u8], mime: str, name: str) -> ExtractResult {
+    if data.len() == 0 {
+        return ExtractResult { text: "", status: "empty", mime: mime.clone() }
+    }
+    if data.len() > MAX_INPUT_BYTES {
+        return ExtractResult { text: "", status: "too_large", mime: mime.clone() }
+    }
+    let resolved = sniff_mime(data, mime, name)
+    if is_doc_mime_text(resolved) {
+        return extract_text_like(data)
+    }
+    if resolved == DOCX_MIME {
+        return extract_docx(data)
+    }
+    if resolved == "application/pdf" {
+        return extract_pdf(data)
+    }
+    ExtractResult { text: "", status: "unsupported", mime: resolved }
+}
+
+// ========================================================================= //
+// attachments.py: clean_name, image_magic_matches, collect, inject, content
+// ========================================================================= //
+
+/// Port of `attachments._clean_name(name)`.
+pub fn clean_name(name: str) -> str {
+    let bs: [u8] = name
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..bs.len() {
+        let b = bs[i]
+        if b <= 0x1Fu8 || b == 0x7Fu8 {
+            out.push_byte(0x20u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    let s = bytes_to_str(out)
+    let trimmed = trim_unicode_ws(s)
+    let clipped = take_chars(trimmed, MAX_ATTACHMENT_NAME_CHARS)
+    if clipped.len() == 0 { "attachment" } else { clipped }
+}
+
+/// Port of `attachments._image_magic_matches(data, mime)`.
+pub fn image_magic_matches(data: [u8], mime: str) -> bool {
+    if mime == "image/svg+xml" {
+        return false
+    }
+    if mime == "image/avif" {
+        if data.len() < 12 || !eq_bytes_at(data, 4, b"ftyp") {
+            return false
+        }
+        return eq_bytes_at(data, 8, b"avif")
+            || eq_bytes_at(data, 8, b"avis")
+            || eq_bytes_at(data, 8, b"mif1")
+    }
+    if starts_with_bytes(data, b"\x89PNG\r\n\x1a\n") {
+        return mime == "image/png"
+    }
+    if starts_with_bytes(data, b"\xff\xd8\xff") {
+        return mime == "image/jpeg" || mime == "image/jpg"
+    }
+    if starts_with_bytes(data, b"GIF87a") || starts_with_bytes(data, b"GIF89a") {
+        return mime == "image/gif"
+    }
+    if starts_with_bytes(data, b"RIFF") {
+        return data.len() >= 12 && eq_bytes_at(data, 8, b"WEBP") && mime == "image/webp"
+    }
+    if starts_with_bytes(data, b"BM") {
+        return mime == "image/bmp"
+    }
+    if starts_with_bytes(data, b"II*\x00") || starts_with_bytes(data, b"MM\x00*") {
+        return mime == "image/tiff"
+    }
+    false
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn py_str_or_empty(v: Option<std.json.Value>) -> str {
+    match v {
+        .None => "",
+        .Some(fv) => match fv {
+            .Null => "",
+            .Bool { value } => if value { "True" } else { "" },
+            .Number { value } => {
+                if value.text == "0" || value.text == "0.0" { "" } else { value.text.clone() }
+            },
+            .Str { value } => value.clone(),
+            .List { .. } | .Object { .. } => "",
+        },
+    }
+}
+
+priv fn process_one_attachment(
+    mut batch: AttachmentBatch,
+    index: i64,
+    raw: std.json.Value,
+    max_images: i64,
+    max_docs: i64,
+    mut image_budget: i64,
+    mut doc_budget: i64,
+) {
+    batch.had_attachments = true
+    let name = clean_name(py_str_or_empty(obj_get(raw, "name")))
+    let mime = split_before_semi_lower(py_str_or_empty(obj_get(raw, "mimeType")))
+
+    let has_raw = false
+    let raw_bytes: Vec<u8> = []
+    match obj_get(raw, "data") {
+        .Some(dv) => match dv {
+            .Str { value } => {
+                if trim_unicode_ws(value).len() > 0 {
+                    let dec = decode_attachment_data(value)
+                    if !dec.ok {
+                        batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: ${dec.error}]")
+                        return
+                    }
+                    raw_bytes = move dec.bytes
+                    has_raw = true
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+
+    let is_image = mime.starts_with("image/")
+    if is_image && has_raw {
+        if image_budget <= 0 {
+            batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: too many images (max ${max_images})]")
+            return
+        }
+        if raw_bytes.len() > MAX_IMAGE_BYTES {
+            let mb = (MAX_IMAGE_BYTES / 1_048_576).to_i64()
+            batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: image exceeds ${mb} MB limit]")
+            return
+        }
+        if !image_magic_matches(raw_bytes.view_of(), mime) {
+            batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: content does not match the declared image type \"${mime}\"]")
+            return
+        }
+        let final_mime = if mime == "image/jpg" { "image/jpeg" } else { mime.clone() }
+        let b64 = std.enc.base64_str(raw_bytes.view_of(), .Standard)
+        let data_url = "data:${final_mime};base64,${b64}"
+        batch.image_parts.push(ImagePartEntry { message_index: index, data_url })
+        image_budget = image_budget - 1
+        return
+    }
+
+    // Document branch (reproduces UB-166b: image/* without `data` falls through here)
+    if doc_budget <= 0 {
+        batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: too many documents (max ${max_docs})]")
+        return
+    }
+    let text: str = ""
+    let source: str = ""
+    let has_extracted = false
+    match obj_get(raw, "extractedText") {
+        .Some(ev) => match ev {
+            .Str { value } => {
+                let tr = trim_unicode_ws(value)
+                if tr.len() > 0 {
+                    text = take_chars(tr, MAX_EXTRACTED_TEXT_CHARS)
+                    source = "client-extracted"
+                    has_extracted = true
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    if !has_extracted {
+        if has_raw {
+            if raw_bytes.len() > MAX_DOC_BYTES {
+                let mb = (MAX_DOC_BYTES / 1_048_576).to_i64()
+                batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: document exceeds ${mb} MB limit]")
+                return
+            }
+            let res = extract_text(raw_bytes.view_of(), mime, name)
+            if res.is_ok() {
+                text = take_chars(res.text, MAX_EXTRACTED_TEXT_CHARS)
+                source = "server-extracted"
+            } else {
+                let detail = if res.status == "empty" {
+                    "no extractable text layer (scanned image PDF?)"
+                } else if res.status == "too_large" {
+                    "document too large to parse"
+                } else if res.status == "invalid" {
+                    "document could not be parsed"
+                } else if res.status == "unsupported" {
+                    let mlabel = if mime.len() > 0 { mime.clone() } else { "unknown" }
+                    "unsupported document type \"${mlabel}\""
+                } else {
+                    "text extraction failed"
+                }
+                batch.notices.push("[ATTACHED FILE: \"${name}\": ${detail}]")
+                return
+            }
+        } else {
+            batch.notices.push("[ATTACHED FILE: \"${name}\" rejected: attachment carries no data and no extracted text]")
+            return
+        }
+    }
+    if text.len() == 0 {
+        batch.notices.push("[ATTACHED FILE: \"${name}\": attachment is empty (no text)]")
+        return
+    }
+    doc_budget = doc_budget - 1
+    let label = "ATTACHED FILE: \"${name}\""
+    if mime.len() > 0 {
+        label.push(" (${mime})")
+    }
+    if source.len() > 0 {
+        label.push(" [${source}]")
+    }
+    batch.doc_blocks.push("[${label}]\n${text}")
+}
+
+priv fn collect_multi_attachments(
+    mut batch: AttachmentBatch,
+    index: i64,
+    multi_val: std.json.Value,
+    max_images: i64,
+    max_docs: i64,
+    mut image_budget: i64,
+    mut doc_budget: i64,
+) {
+    match multi_val {
+        .List { items } => {
+            for j in 0u64..items.len() {
+                if items.get(j).is_object() {
+                    process_one_attachment(
+                        mut batch,
+                        index,
+                        items.get(j),
+                        max_images,
+                        max_docs,
+                        mut image_budget,
+                        mut doc_budget,
+                    )
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+}
+
+/// Port of `attachments.collect_attachments(messages, max_images, max_docs)`.
+pub fn collect_attachments(
+    messages: std.json.Value,
+    max_images: i64,
+    max_docs: i64,
+) -> AttachmentBatch {
+    let batch = AttachmentBatch {
+        image_parts: [],
+        doc_blocks: [],
+        notices: [],
+        had_attachments: false,
+    }
+    match messages {
+        .List { items } => {
+            if items.len() == 0 {
+                return batch
+            }
+            let image_budget = max_images
+            let doc_budget = max_docs
+            for idx in 0u64..items.len() {
+                if !items.get(idx).is_object() {
+                    continue
+                }
+                match obj_get(items.get(idx), "attachment") {
+                    .Some(sv) => {
+                        if sv.is_object() {
+                            process_one_attachment(
+                                mut batch,
+                                idx.to_i64(),
+                                sv,
+                                max_images,
+                                max_docs,
+                                mut image_budget,
+                                mut doc_budget,
+                            )
+                        }
+                    },
+                    .None => {},
+                }
+                match obj_get(items.get(idx), "attachments") {
+                    .Some(mv) => collect_multi_attachments(
+                        mut batch,
+                        idx.to_i64(),
+                        mv,
+                        max_images,
+                        max_docs,
+                        mut image_budget,
+                        mut doc_budget,
+                    ),
+                    .None => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    batch
+}
+
+/// Port of `attachments.content_text(content)`.
+/// Faithfully surfaces `type_error: true` (UB-166d) when a list part carries a
+/// truthy non-string `"text"` value.
+pub fn content_text(content: std.json.Value) -> ContentTextResult {
+    match content {
+        .Str { value } => ContentTextResult { ok: true, text: value.clone(), type_error: false },
+        .List { items } => {
+            let out: str = ""
+            let count: u64 = 0
+            for i in 0u64..items.len() {
+                if !items.get(i).is_object() {
+                    continue
+                }
+                match obj_get(items.get(i), "text") {
+                    .None => {},
+                    .Some(tv) => match tv {
+                        .Null => {},
+                        .Bool { value } => {
+                            if value {
+                                return ContentTextResult { ok: false, text: "", type_error: true }
+                            }
+                        },
+                        .Number { value } => {
+                            if value.text != "0" && value.text != "0.0" {
+                                return ContentTextResult { ok: false, text: "", type_error: true }
+                            }
+                        },
+                        .List { items: sub } => {
+                            if sub.len() > 0 {
+                                return ContentTextResult { ok: false, text: "", type_error: true }
+                            }
+                        },
+                        .Object { keys, .. } => {
+                            if keys.len() > 0 {
+                                return ContentTextResult { ok: false, text: "", type_error: true }
+                            }
+                        },
+                        .Str { value } => {
+                            if value.len() > 0 {
+                                if count > 0 {
+                                    out.push("\n")
+                                }
+                                out.push(value)
+                                count = count + 1
+                            }
+                        },
+                    },
+                }
+            }
+            ContentTextResult { ok: true, text: out, type_error: false }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Object { .. } => {
+            ContentTextResult { ok: true, text: "", type_error: false }
+        },
+    }
+}

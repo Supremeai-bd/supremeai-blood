@@ -1,0 +1,285 @@
+/// Differential parity harness for `embeddings.blood` vs
+/// `reference/python/gateway_pkg/service/embeddings.py`.
+namespace embeddings_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback , std.Overflow { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    let opt = obj_get(v, key)
+    match move opt {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn extract_f64_vec(v: std.json.Value) -> Vec<f64> {
+    let out: Vec<f64> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Number { value } => {
+                        let x = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                        out.push(x)
+                    },
+                    .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn extract_vectors(v: std.json.Value) -> Vec<Vec<f64>> {
+    let out: Vec<Vec<f64>> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                out.push(extract_f64_vec(items.get(i)))
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn dispatch(emb: embeddings.Embedder, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "env_positive_int" {
+        let r = embeddings.env_positive_int(get_str(req, "raw", ""), get_i64(req, "default", 10))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("value", r)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "estimate_tokens" {
+        let r = emb.estimate_tokens(get_str(req, "text", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("tokens", r)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "local_vector" {
+        let vec = emb.local_vector(get_str(req, "text", ""))
+        let b64 = embeddings.encode_vector_base64(vec)
+        let norm_sq = 0.0
+        let nonzero: i64 = 0
+        for i in 0u64..vec.len() {
+            norm_sq = norm_sq + vec[i] * vec[i]
+            if vec[i] != 0.0 {
+                nonzero = nonzero + 1
+            }
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("dim", vec.len().to_i64())
+        w.field_i64("nonzero", nonzero)
+        w.field_str("norm", std.text.fmt_f64_fixed_ties_even(std.f64.sqrt(norm_sq), 6))
+        w.field_str("b64", b64)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "validate_inputs" {
+        let inp = match obj_get(req, "inputs") {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let r = embeddings.validate_inputs(
+            inp,
+            get_i64(req, "max_inputs", embeddings.DEFAULT_MAX_INPUTS),
+            get_i64(req, "max_chars", embeddings.DEFAULT_MAX_CHARS),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.key("items")
+        w.begin_array()
+        for i in 0u64..r.items.len() {
+            w.str(r.items[i])
+        }
+        w.end_array()
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "resolve_provider" {
+        let r = embeddings.resolve_provider(
+            get_str(req, "model", ""),
+            get_str(req, "env_provider", "local"),
+            get_str(req, "gemini_key_env", "GEMINI_API_KEY"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_str("provider", r.provider)
+        w.field_str("model", r.model)
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "encode_vector_base64" {
+        let vec = match obj_get(req, "vector") {
+            .Some(v) => extract_f64_vec(v),
+            .None => [],
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("b64", embeddings.encode_vector_base64(vec))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "embed_local_response" {
+        let inp = match obj_get(req, "inputs") {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let enc_fmt = get_str(req, "encoding_format", "base64")
+        let plan = emb.embed_local_plan(
+            inp,
+            get_str(req, "model", ""),
+            enc_fmt,
+            get_str(req, "env_provider", "local"),
+            get_str(req, "gemini_key_env", "GEMINI_API_KEY"),
+            get_i64(req, "max_inputs", embeddings.DEFAULT_MAX_INPUTS),
+            get_i64(req, "max_chars", embeddings.DEFAULT_MAX_CHARS),
+        )
+        let w = std.json.Writer.new()
+        if !plan.ok {
+            w.begin_object()
+            w.field_bool("ok", false)
+            w.field_str("error", plan.error)
+            w.end_object()
+            return w.finish()
+        }
+        w.begin_object()
+        w.field_bool("ok", true)
+        w.field_str("provider", plan.provider)
+        if plan.provider == "local" {
+            w.key("response")
+            embeddings.write_response(
+                mut w,
+                plan.vectors,
+                plan.model,
+                plan.prompt_tokens,
+                plan.provider,
+                plan.degraded,
+                enc_fmt,
+            )
+        } else {
+            w.field_str("model", plan.model)
+            w.field_i64("prompt_tokens", plan.prompt_tokens)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_response" {
+        let vecs = match obj_get(req, "vectors") {
+            .Some(v) => extract_vectors(v),
+            .None => [],
+        }
+        let w = std.json.Writer.new()
+        embeddings.write_response(
+            mut w,
+            vecs,
+            get_str(req, "model", embeddings.LOCAL_MODEL),
+            get_i64(req, "prompt_tokens", 1),
+            get_str(req, "provider", "local"),
+            get_bool(req, "degraded", true),
+            get_str(req, "encoding_format", "float"),
+        )
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let emb = embeddings.Embedder.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(emb, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

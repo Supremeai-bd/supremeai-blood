@@ -1,0 +1,57 @@
+{"op":"safe_title","value":null}
+{"op":"safe_title","value":42}
+{"op":"safe_title","value":"  Hello   <world> & \"friends\" 'ok'  "}
+{"op":"safe_title","value":"MD [link](x) *b* _i_ `code` {a} #h !img |pipe| \\esc"}
+{"op":"safe_title","value":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"op":"safe_link","value":"https://example.com/news?a=1&b=2#top"}
+{"op":"safe_link","value":"https://example.com:443/ok"}
+{"op":"safe_link","value":"https://example.com:8443/nope"}
+{"op":"safe_link","value":"http://example.com/insecure"}
+{"op":"safe_link","value":"https://user:pass@example.com/"}
+{"op":"safe_link","value":"https://localhost/admin"}
+{"op":"safe_link","value":"https://foo.local/bar"}
+{"op":"safe_link","value":"https://svc.internal/v1"}
+{"op":"safe_link","value":"https://8.8.8.8/dns"}
+{"op":"safe_link","value":"https://[2001:db8::1]/v6"}
+{"op":"safe_link","value":"https://example.com/has space"}
+{"op":"safe_link","value":"https://example.com/বাংলা"}
+{"op":"safe_link","value":"https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"op":"is_bengali_request","text":"hello","pref":"bn-BD"}
+{"op":"is_bengali_request","text":"বাংলা খবর","pref":"en-US"}
+{"op":"is_bengali_request","text":"বাংলা খবর দাও","pref":null}
+{"op":"is_bengali_request","text":"ajker khobor ki?","pref":""}
+{"op":"is_bengali_request","text":"latest tech news","pref":null}
+{"op":"is_bengali_request","text":123,"pref":null}
+{"op":"render_discovery","payload":{"status":"needs_clarification"},"bengali":false}
+{"op":"render_discovery","payload":{"status":"needs_clarification"},"bengali":true}
+{"op":"render_discovery","payload":{"status":"consent_required","source":"ArXiv *API*"},"bengali":false}
+{"op":"render_discovery","payload":{"status":"consent_required","source":""},"bengali":true}
+{"op":"render_discovery","payload":{"status":"no_results","executed":true},"bengali":false}
+{"op":"render_discovery","payload":{"status":"no_results","executed":false},"bengali":false}
+{"op":"render_discovery","bengali":false,"payload":{"status":"ok","executed":true,"source":"Wikipedia","results":[{"title":"Quantum <Computing>","url":"https://en.wikipedia.org/wiki/Quantum","published":"2026-12-01","snippet":"Overview [1]"},{"title":"Bad IP","url":"https://127.0.0.1/x","snippet":"ignored"},{"title":"Second Entry","url":"https://example.org/p2"}]}}
+{"op":"render_discovery","bengali":true,"payload":{"status":"ok","executed":true,"source":"বিজ্ঞান পোর্টাল","results":[{"title":"কৃত্রিম বুদ্ধিমত্তা","url":"https://example.org/ai","snippet":"সংক্ষিপ্তসার"}]}}
+{"op":"render_discovery","bengali":false,"payload":{"status":"ok","executed":true,"results":[{"title":"Unsafe","url":"http://example.com"}]}}
+{"op":"safe_stream_error","raw":""}
+{"op":"safe_stream_error","raw":"No approved free model available"}
+{"op":"safe_stream_error","raw":"Vision model unavailable: no vision key configured"}
+{"op":"safe_stream_error","raw":"Gemini quota exhausted or rate-limited (tried: gemini, groq, openrouter)"}
+{"op":"safe_stream_error","raw":"Vision model unavailable: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (tried: gemini, groq, openrouter)"}
+{"op":"safe_stream_error","raw":"Provider groq returned 200"}
+{"op":"safe_stream_error","raw":"Provider openrouter returned 502"}
+{"op":"safe_stream_error","raw":"Provider groq model llama-3.3-70b-versatile timed out"}
+{"op":"safe_stream_error","raw":"Degenerate repetition loop detected from model google/gemini:free"}
+{"op":"safe_stream_error","raw":"Upstream returned empty body"}
+{"op":"safe_stream_error","raw":"API route deadline exceeded"}
+{"op":"safe_stream_error","raw":"ConnectionError: https://internal.host:8080 bearer=sk-secret"}
+{"op":"simulate_first_token","entered":100.0,"connect_timeout_s":5.0,"first_token_timeout_s":8.0,"heartbeat_ceiling_s":30.0,"events":[{"t":101.0,"kind":"status"},{"t":106.0,"kind":"heartbeat"},{"t":112.0,"kind":"event","has_delta":true},{"t":150.0,"kind":"event","has_delta":true}]}
+{"op":"simulate_first_token","entered":100.0,"connect_timeout_s":5.0,"first_token_timeout_s":8.0,"heartbeat_ceiling_s":12.0,"events":[{"t":101.0,"kind":"status"},{"t":107.0,"kind":"heartbeat"},{"t":113.0,"kind":"event","has_delta":true}]}
+{"op":"simulate_first_token","entered":100.0,"connect_timeout_s":5.0,"first_token_timeout_s":8.0,"route_deadline":104.0,"events":[{"t":104.5,"kind":"status"}]}
+{"op":"simulate_first_token","entered":100.0,"connect_timeout_s":5.0,"first_token_timeout_s":8.0,"events":[{"t":101.0,"kind":"status"},{"t":102.0,"kind":"event","has_delta":false,"has_tool_calls":true},{"t":140.0,"kind":"event","has_delta":false}]}
+{"op":"extract_free_model","item":{"id":"google/gemma:free","pricing":{"prompt":"0","completion":"0.0"}}}
+{"op":"extract_free_model","item":{"id":"google/gemma:free","pricing":{"prompt":"-0.0","completion":"+0.00","request":"0e-6"}}}
+{"op":"extract_free_model","item":{"id":"google/gemma:free","pricing":{"prompt":"0","completion":"0","image":"0.001"}}}
+{"op":"extract_free_model","item":{"id":"google/gemma","pricing":{"prompt":"0","completion":"0"}}}
+{"op":"extract_free_model","item":{"id":"google/gemma:free","pricing":{"prompt":"0"}}}
+{"op":"extract_free_model","item":{"id":"google/gemma:free","pricing":{"prompt":false,"completion":0}}}
+{"op":"extract_free_model","item":{"id":"google/gemma:free","pricing":{"prompt":"NaN","completion":"0"}}}
+{"op":"filter_free_catalog","route_models":["a:free","b:free","c:free","d:free"],"listings":[{"id":"a:free","pricing":{"prompt":"0","completion":"0"}},{"id":"a:free","pricing":{"prompt":"0.0001","completion":"0"}},{"id":"b:free","pricing":{"prompt":0,"completion":"0.00"}},{"id":"c:free","pricing":{"prompt":"0","completion":"0","web_search":"0.01"}},{"id":"extra:free","pricing":{"prompt":"0","completion":"0"}}]}

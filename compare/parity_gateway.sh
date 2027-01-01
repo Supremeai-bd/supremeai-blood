@@ -10,7 +10,9 @@
 # keygen, auth_identity, key_type_policy, webauthn_codec,
 # gateway_caches, gateway_helpers,
 # gateway_security_policies, url_open, moderation, web_grounding,
-# chat_routing, epistemic_context.
+# chat_routing, epistemic_context,
+# embeddings, attachments, chat_streaming_and_discovery, brain_adapter,
+# chat_tool_loop, gateway_media_and_prefs.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
@@ -52,6 +54,12 @@ suite moderation compare/corpus/moderation.txt compare/run_moderation_python.py 
 suite web_grounding compare/corpus/web_grounding.txt compare/run_web_grounding_python.py web_grounding_harness.main
 suite chat_routing compare/corpus/chat_routing.txt compare/run_chat_routing_python.py chat_routing_harness.main
 suite epistemic_context compare/corpus/epistemic_context.txt compare/run_epistemic_context_python.py epistemic_context_harness.main
+suite embeddings compare/corpus/embeddings.txt compare/run_embeddings_python.py embeddings_harness.main
+suite attachments compare/corpus/attachments.txt compare/run_attachments_python.py attachments_harness.main
+suite chat_streaming_and_discovery compare/corpus/chat_streaming_and_discovery.txt compare/run_chat_streaming_and_discovery_python.py chat_streaming_and_discovery_harness.main
+suite brain_adapter compare/corpus/brain_adapter.txt compare/run_brain_adapter_python.py brain_adapter_harness.main
+suite chat_tool_loop compare/corpus/chat_tool_loop.txt compare/run_chat_tool_loop_python.py chat_tool_loop_harness.main
+suite gateway_media_and_prefs compare/corpus/gateway_media_and_prefs.txt compare/run_gateway_media_and_prefs_python.py gateway_media_and_prefs_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

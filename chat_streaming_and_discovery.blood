@@ -1,0 +1,954 @@
+/// Pure Blood port of three Gateway chat streaming & discovery modules
+/// (commit `9d5065c`, vendored verbatim under `reference/python/gateway_pkg/service/`):
+/// - `source_discovery_chat.py` (`_safe_title`, `_safe_link`, `render_discovery`,
+///   `is_bengali_request`)
+/// - `chat_completion/streaming.py` (`_safe_stream_error` 16-rule CWE-209
+///   allowlist + deterministic `_aiter_stream_first_token` deadline/heartbeat
+///   state machine)
+/// - `free_model_discovery.py` (`_extract_free_aggregator_model` exact decimal
+///   zero-cost check + conflicting-slug catalog filter)
+///
+/// Faithfully reproduces upstream bugs documented as `UB-167`:
+/// - `_safe_stream_error` truncates `raw` to `[:200]` BEFORE matching regexes,
+///   downgrading valid long allowlisted errors (e.g. `Vision model unavailable:
+///   ... (tried: ...)`) to `"Upstream stream failed"`.
+/// - `_safe_stream_error` rule `returned [1-5][0-9]{2}` allowlists HTTP 200
+///   (`"Provider groq returned 200"`) as an error message.
+/// - `_extract_free_aggregator_model` accepts signed zero decimals (`"-0.0"`,
+///   `"+0.00"`) via `Decimal(str(price)) == 0`.
+namespace chat_streaming_and_discovery
+
+priv fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    let opt: Option<str> = try { Option.Some(b.to_str()?) } catch { std.Malformed { .. } => Option.None }
+    match opt { .Some(s) => s, .None => "" }
+}
+
+priv fn is_py_ws(ch: std.text.Char) -> bool {
+    let cp: u32 = ch
+    text_helpers.is_py_space(cp)
+}
+
+// ========================================================================= //
+// Shared helpers
+// ========================================================================= //
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    bytes_to_str(out)
+}
+
+priv fn trim_unicode_ws(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    let ci0 = std.text.chars(s)
+    while ci0.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        if !is_py_ws(ch) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    let ci1 = std.text.chars(s)
+    while ci1.next() is .Some(ch) {
+        let cl = char_utf8_len(ch)
+        if !is_py_ws(ch) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn take_chars(s: str, max_chars: u64) -> str {
+    let bs: [u8] = s
+    let count: u64 = 0
+    let pos: u64 = 0
+    let ci2 = std.text.chars(s)
+    while ci2.next() is .Some(ch) {
+        if count >= max_chars {
+            return slice_utf8(bs, 0, pos)
+        }
+        pos = pos + char_utf8_len(ch)
+        count = count + 1
+    }
+    s.clone()
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    let ci3 = std.text.chars(s)
+    while ci3.next() is .Some(_) {
+        n = n + 1
+    }
+    n
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn hex_upper(nibble: u8) -> u8 {
+    if nibble < 10u8 { '0' + nibble } else { 'A' + (nibble - 10u8) }
+}
+
+// ========================================================================= //
+// 1. source_discovery_chat.py
+// ========================================================================= //
+
+/// Port of `source_discovery_chat._safe_title(value)`.
+pub fn safe_title(value: std.json.Value) -> str {
+    let raw = match value {
+        .Str { value: s } => s.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return "",
+    }
+    // `" ".join(value.split())[:300]`
+    let words = std.text.split_whitespace(raw)
+    let collapsed: str = ""
+    for i in 0u64..words.len() {
+        if i > 0 {
+            collapsed.push(" ")
+        }
+        collapsed.push(words[i])
+    }
+    let clipped = take_chars(collapsed, 300)
+    // `html.escape(text, quote=True)` -> & < > " '
+    let html_esc = std.bytes.Bytes.new()
+    let cb: [u8] = clipped
+    for i in 0u64..cb.len() {
+        let b = cb[i]
+        if b == '&' {
+            html_esc.push_byte('&'); html_esc.push_byte('a'); html_esc.push_byte('m'); html_esc.push_byte('p'); html_esc.push_byte(';')
+        } else if b == '<' {
+            html_esc.push_byte('&'); html_esc.push_byte('l'); html_esc.push_byte('t'); html_esc.push_byte(';')
+        } else if b == '>' {
+            html_esc.push_byte('&'); html_esc.push_byte('g'); html_esc.push_byte('t'); html_esc.push_byte(';')
+        } else if b == '"' {
+            html_esc.push_byte('&'); html_esc.push_byte('q'); html_esc.push_byte('u'); html_esc.push_byte('o'); html_esc.push_byte('t'); html_esc.push_byte(';')
+        } else if b == '\'' {
+            html_esc.push_byte('&'); html_esc.push_byte('#'); html_esc.push_byte('x'); html_esc.push_byte('2'); html_esc.push_byte('7'); html_esc.push_byte(';')
+        } else {
+            html_esc.push_byte(b)
+        }
+    }
+    let escaped = try {
+        html_esc.to_str()?
+    } catch {
+        std.Malformed { .. } => return "",
+    }
+    // `re.sub(r"([\\`*_{}\[\]#!|])", r"\\\1", text)`
+    let eb: [u8] = escaped
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..eb.len() {
+        let b = eb[i]
+        if b == '\\' || b == '`' || b == '*' || b == '_' || b == '{' || b == '}'
+            || b == '[' || b == ']' || b == '#' || b == '!' || b == '|'
+        {
+            out.push_byte('\\')
+        }
+        out.push_byte(b)
+    }
+    bytes_to_str(out)
+}
+
+priv fn is_ipv4_str(host: str) -> bool {
+    let hb: [u8] = host
+    let n = hb.len()
+    if n == 0 {
+        return false
+    }
+    let parts: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let start = i
+        while i < n && hb[i] != '.' {
+            if hb[i] < '0' || hb[i] > '9' {
+                return false
+            }
+            i = i + 1
+        }
+        let dlen = i - start
+        if dlen == 0 || dlen > 3 {
+            return false
+        }
+        if dlen > 1 && hb[start] == '0' {
+            return false
+        }
+        let acc: u64 = 0
+        for k in start..i {
+            acc = acc * 10 + (hb[k] - '0').to_u64()
+        }
+        if acc > 255 {
+            return false
+        }
+        parts = parts + 1
+        if i < n && hb[i] == '.' {
+            i = i + 1
+            if i == n {
+                return false
+            }
+        }
+    }
+    parts == 4
+}
+
+priv fn is_ipv6_str(host: str) -> bool {
+    // Strip optional `%zone`
+    let hb: [u8] = host
+    let end = hb.len()
+    for i in 0u64..hb.len() {
+        if hb[i] == '%' {
+            end = i
+            break
+        }
+    }
+    let core = slice_utf8(hb, 0, end)
+    if !core.contains(":") {
+        return false
+    }
+    let cb: [u8] = core
+    let n = cb.len()
+    if n < 2 {
+        return false
+    }
+    // Check `::` count (at most 1)
+    let dcolon: i64 = -1
+    let i: u64 = 0
+    while i + 1 < n {
+        if cb[i] == ':' && cb[i + 1] == ':' {
+            if dcolon >= 0 {
+                return false
+            }
+            dcolon = i.to_i64()
+            i = i + 2
+            continue
+        }
+        i = i + 1
+    }
+    if dcolon < 0 && (cb[0] == ':' || cb[n - 1] == ':') {
+        return false
+    }
+    // Parse groups on each side
+    let groups: u64 = 0
+    let pos: u64 = 0
+    while pos < n {
+        if dcolon >= 0 && pos == dcolon.to_u64() {
+            pos = pos + 2
+            continue
+        }
+        if cb[pos] == ':' {
+            return false
+        }
+        let gstart = pos
+        while pos < n && cb[pos] != ':' {
+            pos = pos + 1
+        }
+        let seg = slice_utf8(cb, gstart, pos)
+        if pos == n && seg.contains(".") {
+            if !is_ipv4_str(seg) {
+                return false
+            }
+            groups = groups + 2
+        } else {
+            let sb: [u8] = seg
+            if sb.len() == 0 || sb.len() > 4 {
+                return false
+            }
+            for k in 0u64..sb.len() {
+                let c = sb[k]
+                let is_hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+                if !is_hex {
+                    return false
+                }
+            }
+            groups = groups + 1
+        }
+        if pos < n && cb[pos] == ':' {
+            if dcolon >= 0 && pos == dcolon.to_u64() {
+                // handled next iter
+            } else {
+                pos = pos + 1
+                if pos == n {
+                    return false
+                }
+            }
+        }
+    }
+    if dcolon >= 0 { groups < 8 } else { groups == 8 }
+}
+
+priv fn is_quote_safe(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+        || b == ':' || b == '/' || b == '?' || b == '&' || b == '=' || b == '%'
+        || b == '#' || b == '@' || b == '+' || b == ';' || b == ',' || b == '-'
+        || b == '.' || b == '_' || b == '~'
+}
+
+priv fn percent_quote_link(s: str) -> str {
+    let bs: [u8] = s
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..bs.len() {
+        let b = bs[i]
+        if is_quote_safe(b) {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex_upper((b >> 4) & 0x0Fu8))
+            out.push_byte(hex_upper(b & 0x0Fu8))
+        }
+    }
+    bytes_to_str(out)
+}
+
+/// Port of `source_discovery_chat._safe_link(value)`.
+pub fn safe_link(value: std.json.Value) -> str {
+    let raw = match value {
+        .Str { value: s } => s.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return "",
+    }
+    if char_len(raw) > 2048 {
+        return ""
+    }
+    let ci4 = std.text.chars(raw)
+    while ci4.next() is .Some(ch) {
+        let cp: u32 = ch
+        if cp < 33u32 {
+            return ""
+        }
+    }
+    // Parse scheme://netloc... matching Python `urllib.parse.urlsplit`
+    let bs: [u8] = raw
+    let n = bs.len()
+    if n < 9 {
+        return ""
+    }
+    let scheme_raw = std.text.lower(slice_utf8(bs, 0, 8))
+    if scheme_raw != "https://" {
+        return ""
+    }
+    // netloc runs from byte 8 until first `/`, `?`, or `#`
+    let net_end = n
+    for i in 8u64..n {
+        if bs[i] == '/' || bs[i] == '?' || bs[i] == '#' {
+            net_end = i
+            break
+        }
+    }
+    let netloc = slice_utf8(bs, 8, net_end)
+    let nb: [u8] = netloc
+    // Split userinfo on LAST `@` (Python urlsplit uses rpartition('@'))
+    let at_pos: i64 = -1
+    for i in 0u64..nb.len() {
+        if nb[i] == '@' {
+            at_pos = i.to_i64()
+        }
+    }
+    let hostport_start: u64 = 0
+    if at_pos >= 0 {
+        let userinfo = slice_utf8(nb, 0, at_pos.to_u64())
+        let ub: [u8] = userinfo
+        let colon_pos: i64 = -1
+        for i in 0u64..ub.len() {
+            if ub[i] == ':' {
+                colon_pos = i.to_i64()
+                break
+            }
+        }
+        let user = if colon_pos >= 0 { slice_utf8(ub, 0, colon_pos.to_u64()) } else { userinfo.clone() }
+        let pass = if colon_pos >= 0 { slice_utf8(ub, (colon_pos + 1).to_u64(), ub.len()) } else { "" }
+        if user.len() > 0 || pass.len() > 0 {
+            return ""
+        }
+        hostport_start = (at_pos + 1).to_u64()
+    }
+    let hostport = slice_utf8(nb, hostport_start, nb.len())
+    let hpb: [u8] = hostport
+    if hpb.len() == 0 {
+        return ""
+    }
+    // Extract hostname + optional port
+    let hostname: str = ""
+    let port_str: str = ""
+    let has_port = false
+    if hpb[0] == '[' {
+        let rb: i64 = -1
+        for i in 1u64..hpb.len() {
+            if hpb[i] == ']' {
+                rb = i.to_i64()
+                break
+            }
+        }
+        if rb < 0 {
+            return ""
+        }
+        hostname = slice_utf8(hpb, 1, rb.to_u64())
+        let rest_start = (rb + 1).to_u64()
+        if rest_start < hpb.len() {
+            if hpb[rest_start] != ':' {
+                return ""
+            }
+            has_port = true
+            port_str = slice_utf8(hpb, rest_start + 1, hpb.len())
+        }
+    } else {
+        // Reject stray brackets
+        for i in 0u64..hpb.len() {
+            if hpb[i] == '[' || hpb[i] == ']' {
+                return ""
+            }
+        }
+        let cpos: i64 = -1
+        for i in 0u64..hpb.len() {
+            if hpb[i] == ':' {
+                cpos = i.to_i64()
+                break
+            }
+        }
+        if cpos >= 0 {
+            hostname = slice_utf8(hpb, 0, cpos.to_u64())
+            has_port = true
+            port_str = slice_utf8(hpb, (cpos + 1).to_u64(), hpb.len())
+        } else {
+            hostname = hostport
+        }
+    }
+    if has_port && port_str.len() > 0 {
+        // Python url.port parses ASCII digits; raises ValueError if non-numeric or >65535
+        let pb: [u8] = port_str
+        let pval: u64 = 0
+        for i in 0u64..pb.len() {
+            if pb[i] < '0' || pb[i] > '9' {
+                return ""
+            }
+            pval = pval * 10 + (pb[i] - '0').to_u64()
+            if pval > 65535 {
+                return ""
+            }
+        }
+        if pval != 443 {
+            return ""
+        }
+    }
+    // Lowercase hostname and strip trailing dots
+    let hl = std.text.lower(hostname)
+    let hlb: [u8] = hl
+    let hend = hlb.len()
+    while hend > 0 && hlb[hend - 1] == '.' {
+        hend = hend - 1
+    }
+    let host = slice_utf8(hlb, 0, hend)
+    if host.len() == 0 {
+        return ""
+    }
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+    {
+        return ""
+    }
+    if is_ipv4_str(host) || is_ipv6_str(host) {
+        return ""
+    }
+    percent_quote_link(raw)
+}
+
+pub struct RenderResult {
+    pub ok: bool,
+    pub text: str,
+    pub error: str,
+}
+
+/// Port of `source_discovery_chat.render_discovery(payload, bengali=...)`.
+pub fn render_discovery(payload: std.json.Value, bengali: bool) -> RenderResult {
+    if !payload.is_object() {
+        return RenderResult { ok: false, text: "", error: "Invalid source discovery response" }
+    }
+    let status = match obj_get(payload, "status") {
+        .Some(v) => match v {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+    if status == "needs_clarification" {
+        let msg = if bengali {
+            "কোন ধরনের তথ্য খুঁজব—খবর, গবেষণাপত্র, সাধারণ জ্ঞান নাকি সফটওয়্যার রিপোজিটরি? লাইভ দাম বা আবহাওয়া এখন যাচাই করতে পারি না।"
+        } else {
+            "Which kind of information should I look for: news, research papers, reference material, or software repositories? I can't currently check live prices or weather."
+        }
+        return RenderResult { ok: true, text: msg, error: "" }
+    }
+    if status == "consent_required" {
+        let src_val = match obj_get(payload, "source") {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let s = safe_title(src_val)
+        let source = if s.len() > 0 { s } else { "external source" }
+        let msg = if bengali {
+            "খুঁজতে শুধু আপনার সার্চের কথাটি ${source}-এ পাঠাতে হবে; উৎসটি সেটি সংরক্ষণ করতে পারে। ব্যক্তিগত বা গোপন তথ্য না দিয়ে অনুমতি দিন।"
+        } else {
+            "To search, only your query will be sent to ${source}, which may retain it. Please consent without including private or secret information."
+        }
+        return RenderResult { ok: true, text: msg, error: "" }
+    }
+    let executed = match obj_get(payload, "executed") {
+        .Some(v) => match v {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if status == "no_results" && executed {
+        let msg = if bengali {
+            "নির্বাচিত উৎসে দেখানোর মতো কোনো ফল পাওয়া যায়নি। অন্য শব্দ বা অন্য ধরনের উৎস দিয়ে চেষ্টা করুন।"
+        } else {
+            "The selected source returned no usable results. Try different terms or another source type."
+        }
+        return RenderResult { ok: true, text: msg, error: "" }
+    }
+    if status != "ok" || !executed {
+        return RenderResult { ok: false, text: "", error: "Invalid source discovery response" }
+    }
+    let results_val = match obj_get(payload, "results") {
+        .Some(v) => move v,
+        .None => return RenderResult { ok: false, text: "", error: "Invalid source discovery response" },
+    }
+    if !results_val.is_array() {
+        return RenderResult { ok: false, text: "", error: "Invalid source discovery response" }
+    }
+    let entries: Vec<str> = []
+    match results_val {
+        .List { items } => {
+            let cap = if items.len() < 5 { items.len() } else { 5 }
+            for i in 0u64..cap {
+                if !items.get(i).is_object() {
+                    continue
+                }
+                let tv = match obj_get(items.get(i), "title") { .Some(x) => move x, .None => std.json.Value.Null }
+                let uv = match obj_get(items.get(i), "url") { .Some(x) => move x, .None => std.json.Value.Null }
+                let title = safe_title(tv)
+                let link = safe_link(uv)
+                if title.len() > 0 && link.len() > 0 {
+                    let pv = match obj_get(items.get(i), "published") { .Some(x) => move x, .None => std.json.Value.Null }
+                    let sv = match obj_get(items.get(i), "snippet") { .Some(x) => move x, .None => std.json.Value.Null }
+                    let date = safe_title(pv)
+                    let excerpt = safe_title(sv)
+                    let row = "- ${title}"
+                    if date.len() > 0 {
+                        row.push(" (${date})")
+                    }
+                    if excerpt.len() > 0 {
+                        row.push("\n  ${excerpt}")
+                    }
+                    row.push("\n  ${link}")
+                    entries.push(move row)
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    if entries.len() == 0 {
+        return RenderResult { ok: false, text: "", error: "No safe source metadata" }
+    }
+    let src_val = match obj_get(payload, "source") {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+    let s = safe_title(src_val)
+    let source = if s.len() > 0 { s } else { "source" }
+    let out: str = if bengali {
+        "${source}-এ পাওয়া কয়েকটি ফল:\n\n"
+    } else {
+        "Results from ${source}:\n\n"
+    }
+    for i in 0u64..entries.len() {
+        if i > 0 {
+            out.push("\n")
+        }
+        out.push(entries[i])
+    }
+    if bengali {
+        out.push("\n\nএগুলো উৎসের শিরোনাম/সংক্ষিপ্ত অংশ; পুরো পৃষ্ঠা পড়ে বা দাবিগুলো স্বাধীনভাবে যাচাই করিনি। সময়ও বদলাতে পারে।")
+    } else {
+        out.push("\n\nThese are source-provided titles/excerpts; I have not read the full pages or independently verified their claims. Information may change.")
+    }
+    RenderResult { ok: true, text: out, error: "" }
+}
+
+// ========================================================================= //
+// 2. chat_completion/streaming.py
+// ========================================================================= //
+
+pub struct StreamGuard {
+    priv err_res: Vec<regex.PcreMatcher>,
+    priv bn_word_re: regex.PcreMatcher,
+}
+
+pub fn StreamGuard.new() -> StreamGuard fails { regex.Refused } {
+    let err_res: Vec<regex.PcreMatcher> = []
+    err_res.push(regex.compile_pcre("^No approved free model available$")?)
+    err_res.push(regex.compile_pcre("^Vision model unavailable: [A-Za-z0-9 ,.()/-]{1,160}$")?)
+    err_res.push(regex.compile_pcre("^Gemini quota exhausted or rate-limited$")?)
+    err_res.push(regex.compile_pcre("^(Vision model unavailable: [A-Za-z0-9 ,.()/-]{1,160}|Gemini quota exhausted or rate-limited|Provider [A-Za-z0-9_-]+ rate-limited \\(429\\) on all available models|No approved free model available) \\(tried: [A-Za-z0-9_-]+(?:, [A-Za-z0-9_-]+){0,11}\\)$")?)
+    err_res.push(regex.compile_pcre("^Provider [A-Za-z0-9_-]+ rate-limited \\(429\\) on all available models$")?)
+    err_res.push(regex.compile_pcre("^Provider model discovery failed$")?)
+    err_res.push(regex.compile_pcre("^Unknown provider: [A-Za-z0-9_-]+$")?)
+    err_res.push(regex.compile_pcre("^Provider [A-Za-z0-9_-]+ cascade deadline exceeded$")?)
+    err_res.push(regex.compile_pcre("^Degenerate repetition loop detected from model [A-Za-z0-9._:/-]+$")?)
+    err_res.push(regex.compile_pcre("^Provider [A-Za-z0-9_-]+ model [A-Za-z0-9._:/-]+ timed out$")?)
+    err_res.push(regex.compile_pcre("^Provider [A-Za-z0-9_-]+ returned [1-5][0-9]{2}$")?)
+    err_res.push(regex.compile_pcre("^Upstream (returned|provider returned|stream) [A-Za-z0-9 ,.-]{1,120}$")?)
+    err_res.push(regex.compile_pcre("^API route deadline exceeded$")?)
+    err_res.push(regex.compile_pcre("^Upstream stream failed$")?)
+    err_res.push(regex.compile_pcre("^Conversation storage unavailable$")?)
+    err_res.push(regex.compile_pcre("^Stream interrupted$")?)
+    let bn_word_re = regex.compile_pcre("\\b(khobor|khabar|ajker|bangladesher|gobeshona|khuj[eo])\\b")?
+    StreamGuard { err_res, bn_word_re }
+}
+
+/// Port of `source_discovery_chat.is_bengali_request(text, pref)`.
+pub fn StreamGuard.is_bengali_request(
+    g: StreamGuard,
+    text: std.json.Value,
+    pref: std.json.Value,
+) -> bool {
+    match pref {
+        .Str { value } => {
+            let pl = std.text.lower(value)
+            if pl.starts_with("en") || pl.starts_with("bn") {
+                return pl.starts_with("bn")
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+    }
+    let t = match text {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return false,
+    }
+    let ci5 = std.text.chars(t)
+    while ci5.next() is .Some(ch) {
+        let cp: u32 = ch
+        if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+            return true
+        }
+    }
+    let lowered = std.text.lower(t)
+    let hb: [u8] = lowered
+    try {
+        g.bn_word_re.try_is_match(hb)?
+    } catch {
+        regex.MatchLimitExceeded { .. } => false,
+    }
+}
+
+priv fn match_full_no_trailing_nl(re: regex.PcreMatcher, text: str) -> bool {
+    // Python `re.compile("^...$").match(text)` allows a single trailing `\n`
+    // in Python, but `text = str(raw or "").strip()[:200]` has already stripped
+    // leading/trailing whitespace; we also reject embedded `\n` by ensuring
+    // `try_find_at` spans `[0..hb.len()]`.
+    let hb: [u8] = text
+    let sp_opt: Option<regex.Span> = try {
+        re.try_find_at(hb, 0)?
+    } catch {
+        regex.MatchLimitExceeded { .. } => Option.None,
+    }
+    match sp_opt {
+        .Some(sp) => sp.lo == 0 && sp.hi == hb.len(),
+        .None => false,
+    }
+}
+
+/// Port of `chat_completion.streaming._safe_stream_error(raw)`.
+pub fn StreamGuard.safe_stream_error(g: StreamGuard, raw: str) -> str {
+    let text = take_chars(trim_unicode_ws(raw), 200)
+    if text.len() > 0 {
+        for i in 0u64..g.err_res.len() {
+            if match_full_no_trailing_nl(g.err_res[i], text) {
+                return text
+            }
+        }
+    }
+    "Upstream stream failed"
+}
+
+pub struct StreamEvent {
+    pub arrive_t: f64,
+    pub kind: str,
+    pub has_delta: bool,
+    pub has_tool_calls: bool,
+}
+
+pub struct StreamSimResult {
+    pub yielded_kinds: Vec<str>,
+    pub yielded_indices: Vec<i64>,
+    pub committed: bool,
+    pub timed_out: bool,
+}
+
+/// Pure deterministic port of `chat_completion.streaming._aiter_stream_first_token`.
+pub fn simulate_first_token_stream(
+    events: Vec<StreamEvent>,
+    entered: f64,
+    connect_timeout_s: f64,
+    first_token_timeout_s: f64,
+    has_route_deadline: bool,
+    route_deadline: f64,
+    has_heartbeat_ceiling: bool,
+    heartbeat_ceiling_s: f64,
+) -> StreamSimResult {
+    let ceiling = if has_heartbeat_ceiling { entered + heartbeat_ceiling_s } else { 0.0 }
+    let deadline = entered + connect_timeout_s
+    let committed = false
+    let now = entered
+    let yielded_kinds: Vec<str> = []
+    let yielded_indices: Vec<i64> = []
+
+    for idx in 0u64..events.len() {
+        let arrive_t = events[idx].arrive_t
+        if !committed {
+            let attempt_deadline = if has_route_deadline && route_deadline < deadline {
+                route_deadline
+            } else {
+                deadline
+            }
+            let remaining = attempt_deadline - now
+            if remaining <= 0.0 || arrive_t > attempt_deadline {
+                return StreamSimResult {
+                    yielded_kinds,
+                    yielded_indices,
+                    committed,
+                    timed_out: true,
+                }
+            }
+        }
+        now = arrive_t
+        let kind = events[idx].kind
+        if kind == "heartbeat" {
+            if !committed && (!has_heartbeat_ceiling || ceiling > entered) {
+                let base = if deadline > now { deadline } else { now }
+                let ext = base + first_token_timeout_s
+                deadline = if has_heartbeat_ceiling && ceiling < ext { ceiling } else { ext }
+            }
+            continue
+        }
+        if kind == "status" {
+            deadline = now + first_token_timeout_s
+        } else if kind == "event" && !committed {
+            if events[idx].has_delta || events[idx].has_tool_calls {
+                committed = true
+            }
+        }
+        yielded_kinds.push(kind.clone())
+        yielded_indices.push(idx.to_i64())
+    }
+
+    StreamSimResult {
+        yielded_kinds,
+        yielded_indices,
+        committed,
+        timed_out: false,
+    }
+}
+
+// ========================================================================= //
+// 3. free_model_discovery.py
+// ========================================================================= //
+
+/// Exact check for Python `Decimal(s) == 0` without raising `InvalidOperation`.
+/// Accepts optional leading/trailing whitespace, optional `+`/`-`, decimal
+/// digits with optional `.` and optional `e`/`E` exponent where EVERY mantissa
+/// digit is `'0'` (and at least one digit exists). Rejects `NaN`, `Infinity`,
+/// non-numeric strings, and any non-zero digit.
+priv fn is_decimal_zero_str(raw: str) -> bool {
+    let s = trim_unicode_ws(raw)
+    let bs: [u8] = s
+    let n = bs.len()
+    if n == 0 {
+        return false
+    }
+    let i: u64 = 0
+    if bs[i] == '+' || bs[i] == '-' {
+        i = i + 1
+    }
+    if i >= n {
+        return false
+    }
+    let has_digit = false
+    let saw_dot = false
+    let all_zero = true
+    while i < n {
+        let b = bs[i]
+        if b >= '0' && b <= '9' {
+            has_digit = true
+            if b != '0' {
+                all_zero = false
+            }
+            i = i + 1
+        } else if b == '.' && !saw_dot {
+            saw_dot = true
+            i = i + 1
+        } else if b == 'e' || b == 'E' {
+            i = i + 1
+            if i < n && (bs[i] == '+' || bs[i] == '-') {
+                i = i + 1
+            }
+            let exp_digits = false
+            while i < n {
+                if bs[i] < '0' || bs[i] > '9' {
+                    return false
+                }
+                exp_digits = true
+                i = i + 1
+            }
+            if !exp_digits {
+                return false
+            }
+            break
+        } else {
+            return false
+        }
+    }
+    has_digit && all_zero
+}
+
+priv fn is_json_price_zero(v: std.json.Value) -> bool {
+    match v {
+        .Number { value } => is_decimal_zero_str(value.text),
+        .Str { value } => is_decimal_zero_str(value),
+        .Null | .Bool { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+/// Port of `free_model_discovery._extract_free_aggregator_model(item)`.
+pub fn extract_free_aggregator_model(item: std.json.Value) -> Option<str> {
+    if !item.is_object() {
+        return Option.None
+    }
+    let model = match obj_get(item, "id") {
+        .Some(v) => match v {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => return Option.None,
+        },
+        .None => return Option.None,
+    }
+    if !model.ends_with(":free") {
+        return Option.None
+    }
+    let pricing = match obj_get(item, "pricing") {
+        .Some(v) => move v,
+        .None => return Option.None,
+    }
+    match pricing {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let has_prompt = false
+            let has_completion = false
+            for i in 0u64..n {
+                let k = keys.get(i)
+                if k == "prompt" { has_prompt = true }
+                if k == "completion" { has_completion = true }
+                if !is_json_price_zero(values.get(i)) {
+                    return Option.None
+                }
+            }
+            if has_prompt && has_completion {
+                Option.Some(model)
+            } else {
+                Option.None
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+/// Port of the catalog set-difference + route filtering logic in
+/// `free_model_discovery.validate_slot`.
+pub fn filter_free_catalog(listings: std.json.Value, route_models: Vec<str>) -> Vec<str> {
+    let free_ids: Vec<str> = []
+    let bad_ids: Vec<str> = []
+    match listings {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match extract_free_aggregator_model(items.get(i)) {
+                    .Some(mid) => free_ids.push(move mid),
+                    .None => {
+                        if items.get(i).is_object() {
+                            match obj_get(items.get(i), "id") {
+                                .Some(idv) => match idv {
+                                    .Str { value } => bad_ids.push(value.clone()),
+                                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                                },
+                                .None => {},
+                            }
+                        }
+                    },
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    let out: Vec<str> = []
+    for i in 0u64..route_models.len() {
+        let rm = route_models[i]
+        let in_free = false
+        for j in 0u64..free_ids.len() {
+            if free_ids[j] == rm {
+                in_free = true
+                break
+            }
+        }
+        if !in_free {
+            continue
+        }
+        let in_bad = false
+        for j in 0u64..bad_ids.len() {
+            if bad_ids[j] == rm {
+                in_bad = true
+                break
+            }
+        }
+        if !in_bad {
+            out.push(rm.clone())
+        }
+    }
+    out
+}

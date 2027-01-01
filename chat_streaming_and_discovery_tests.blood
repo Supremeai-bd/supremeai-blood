@@ -1,0 +1,62 @@
+namespace chat_streaming_and_discovery_tests
+
+test "safe_title and safe_link sanitize HTML/Markdown and reject unsafe URLs" {
+    let j1 = try { std.json.Value.parse("\"<script> [x] *bold*\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert chat_streaming_and_discovery.safe_title(j1) == "&lt;script&gt; \\[x\\] \\*bold\\*"
+
+    let u_ok = try { std.json.Value.parse("\"https://example.com:443/path?a=1\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert chat_streaming_and_discovery.safe_link(u_ok) == "https://example.com:443/path?a=1"
+
+    let u_ip = try { std.json.Value.parse("\"https://8.8.8.8/dns\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert chat_streaming_and_discovery.safe_link(u_ip) == ""
+
+    let u_local = try { std.json.Value.parse("\"https://api.internal/v1\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert chat_streaming_and_discovery.safe_link(u_local) == ""
+}
+
+test "safe_stream_error enforces CWE-209 allowlist and reproduces UB-167a/b" {
+    try {
+        let g = chat_streaming_and_discovery.StreamGuard.new()?
+        assert g.safe_stream_error("Gemini quota exhausted or rate-limited") == "Gemini quota exhausted or rate-limited"
+        assert g.safe_stream_error("Traceback: secret token sk-12345") == "Upstream stream failed"
+        // UB-167b: HTTP 200 allowlisted
+        assert g.safe_stream_error("Provider groq returned 200") == "Provider groq returned 200"
+        // UB-167a: 200-char pre-truncation breaks valid long message
+        let pad: str = "Vision model unavailable: "
+        for _ in 0u64..150u64 { pad.push("a") }
+        pad.push(" (tried: gemini, groq, openrouter)")
+        assert g.safe_stream_error(pad) == "Upstream stream failed"
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "simulate_first_token_stream extends deadline on heartbeat up to ceiling" {
+    let evs: Vec<chat_streaming_and_discovery.StreamEvent> = [
+        chat_streaming_and_discovery.StreamEvent { arrive_t: 1.0, kind: "status", has_delta: false, has_tool_calls: false },
+        chat_streaming_and_discovery.StreamEvent { arrive_t: 7.0, kind: "heartbeat", has_delta: false, has_tool_calls: false },
+        chat_streaming_and_discovery.StreamEvent { arrive_t: 12.0, kind: "event", has_delta: true, has_tool_calls: false },
+    ]
+    let r = chat_streaming_and_discovery.simulate_first_token_stream(evs, 0.0, 5.0, 8.0, false, 0.0, true, 20.0)
+    assert !r.timed_out && r.committed && r.yielded_kinds.len() == 2
+}
+
+test "extract_free_aggregator_model and filter_free_catalog drop conflicting slugs" {
+    let item = try {
+        std.json.Value.parse("{\"id\":\"m:free\",\"pricing\":{\"prompt\":\"-0.0\",\"completion\":\"+0.00\"}}")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    match chat_streaming_and_discovery.extract_free_aggregator_model(item) {
+        .Some(m) => assert m == "m:free",
+        .None => assert false,
+    }
+    let cat = try {
+        std.json.Value.parse("[{\"id\":\"a:free\",\"pricing\":{\"prompt\":\"0\",\"completion\":\"0\"}},{\"id\":\"a:free\",\"pricing\":{\"prompt\":\"0.01\",\"completion\":\"0\"}},{\"id\":\"b:free\",\"pricing\":{\"prompt\":0,\"completion\":0}}]")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    let rm: Vec<str> = ["a:free", "b:free", "c:free"]
+    let out = chat_streaming_and_discovery.filter_free_catalog(cat, rm)
+    assert out.len() == 1 && out[0] == "b:free"
+}

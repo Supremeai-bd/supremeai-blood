@@ -1,0 +1,253 @@
+/// Differential parity harness for `chat_streaming_and_discovery.blood` vs
+/// `reference/python/gateway_pkg/service/{source_discovery_chat,chat_completion/streaming,free_model_discovery}.py`.
+namespace chat_streaming_and_discovery_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_f64(v: std.json.Value, key: str) -> (bool, f64) {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => {
+                let x = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => return (false, 0.0) }
+                (true, x)
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => (false, 0.0),
+        },
+        .None => (false, 0.0),
+    }
+}
+
+priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn parse_events(v: std.json.Value) -> Vec<chat_streaming_and_discovery.StreamEvent> {
+    let out: Vec<chat_streaming_and_discovery.StreamEvent> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                out.push(chat_streaming_and_discovery.StreamEvent {
+                    arrive_t: get_f64(items.get(i), "t", 0.0),
+                    kind: get_str(items.get(i), "kind", ""),
+                    has_delta: get_bool(items.get(i), "has_delta", false),
+                    has_tool_calls: get_bool(items.get(i), "has_tool_calls", false),
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn dispatch(g: chat_streaming_and_discovery.StreamGuard, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "safe_title" {
+        let v = match obj_get(req, "value") { .Some(x) => move x, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("title", chat_streaming_and_discovery.safe_title(v))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "safe_link" {
+        let v = match obj_get(req, "value") { .Some(x) => move x, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("link", chat_streaming_and_discovery.safe_link(v))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_bengali_request" {
+        let t = match obj_get(req, "text") { .Some(x) => move x, .None => std.json.Value.Null }
+        let p = match obj_get(req, "pref") { .Some(x) => move x, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("bengali", g.is_bengali_request(t, p))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "render_discovery" {
+        let payload = match obj_get(req, "payload") { .Some(x) => move x, .None => std.json.Value.Null }
+        let r = chat_streaming_and_discovery.render_discovery(payload, get_bool(req, "bengali", false))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_str("text", r.text)
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "safe_stream_error" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("message", g.safe_stream_error(get_str(req, "raw", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "simulate_first_token" {
+        let evs = match obj_get(req, "events") { .Some(x) => parse_events(x), .None => [] }
+        let (has_rd, rd) = get_opt_f64(req, "route_deadline")
+        let (has_hc, hc) = get_opt_f64(req, "heartbeat_ceiling_s")
+        let r = chat_streaming_and_discovery.simulate_first_token_stream(
+            evs,
+            get_f64(req, "entered", 0.0),
+            get_f64(req, "connect_timeout_s", 5.0),
+            get_f64(req, "first_token_timeout_s", 8.0),
+            has_rd,
+            rd,
+            has_hc,
+            hc,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("yielded_kinds")
+        w.begin_array()
+        for i in 0u64..r.yielded_kinds.len() {
+            w.str(r.yielded_kinds[i])
+        }
+        w.end_array()
+        w.key("yielded_indices")
+        w.begin_array()
+        for i in 0u64..r.yielded_indices.len() {
+            w.i64(r.yielded_indices[i])
+        }
+        w.end_array()
+        w.field_bool("committed", r.committed)
+        w.field_bool("timed_out", r.timed_out)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "extract_free_model" {
+        let item = match obj_get(req, "item") { .Some(x) => move x, .None => std.json.Value.Null }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match chat_streaming_and_discovery.extract_free_aggregator_model(item) {
+            .Some(m) => w.field_str("model", m),
+            .None => { w.key("model"); w.null() },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "filter_free_catalog" {
+        let listings = match obj_get(req, "listings") { .Some(x) => move x, .None => std.json.Value.Null }
+        let rm = match obj_get(req, "route_models") { .Some(x) => parse_str_vec(x), .None => [] }
+        let res = chat_streaming_and_discovery.filter_free_catalog(listings, rm)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("models")
+        w.begin_array()
+        for i in 0u64..res.len() {
+            w.str(res[i])
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let g = chat_streaming_and_discovery.StreamGuard.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(g, line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

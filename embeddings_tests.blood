@@ -1,0 +1,72 @@
+namespace embeddings_tests
+
+test "estimate_tokens handles ASCII, empty, punctuation, and Bengali" {
+    try {
+        let e = embeddings.Embedder.new()?
+        assert e.estimate_tokens("") == 1
+        assert e.estimate_tokens("   !!!") == 1
+        assert e.estimate_tokens("hello_world foo-bar 2026") == 5
+        // UB-165c: Python `[^\W_]+` splits Bengali on combining vowel signs
+        assert e.estimate_tokens("বাংলা ভাষা 2026") == 5
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "local_vector normalizes and reproduces zero-vector stopwords & Bengali bug" {
+    try {
+        let e = embeddings.Embedder.new()?
+        let v_stop = e.local_vector("a the is of and")
+        assert v_stop.len() == embeddings.EMBED_DIM
+        let sum_stop = 0.0
+        for i in 0u64..v_stop.len() {
+            sum_stop = sum_stop + v_stop[i] * v_stop[i]
+        }
+        assert sum_stop == 0.0
+
+        let v_bn = e.local_vector("বাংলা ভাষা")
+        let sum_bn = 0.0
+        for i in 0u64..v_bn.len() {
+            sum_bn = sum_bn + v_bn[i] * v_bn[i]
+        }
+        assert sum_bn == 0.0
+
+        let v_en = e.local_vector("SupremeAI gateway embeddings embeddings")
+        let sum_en = 0.0
+        for i in 0u64..v_en.len() {
+            sum_en = sum_en + v_en[i] * v_en[i]
+        }
+        assert sum_en > 0.999999 && sum_en < 1.000001
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "resolve_provider enforces local-first, opt-in gemini, and UB-165a substring match" {
+    let r1 = embeddings.resolve_provider("", "local", "GEMINI_API_KEY")
+    assert r1.ok && r1.provider == "local" && r1.model == embeddings.LOCAL_MODEL
+
+    let r2 = embeddings.resolve_provider("text-embedding-004", "local", "GEMINI_API_KEY")
+    assert !r2.ok && r2.error.contains("SUPREMEAI_EMBEDDINGS_PROVIDER=gemini")
+
+    let r3 = embeddings.resolve_provider("re-embedded", "gemini", "GEMINI_API_KEY")
+    assert r3.ok && r3.provider == "gemini" && r3.model == "re-embedded"
+
+    let r4 = embeddings.resolve_provider("gpt-4o", "gemini", "GEMINI_API_KEY")
+    assert !r4.ok && r4.error.contains("unknown embeddings model")
+}
+
+test "encode_vector_base64 matches IEEE-754 little-endian float32" {
+    let v: Vec<f64> = [0.0, 1.0, -1.0]
+    // 0.0 = 00000000, 1.0 = 0000803f, -1.0 = 000080bf -> base64 "AAAAAAAAgD8AAIC/"
+    assert embeddings.encode_vector_base64(v) == "AAAAAAAAgD8AAIC/"
+}
+
+test "env_positive_int matches Python int parsing rules" {
+    assert embeddings.env_positive_int(" 1_000 ", 10) == 1000
+    assert embeddings.env_positive_int("+42", 10) == 42
+    assert embeddings.env_positive_int("0", 10) == 10
+    assert embeddings.env_positive_int("-5", 10) == 10
+    assert embeddings.env_positive_int("1__2", 10) == 10
+    assert embeddings.env_positive_int("abc", 10) == 10
+}

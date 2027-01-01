@@ -1,0 +1,347 @@
+/// Differential parity harness for `gateway_media_and_prefs.blood` vs
+/// `reference/python/gateway_pkg/service/{preference_store,image_generation,telegram_webhook}.py`.
+namespace gateway_media_and_prefs_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback , std.Overflow { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn sort_i64(mut xs: Vec<i64>) {
+    let n = xs.len()
+    for i in 0u64..n {
+        let j = i + 1
+        while j < n {
+            if xs[j] < xs[i] {
+                let tmp = xs[i]
+                xs[i] = xs[j]
+                xs[j] = tmp
+            }
+            j = j + 1
+        }
+    }
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "pref_cloud" {
+        let r = gateway_media_and_prefs.pref_cloud_decision(
+            get_str(req, "user_id", ""),
+            get_str(req, "sb_url", ""),
+            get_str(req, "sb_key", ""),
+            get_bool(req, "has_any_sb_env", false),
+            get_str(req, "env", ""),
+            get_str(req, "environment", ""),
+            get_str(req, "render", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_bool("use_cloud", r.use_cloud)
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "guest_memory_fallback" {
+        let ok = gateway_media_and_prefs.guest_uses_memory_fallback(
+            get_bool(req, "is_prod", false),
+            get_str(req, "db_path", ""),
+            get_str(req, "data_dir", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("fallback", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "pref_patch" {
+        let r = gateway_media_and_prefs.validate_pref_patch(get_val(req, "value"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            w.key("patch")
+            let pv = try { std.json.Value.parse(r.patch_json)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+            write_json_val(mut w, pv)
+        } else {
+            w.field_str("error", r.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "pref_contains" {
+        let ok = gateway_media_and_prefs.pref_contains(get_val(req, "actual"), get_val(req, "desired"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("contains", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "pref_memory_save" {
+        let merged_js = gateway_media_and_prefs.merge_memory_prefs(get_val(req, "current"), get_val(req, "patch"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("preferences")
+        let mv = try { std.json.Value.parse(merged_js)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+        write_json_val(mut w, mv)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "image_validate" {
+        let r = gateway_media_and_prefs.validate_image_request(get_val(req, "prompt"), get_val(req, "n"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_str("prompt", r.prompt)
+        w.field_i64("count", r.count)
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "image_resolve_model" {
+        let r = gateway_media_and_prefs.resolve_image_model(get_str(req, "model", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_str("model", r.model)
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "image_classify_hf" {
+        let dec = attachments.decode_attachment_data(get_str(req, "body_b64", ""))
+        let body: Vec<u8> = if dec.ok { move dec.bytes } else { [] }
+        let r = gateway_media_and_prefs.classify_hf_response(
+            get_i64(req, "status_code", 200),
+            get_str(req, "content_type", ""),
+            body.view_of(),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_str("error", r.error)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "image_build_response" {
+        let w = std.json.Writer.new()
+        gateway_media_and_prefs.write_image_response(
+            mut w,
+            parse_str_vec(get_val(req, "images")),
+            get_str(req, "model", ""),
+            get_i64(req, "created", 1700000000),
+        )
+        return w.finish()
+    }
+
+    if op == "telegram_allowed_chats" {
+        let r = gateway_media_and_prefs.parse_allowed_chat_ids(get_str(req, "raw", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("unrestricted", r.unrestricted)
+        w.key("ids")
+        w.begin_array()
+        let sorted = r.ids
+        sort_i64(mut sorted)
+        for i in 0u64..sorted.len() { w.i64(sorted[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "telegram_webhook_gate" {
+        let r = gateway_media_and_prefs.evaluate_telegram_webhook(
+            get_str(req, "bot_token", ""),
+            get_str(req, "webhook_secret", ""),
+            get_str(req, "received_secret", ""),
+            get_val(req, "update"),
+            get_str(req, "allowed_env", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("http_status", r.http_status)
+        w.field_str("status_label", r.status_label)
+        w.field_str("cleaned_prompt", r.cleaned_prompt)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "telegram_chunk" {
+        let chunks = gateway_media_and_prefs.chunk_telegram_text(get_str(req, "text", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("count", chunks.len().to_i64())
+        w.key("lengths")
+        w.begin_array()
+        for i in 0u64..chunks.len() {
+            let cl: i64 = 0
+            let ci0 = std.text.chars(chunks[i])
+            while ci0.next() is .Some(_) { cl = cl + 1 }
+            w.i64(cl)
+        }
+        w.end_array()
+        w.field_str("first_prefix", if chunks.len() > 0 { chunks[0] } else { "" })
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "telegram_extract_reply" {
+        let s = gateway_media_and_prefs.extract_telegram_reply(
+            get_i64(req, "status_code", 200),
+            get_val(req, "body"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("reply", s)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

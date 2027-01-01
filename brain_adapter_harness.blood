@@ -1,0 +1,218 @@
+/// Differential parity harness for `brain_adapter.blood` vs
+/// `reference/python/gateway_pkg/service/brain_adapter.py`.
+namespace brain_adapter_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "adapter_enabled" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("enabled", brain_adapter.adapter_enabled(get_str(req, "flag", ""), get_str(req, "url", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "experience_enabled" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool(
+            "enabled",
+            brain_adapter.experience_enabled(
+                get_str(req, "flag", ""),
+                get_str(req, "url", ""),
+                get_str(req, "token", ""),
+            ),
+        )
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_route_payload" {
+        let w = std.json.Writer.new()
+        brain_adapter.write_route_payload(
+            mut w,
+            get_val(req, "task"),
+            get_val(req, "context_length"),
+            get_val(req, "semantic_intent"),
+            get_val(req, "planner_mode"),
+        )
+        return w.finish()
+    }
+
+    if op == "format_advisory_block" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match brain_adapter.format_advisory_block(get_val(req, "decision")) {
+            .Some(b) => w.field_str("block", b),
+            .None => { w.key("block"); w.null() },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "valid_decision_id" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match brain_adapter.valid_decision_id(get_val(req, "value")) {
+            .Some(u) => w.field_str("uuid", u),
+            .None => { w.key("uuid"); w.null() },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "valid_tenant_id" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match brain_adapter.valid_tenant_id(get_val(req, "value")) {
+            .Some(t) => w.field_str("tenant_id", t),
+            .None => { w.key("tenant_id"); w.null() },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_experience_payload" {
+        let w = std.json.Writer.new()
+        brain_adapter.write_experience_payload(
+            mut w,
+            get_str(req, "task", ""),
+            get_str(req, "decision_id", ""),
+            get_str(req, "tenant_id", ""),
+            get_str(req, "outcome", "success"),
+            get_str(req, "strategy_key", brain_adapter.EXPERIENCE_STRATEGY_KEY),
+            get_val(req, "strategy_steps"),
+        )
+        return w.finish()
+    }
+
+    if op == "should_record_chat_experience" {
+        let enabled = brain_adapter.experience_enabled(
+            get_str(req, "flag", ""),
+            get_str(req, "url", ""),
+            get_str(req, "token", ""),
+        )
+        let ok = brain_adapter.should_record_chat_experience(
+            get_val(req, "messages"),
+            get_bool(req, "wants_stream", false),
+            get_val(req, "response_body"),
+            enabled,
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("should_record", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_verification_report" {
+        let w = std.json.Writer.new()
+        brain_adapter.write_verification_report(mut w, get_val(req, "receipts_summary"))
+        return w.finish()
+    }
+
+    if op == "attach_verification_label" {
+        let msgs = get_val(req, "messages")
+        let ws = get_bool(req, "wants_stream", false)
+        let body = get_val(req, "response_body")
+        let attached = brain_adapter.should_attach_verification(msgs, ws, body)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("attached", attached)
+        if attached {
+            w.key("verification")
+            let rs = match obj_get(body, "capability_receipts") {
+                .Some(x) => move x,
+                .None => std.json.Value.Null,
+            }
+            brain_adapter.write_verification_report(mut w, rs)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
