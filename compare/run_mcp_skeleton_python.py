@@ -3,7 +3,8 @@
 
 The copy is reference/python/adaptive_engine/mcp_skeleton.py. Stubbed here (not under test in this slice):
 - `adaptive_engine._store` (governance's SQLite helpers): a no-op connection, as in the governance driver.
-- The resource, health and deployment registries, and `adaptive_engine.correlation.current_correlation`: inert
+- The resource registry is the real upstream module on the same in-memory SQLite (list_resources, get_resource,
+  get_kaggle_quota run for real). The deployment and health registries, and `adaptive_engine.correlation.current_correlation`: inert
   objects. The capability registry is the real upstream module on a real in-memory SQLite table: the
   registry-backed OBSERVE/ANALYZE handlers (get_capabilities, find_capability, detect_capability_gap) run for real.
 - Ties in search order: the corpus gives every capability a distinct usage_count, so the order is total. The
@@ -108,7 +109,6 @@ def _current_correlation():
 
 
 for mod_name, attrs in {
-    "adaptive_engine.resource_registry": {"get_resource_registry": _inert_getter},
     "adaptive_engine.deployment_tracker": {"get_deployment_tracker": _inert_getter},
     "adaptive_engine.health_model": {"get_health_aggregator": _inert_getter},
     "adaptive_engine.correlation": {"current_correlation": _current_correlation},
@@ -120,6 +120,7 @@ for mod_name, attrs in {
 
 from adaptive_engine import governance as _gov  # noqa: E402,F401  (upstream, unchanged)
 from adaptive_engine import capability_registry as C  # noqa: E402  (upstream, unchanged)
+from adaptive_engine import resource_registry as R  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import mcp_skeleton as S  # noqa: E402  (upstream, unchanged)
 
 CLOCK = {"now": "1970-01-01T00:00:00+00:00"}
@@ -169,6 +170,13 @@ def check_order(rows: list[dict], op: str) -> None:
         print(f"ORDER MISMATCH in {op}", file=sys.stderr)
 
 
+def rrow(d: dict) -> str:
+    """Resource row: ID|NAME|PROVIDER|ENVIRONMENT|STATE|OWNER|TENANT (TENANT '-' when unset)."""
+    tenant = "-" if d["tenant_id"] is None else d["tenant_id"]
+    return (f"{d['resource_id']}|{d['name']}|{_value(d['provider'])}|{d['environment']}|"
+            f"{_value(d['state'])}|{d['owner']}|{tenant}")
+
+
 def render(op: str, result) -> str:
     """Canonical one-line rendering of what `call` returned or raised."""
     if isinstance(result, BaseException):
@@ -188,6 +196,14 @@ def render(op: str, result) -> str:
         cands = ";".join(crow(d) for d in r["candidates"]) or "-"
         return (f"ok=true op={op} category={result['category']} result=gap_detected={str(r['gap_detected']).lower()} "
                 f"candidates={cands} rule={r['rule']}")
+    if op == "list_resources":
+        return f"ok=true op={op} category={result['category']} result={';'.join(rrow(d) for d in r) or '-'}"
+    if op == "get_resource":
+        return f"ok=true op={op} category={result['category']} result={'null' if r is None else rrow(r)}"
+    if op == "get_kaggle_quota":
+        accounts = ";".join(f"{a['resource_id']}|{_value(a['state'])}|{a['name']}" for a in r["accounts"]) or "-"
+        return (f"ok=true op={op} category={result['category']} result=accounts_registered={r['accounts_registered']} "
+                f"accounts={accounts}")
     if op == "forecast_capability":
         sig = "null" if r["signal"] is None else r["signal"]
         return (f"ok=true op={op} category={result['category']} result=forecast:{r['forecast']} "
@@ -216,7 +232,19 @@ def main() -> int:
         if op == "new":
             # Empty the capability table (the singleton and the skeleton keep the same connection).
             _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
+            _conn.execute(f"DELETE FROM {R.ResourceRegistry.TABLE}")
             INSERTED.clear()
+            out.append("ok")
+            continue
+        if op == "res":
+            # res <id> <name> <provider> <environment> <state> <owner> <tenant|-> <now>
+            _, rid, name, prov, env, st, owner, tenant, now = f
+            CLOCK["now"] = now
+            S.get_resource_registry().register(R.ResourceRecord(
+                resource_id=rid, name=name, provider=R.ProviderKind(prov), environment=env,
+                state=R.ResourceState(st), owner=owner, tenant_id=None if tenant == "-" else tenant,
+                created_at=now, updated_at=now,
+            ))
             out.append("ok")
             continue
         if op == "regx":
