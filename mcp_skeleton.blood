@@ -212,3 +212,94 @@ pub fn call_registry(reg: capability_registry.Registry, op: str, tokens: [str]) 
     .OutOfSlice
 }
 
+
+/// Outcome of the resource-backed handlers (`list_resources`, `get_resource`, `get_kaggle_quota`).
+pub enum ResourceOutcome {
+    Listed(Vec<resource_registry.Resource>),
+    Got(Vec<resource_registry.Resource>),
+    Quota(Vec<resource_registry.Resource>),
+    HandlerError(str),
+    OutOfSlice,
+}
+
+priv fn has_arg(tokens: [str], key: str) -> bool {
+    match arg(tokens, key) {
+        .Some(_v) => true,
+        .None => false,
+    }
+}
+
+/// The resources with the ids in `ids`, in that order (`Store.list` returns ids in list order).
+priv fn fetch(s: resource_registry.Store, ids: Vec<str>) -> Vec<resource_registry.Resource> {
+    let out: Vec<resource_registry.Resource> = []
+    for id in ids {
+        let i: u64 = 0
+        while i < s.items.len() {
+            if s.items[i].resource_id == id {
+                out.push(s.items[i].clone())
+            }
+            i = i + 1
+        }
+    }
+    out
+}
+
+/// Python `MCPSkeleton.call` for the resource-backed OBSERVE handlers. `s` is the resource registry.
+/// A `provider=` value that is not a ProviderKind matches no row (the SQL `provider = ?` finds nothing).
+pub fn call_resources(s: resource_registry.Store, op: str, tokens: [str]) -> ResourceOutcome {
+    if op == "list_resources" {
+        let lim = std.num.parse_i64(arg_or(tokens, "limit", "200")) ?? 0
+        let use_p = has_arg(tokens, "provider")
+        let parsed = resource_registry.ProviderKind.parse(arg_or(tokens, "provider", ""))
+        if use_p && parsed is .None {
+            let none: Vec<resource_registry.Resource> = []
+            return .Listed(none)
+        }
+        let prov: resource_registry.ProviderKind = match parsed {
+            .Some(p) => p,
+            .None => .CUSTOM,
+        }
+        let use_e = has_arg(tokens, "environment")
+        let f = resource_registry.Filter {
+            use_provider: use_p,
+            provider: prov,
+            use_state: false,
+            state: .UNKNOWN,
+            use_environment: use_e,
+            environment: arg_or(tokens, "environment", ""),
+            use_owner: false,
+            owner: "",
+            use_tenant: false,
+            tenant: "",
+            limit: lim,
+        }
+        let ids = resource_registry.Store.list(s, f)
+        return .Listed(fetch(s, ids))
+    }
+    if op == "get_resource" {
+        if !has_arg(tokens, "resource_id") {
+            return .HandlerError("'resource_id'")
+        }
+        let ids: Vec<str> = []
+        ids.push(arg_or(tokens, "resource_id", ""))
+        return .Got(fetch(s, ids))
+    }
+    if op == "get_kaggle_quota" {
+        let f = resource_registry.Filter {
+            use_provider: true,
+            provider: .KAGGLE,
+            use_state: false,
+            state: .UNKNOWN,
+            use_environment: false,
+            environment: "",
+            use_owner: false,
+            owner: "",
+            use_tenant: false,
+            tenant: "",
+            limit: 50,
+        }
+        let ids = resource_registry.Store.list(s, f)
+        return .Quota(fetch(s, ids))
+    }
+    .OutOfSlice
+}

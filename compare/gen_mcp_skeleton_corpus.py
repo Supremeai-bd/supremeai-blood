@@ -6,7 +6,9 @@ analyze handlers with and without arguments, unknown and near-miss names, and a 
 Registry section: get_capabilities, find_capability and detect_capability_gap on a seeded capability registry.
 Every seeded capability gets a distinct usage_count, so the search order has no ties (UB-158 does not apply).
 An empty `category=` is not generated: upstream filters on '' there, and the port treats '' as no filter.
-The other OBSERVE and ANALYZE handlers need the resource, deployment, health and task registries (out of slice).
+Resource section: list_resources, get_resource and get_kaggle_quota on a seeded resource registry (real upstream
+module, in-memory SQLite). `limit` must be an integer (upstream int() raises otherwise, not generated).
+The other OBSERVE and ANALYZE handlers need the deployment, health and task registries (out of slice).
 """
 import os
 
@@ -75,6 +77,30 @@ ops.append("new")
 ops.append("call\tget_capabilities")
 ops.append("call\tfind_capability\trequirement=name")
 ops.append("call\tdetect_capability_gap\trequirement=name")
+
+# --- resource section: seeded resource registry (unique created_at, so the list order has no ties)
+RSEED = [
+    ("R01", "api-web", "render", "production", "HEALTHY", "sys", "-", "2026-08-01T10:01:00+00:00"),
+    ("R02", "kg-1", "kaggle", "production", "REGISTERED", "sys", "-", "2026-08-01T10:02:00+00:00"),
+    ("R03", "kg-2", "kaggle", "staging", "DEGRADED", "u1", "-", "2026-08-01T10:03:00+00:00"),
+    ("R04", "ci-main", "github", "production", "HEALTHY", "u1", "t1", "2026-08-01T10:04:00+00:00"),
+    ("R05", "kg-3", "kaggle", "production", "OFFLINE", "sys", "-", "2026-08-01T10:05:00+00:00"),
+    ("R06", "db-x", "supabase", "staging", "UNKNOWN", "u2", "-", "2026-08-01T10:06:00+00:00"),
+]
+ops.append("new")
+ops.append("call\tlist_resources")  # empty registry
+ops.append("call\tget_kaggle_quota")
+for rid, name, prov, env, st, owner, tenant, now in RSEED:
+    ops.append("\t".join(["res", rid, name, prov, env, st, owner, tenant, now]))
+RESOURCE_ARGS = [[], ["provider=kaggle"], ["provider=render"], ["provider=bogus"], ["environment=staging"],
+                 ["provider=kaggle", "environment=production"], ["limit=2"], ["limit=-1"], ["limit=0"],
+                 ["provider=kaggle", "limit=1"], ["environment="], ["provider="]]
+for args in RESOURCE_ARGS:
+    ops.append("\t".join(["call", "list_resources"] + args))
+for args in [[], ["resource_id=R02"], ["resource_id=R04"], ["resource_id=R99"], ["resource_id="]]:
+    ops.append("\t".join(["call", "get_resource"] + args))
+ops.append("call\tget_kaggle_quota")
+ops.append("call\tget_kaggle_quota\tlimit=1")
 
 with open(os.path.join(HERE, "corpus", "mcp_skeleton.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(ops) + "\n")
