@@ -330,7 +330,7 @@ priv fn replace_newlines_space(s: str) -> str {
     let iter = std.text.chars(s)
     while iter.next() is .Some(ch) {
         if ch == '\n' {
-            std.text.push_char(mut out, ' ')
+            out.push(" ")
         } else {
             std.text.push_char(mut out, ch)
         }
