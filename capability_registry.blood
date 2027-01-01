@@ -3,16 +3,27 @@
 /// In scope (pure results):
 /// - the lifecycle states and the transition table (`_ALLOWED_TRANSITIONS`),
 /// - `register` (duplicate signature and duplicate id are rejected),
-/// - `get`, `find_by_signature`, `transition`, `promote`, `archive`, `delete`.
+/// - `get`, `find_by_signature`, `transition`, `promote`, `archive`, `delete`,
+/// - `list` (filters, `created_at` DESC, LIMIT; a negative limit means every row),
+/// - `record_usage` and `search_for_requirement`, with the float metrics in fixed point (see below).
 ///
-/// Out of this first slice (see README and UPSTREAM_BUGS.md, capability_registry row):
+/// Out of this slice (see README and UPSTREAM_BUGS.md, capability_registry row):
 /// - the JSON-backed fields (`inputs`, `outputs`, `dependencies`, `permissions`, `resource_requirements`,
-///   `verification_strategy`, `provenance`, `activation_metadata`) and the float metrics (`quality_score`,
-///   `success_rate`, `usage_count`, and `record_usage`), which need a Blood JSON/float model first;
-/// - `search_for_requirement` (the ranking uses `quality_score` and `usage_count`, which are float metrics);
-/// - `list` is in this slice: filters, `created_at` DESC (insertion sort; the corpus has unique created_at values),
-///   LIMIT (negative means every row);
+///   `verification_strategy`, `provenance`, `activation_metadata`);
 /// - the SQLite schema, the singleton accessor, and `uuid`/`datetime` defaults (ids and clocks are inputs here).
+///
+/// Float metrics (fixed point, deliberate):
+/// - `quality_score` is kept in thousandths (`quality_milli`), capped at 1000 (Python `MIN(1.0, ...)`);
+///   a negative delta adds nothing (Python `max(0.0, delta)`). The corpus passes the delta in thousandths.
+/// - `success_rate` is not stored. The upstream incremental mean `old + (x - old) / n` equals
+///   `successes / usage_count` exactly, so the port stores `successes` and `usage_count` and derives the rate.
+///   The rate is shown rounded half up to thousandths, which is what the parity harness compares.
+///
+/// Search (`search`) differences, deliberate:
+/// - `requirement` and `signature_hint` are literal, case-insensitive ASCII substrings. Upstream passes them to
+///   SQL `LIKE`, where `%` and `_` act as wildcards (UB-157). The corpus keeps wildcard characters out of these inputs.
+/// - Ties on (usage_count, quality_milli) keep insertion order. SQLite leaves them unordered (UB-158); the driver
+///   resolves them the same way.
 ///
 /// Differences, all deliberate:
 /// - Timestamps are opaque strings passed in as `now` (Python `datetime.now(UTC).isoformat()`).
@@ -62,6 +73,9 @@ pub struct Capability {
     pub updated_at: str,
     pub promoted_at: Option<str>,
     pub archived_at: Option<str>,
+    pub usage_count: i64,
+    pub successes: i64,
+    pub quality_milli: i64,
 }
 
 pub struct CapabilityError {
@@ -469,3 +483,98 @@ pub fn Registry.list(r: Registry, state: str, category: str, tier: str, owner: s
     out
 }
 
+
+priv fn is_live(s: LifecycleState) -> bool {
+    match s {
+        .ACTIVE => true,
+        .MEASURED => true,
+        _ => false,
+    }
+}
+
+/// Success rate in thousandths, rounded half up: round(1000 * successes / usage_count). Zero before the first use.
+pub fn Capability.success_rate_milli(c: Capability) -> i64 {
+    if c.usage_count <= 0 {
+        return 0
+    }
+    (2 * c.successes * 1000 + c.usage_count) / (2 * c.usage_count)
+}
+
+/// Python `CapabilityRegistry.record_usage`, with the quality delta in thousandths. Counts one use, counts a success
+/// when `success`, adds `max(0, quality_delta_milli)` to the quality capped at 1000, and sets `updated_at`.
+/// Unknown ids fail (Python raises `CapabilityStateError`). Returns the updated capability.
+pub fn Registry.record_usage(mut r: Registry, id: str, success: bool, quality_delta_milli: i64, now: str) -> Capability fails { CapabilityError } {
+    let i = index_or_fail(r, id)?
+    let c = r.items[i].clone()
+    let usage = c.usage_count + 1
+    let succ = c.successes
+    if success {
+        succ = succ + 1
+    }
+    let add: i64 = 0
+    if quality_delta_milli > 0 {
+        add = quality_delta_milli
+    }
+    let q = c.quality_milli + add
+    if q > 1000 {
+        q = 1000
+    }
+    let nc = c
+    nc.usage_count = usage
+    nc.successes = succ
+    nc.quality_milli = q
+    nc.updated_at = now.clone()
+    let result = nc.clone()
+    replace_at(mut r, i, nc)
+    result
+}
+
+/// Strictly better search rank: more uses first, then higher quality. Equal keys are not "better" (stable).
+priv fn better(a: Capability, b: Capability) -> bool {
+    if a.usage_count != b.usage_count {
+        return a.usage_count > b.usage_count
+    }
+    a.quality_milli > b.quality_milli
+}
+
+/// Python `search_for_requirement`. Only ACTIVE or MEASURED capabilities match. `signature_hint` is a case-insensitive
+/// substring of the signature (`""` = no filter), `category` an exact match (`""` = no filter), and `requirement` a
+/// case-insensitive substring of the name or the purpose (`""` matches every name). Order: usage_count DESC,
+/// quality_milli DESC, then insertion order (UB-158). LIMIT as in `list`.
+pub fn Registry.search(r: Registry, requirement: str, signature_hint: str, category: str, limit: u64, unlimited: bool) -> Vec<Capability> {
+    let req = requirement.lower()
+    let sig = signature_hint.lower()
+    let matched: Vec<Capability> = []
+    let i: u64 = 0
+    while i < r.items.len() {
+        let c = r.items[i].clone()
+        let ok_sig = sig.is_empty() || c.signature.lower().contains(sig)
+        let ok_cat = category.is_empty() || c.category == category
+        let ok_req = req.is_empty() || c.name.lower().contains(req) || c.purpose.lower().contains(req)
+        if is_live(c.lifecycle_state) && ok_sig && ok_cat && ok_req {
+            matched.push(c)
+        }
+        i = i + 1
+    }
+    let n: u64 = matched.len()
+    let p: u64 = 1
+    while p < n {
+        let j = p
+        while j > 0 && better(matched[j].clone(), matched[j - 1].clone()) {
+            matched.swap(j, j - 1)
+            j -= 1
+        }
+        p = p + 1
+    }
+    let take: u64 = n
+    if !unlimited && limit < n {
+        take = limit
+    }
+    let out: Vec<Capability> = []
+    let k: u64 = 0
+    while k < take {
+        out.push(matched[k].clone())
+        k = k + 1
+    }
+    out
+}

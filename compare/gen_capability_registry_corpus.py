@@ -144,6 +144,33 @@ for _ in range(90):
     limit = _rng.choice([-1, 0, 1, 3, 10, 50])
     ops.append("\t".join(["list", st, cat, tier, owner, tenant, str(limit)]))
 
+# --- metrics section: usage (record_usage) and search (search_for_requirement) on a fresh table.
+# Inputs are ASCII and contain no LIKE wildcards (% and _), see UB-157. Equal (usage_count, quality_score) pairs
+# would make SQLite's order unspecified; the driver reports any such tie on stderr and the corpus must stay clean.
+_mrng = _random.Random(20270104)
+M_STATES = ["ACTIVE", "MEASURED", "IDEA", "BLOCKED"]
+M_CATS = ["tool", "agent", "workflow"]
+ops.append("new")
+M_IDS = [f"M{i:02d}" for i in range(24)]
+for i, cid in enumerate(M_IDS):
+    ops.append("\t".join(["regx", cid, f"msig.{i:02d}", M_STATES[i % 4], "WARM", "-", f"2026-05-01T10:{i:02d}:00+00:00",
+                           M_CATS[i % 3], "sys"]))
+ops.append("usage\tNOPE\t1\t0\t2026-05-02T00:00:00+00:00")  # unknown id -> err
+M_DELTAS = [-200, 0, 50, 100, 300, 600, 1000]
+M_REQS = ["m0", "m1", "purpose", "name-m2", "tool", "ZZZ", "agent", "m"]
+for k in range(260):
+    if _mrng.random() < 0.55:
+        cid = _mrng.choice(M_IDS + ["NOPE"]) if _mrng.random() < 0.05 else _mrng.choice(M_IDS)
+        succ = _mrng.choice(["0", "1"])
+        delta = _mrng.choice(M_DELTAS)
+        ops.append("\t".join(["usage", cid, succ, str(delta), f"2026-05-02T{k // 60 % 24:02d}:{k % 60:02d}:00+00:00"]))
+    else:
+        req = _mrng.choice(M_REQS)
+        sig_hint = _mrng.choice(["~", "~", "msig.", "MSIG.0", "msig.1"])
+        cat = _mrng.choice(["~", "~"] + M_CATS)
+        limit = _mrng.choice([-1, 0, 1, 2, 5, 10])
+        ops.append("\t".join(["search", req, sig_hint, cat, str(limit)]))
+
 with open(os.path.join(HERE, "corpus", "capability_registry.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(ops) + "\n")
 print(f"wrote {len(ops)} ops")
