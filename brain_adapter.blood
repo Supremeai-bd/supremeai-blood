@@ -242,7 +242,7 @@ priv fn write_compact_json_val(mut w: std.json.Writer, v: std.json.Value) {
         .Null => w.null(),
         .Bool { value } => w.bool(value),
         .Number { value } => {
-            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
             match i_opt {
                 .Some(n) => w.i64(n),
                 .None => {
@@ -367,7 +367,7 @@ pub fn write_route_payload(
 
     let ctx: i64 = match context_length {
         .Number { value } => {
-            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
             match i_opt {
                 .Some(n) => n,
                 .None => {
@@ -379,7 +379,7 @@ pub fn write_route_payload(
         .Bool { value } => if value { 1 } else { 0 },
         .Str { value } => {
             let tr = trim_unicode_ws(value)
-            try { std.num.parse_i64(tr)? } catch { std.Malformed { .. } => 0 }
+            try { std.num.parse_i64(tr)? } catch { std.Malformed { .. } => 0 , std.Overflow { .. } => 0 }
         },
         .Null | .List { .. } | .Object { .. } => 0,
     }

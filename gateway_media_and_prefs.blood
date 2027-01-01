@@ -140,7 +140,7 @@ priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
         .Null => w.null(),
         .Bool { value } => w.bool(value),
         .Number { value } => {
-            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
             match i_opt {
                 .Some(n) => w.i64(n),
                 .None => {
@@ -681,7 +681,7 @@ pub fn validate_image_request(prompt: std.json.Value, n_val: std.json.Value) -> 
         .Null => {},
         .Number { value } => {
             // Must be an integer (not float!) in 1..=4
-            let parsed_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            let parsed_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
             match parsed_opt {
                 .Some(iv) => {
                     if iv < 1 || iv > MAX_IMAGES_PER_REQUEST {
@@ -806,6 +806,7 @@ pub fn parse_allowed_chat_ids(raw_env: str) -> AllowedChats {
                     Option.Some(std.num.parse_i64(part)?)
                 } catch {
                     std.Malformed { .. } => Option.None,
+                    std.Overflow { .. } => Option.None,
                 }
                 match parsed {
                     .Some(id) => {
@@ -1009,7 +1010,7 @@ pub fn evaluate_telegram_webhook(
     let chat_id: i64 = match obj_get(chat_val, "id") {
         .Some(idv) => match idv {
             .Number { value } => {
-                let p: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+                let p: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
                 match p {
                     .Some(iv) => iv,
                     .None => return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" },

@@ -32,7 +32,7 @@ priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
 priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
     match obj_get(v, key) {
         .Some(fv) => match fv {
-            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback , std.Overflow { .. } => fallback },
             .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
         },
         .None => fallback,
@@ -49,7 +49,7 @@ priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
         .Null => w.null(),
         .Bool { value } => w.bool(value),
         .Number { value } => {
-            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None , std.Overflow { .. } => Option.None }
             match i_opt {
                 .Some(n) => w.i64(n),
                 .None => {

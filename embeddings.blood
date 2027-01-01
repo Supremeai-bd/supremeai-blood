@@ -201,6 +201,7 @@ pub fn env_positive_int(raw: str, default_val: i64) -> i64 {
         std.num.parse_i64(dstr)?
     } catch {
         std.Malformed { .. } => return default_val,
+        std.Overflow { .. } => return default_val,
     }
     if parsed > 0 { parsed } else { default_val }
 }

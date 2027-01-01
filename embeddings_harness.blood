@@ -34,7 +34,7 @@ priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
     let opt = obj_get(v, key)
     match move opt {
         .Some(fv) => match fv {
-            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback , std.Overflow { .. } => fallback },
             .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
         },
         .None => fallback,
