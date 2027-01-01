@@ -157,6 +157,8 @@ pub struct TaskRecord {
     pub tenant_id: Option<str>,
     pub audit_id: Option<str>,
     pub error: Option<str>,
+    pub resource_id: Option<str>,
+    pub capability_id: Option<str>,
     pub created_sec: u64,
     pub updated_sec: u64,
     pub started_sec: Option<u64>,
@@ -199,6 +201,8 @@ priv fn with_fields(r: TaskRecord, state: TaskState, plan: Vec<str>, artifacts: 
         tenant_id: r.tenant_id.clone(),
         audit_id: r.audit_id.clone(),
         error: error.clone(),
+        resource_id: r.resource_id.clone(),
+        capability_id: r.capability_id.clone(),
         created_sec: r.created_sec,
         updated_sec: updated,
         started_sec: r.started_sec,
@@ -255,6 +259,8 @@ pub fn TaskEngine.submit(e: TaskEngine, task_id: str, goal: str, owner: TaskOwne
         tenant_id: tenant.clone(),
         audit_id: audit.clone(),
         error: .None,
+        resource_id: .None,
+        capability_id: .None,
         created_sec: now,
         updated_sec: now,
         started_sec: .Some(now),
@@ -295,11 +301,54 @@ priv fn readback(r: TaskRecord) -> TaskRecord {
         tenant_id: r.tenant_id.clone(),
         audit_id: r.audit_id.clone(),
         error: r.error.clone(),
+        resource_id: r.resource_id.clone(),
+        capability_id: r.capability_id.clone(),
         created_sec: r.created_sec,
         updated_sec: r.updated_sec,
         started_sec: r.started_sec,
         completed_sec: r.completed_sec,
     }
+}
+
+/// Set optional `capability_id` and `resource_id` links on an existing task (matches SQLite column update / `transition(..., patch=...)`).
+pub fn TaskEngine.set_links(e: TaskEngine, task_id: str, capability_id: Option<str>, resource_id: Option<str>) -> TaskEngine {
+    let out: Vec<TaskRecord> = []
+    let i: u64 = 0
+    while i < e.records.len() {
+        let cur = e.records[i].clone()
+        if cur.task_id == task_id {
+            out.push(TaskRecord {
+                task_id: cur.task_id.clone(),
+                goal: cur.goal.clone(),
+                owner: cur.owner,
+                scope: cur.scope.clone(),
+                state: cur.state,
+                plan: cur.plan.clone(),
+                artifacts: cur.artifacts.clone(),
+                result: cur.result.clone(),
+                verification: cur.verification.clone(),
+                retry_count: cur.retry_count,
+                retry_limit: cur.retry_limit,
+                time_limit_seconds: cur.time_limit_seconds,
+                risk_level: cur.risk_level.clone(),
+                correlation: cur.correlation.clone(),
+                created_by: cur.created_by.clone(),
+                tenant_id: cur.tenant_id.clone(),
+                audit_id: cur.audit_id.clone(),
+                error: cur.error.clone(),
+                resource_id: resource_id.clone(),
+                capability_id: capability_id.clone(),
+                created_sec: cur.created_sec,
+                updated_sec: cur.updated_sec,
+                started_sec: cur.started_sec,
+                completed_sec: cur.completed_sec,
+            })
+        } else {
+            out.push(cur)
+        }
+        i = i + 1
+    }
+    TaskEngine { records: out }
 }
 
 pub fn TaskEngine.get(e: TaskEngine, task_id: str) -> Option<TaskRecord> {

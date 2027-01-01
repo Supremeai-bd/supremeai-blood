@@ -112,23 +112,30 @@ def _current_correlation():
     return _Correlation()
 
 
+# core.contracts.canonical and canonical_status: loaded from upstream files (stdlib only).
+for _name in ("core", "core.contracts"):
+    sys.modules[_name] = types.ModuleType(_name)
+_canon_spec = importlib.util.spec_from_file_location(
+    "core.contracts.canonical", os.path.join(HERE, "..", "reference", "python", "core_contracts", "canonical.py"))
+_CANON = importlib.util.module_from_spec(_canon_spec)
+sys.modules["core.contracts.canonical"] = _CANON
+_canon_spec.loader.exec_module(_CANON)
+
+_cstatus_spec = importlib.util.spec_from_file_location(
+    "core.contracts.canonical_status",
+    os.path.join(HERE, "..", "reference", "python", "core_contracts", "canonical_status.py"),
+)
+_CSTATUS = importlib.util.module_from_spec(_cstatus_spec)
+sys.modules["core.contracts.canonical_status"] = _CSTATUS
+_cstatus_spec.loader.exec_module(_CSTATUS)
+
 for mod_name, attrs in {
-    "adaptive_engine.health_model": {"get_health_aggregator": _inert_getter},
     "adaptive_engine.correlation": {"current_correlation": _current_correlation},
 }.items():
     m = types.ModuleType(mod_name)
     for k, v in attrs.items():
         setattr(m, k, v)
     sys.modules[mod_name] = m
-
-# core.contracts.canonical: the upstream file, loaded by path (stdlib only). Must exist before deployment_tracker.
-_canon_spec = importlib.util.spec_from_file_location(
-    "core.contracts.canonical", os.path.join(HERE, "..", "reference", "python", "core_contracts", "canonical.py"))
-_CANON = importlib.util.module_from_spec(_canon_spec)
-for _name in ("core", "core.contracts"):
-    sys.modules[_name] = types.ModuleType(_name)
-sys.modules["core.contracts.canonical"] = _CANON
-_canon_spec.loader.exec_module(_CANON)
 
 # task_engine imports `core.adaptive_engine.*`: alias them to the same store, and give it an inert correlation context.
 sys.modules["core.adaptive_engine"] = types.ModuleType("core.adaptive_engine")
@@ -152,9 +159,66 @@ sys.modules["core.adaptive_engine.correlation"] = _task_corr
 from adaptive_engine import governance as _gov  # noqa: E402,F401  (upstream, unchanged)
 from adaptive_engine import capability_registry as C  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import resource_registry as R  # noqa: E402  (upstream, unchanged)
+from adaptive_engine import health_model as H  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import deployment_tracker as D  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import task_engine as TE  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import mcp_skeleton as S  # noqa: E402  (upstream, unchanged)
+
+# --- adapter stubs (identical to run_resource_registry_python.py) -------------------------------
+_stubs = types.ModuleType("stubs")
+
+
+class _Common(R.BaseProviderAdapter):
+    async def list_resources(self):
+        return []
+
+    async def get_resource(self):
+        return {}
+
+    async def get_health(self):
+        return {"status": "healthy"}
+
+    async def get_metrics(self):
+        return {}
+
+    async def get_logs(self, *, limit=100, level=None):
+        return []
+
+    async def get_deployment(self):
+        return None
+
+
+class _Full(_Common):
+    async def restart(self):
+        return {"restarted": True}
+
+    async def deploy(self, *, commit_sha=None):
+        return {"deployed": commit_sha or "none"}
+
+    async def rollback(self, *, deployment_id):
+        return {"rolled_back": deployment_id}
+
+
+class _Base(_Common):
+    pass
+
+
+class _Boom(_Full):
+    async def restart(self):
+        raise RuntimeError("boom")
+
+
+_stubs.Full = _Full
+_stubs.Base = _Base
+_stubs.Boom = _Boom
+sys.modules["stubs"] = _stubs
+
+ADAPTER_PATHS = {
+    "FULL": "stubs.Full",
+    "BASE": "stubs.Base",
+    "BOOM": "stubs.Boom",
+    "UNRESOLVED": "stubs.Missing",
+}
 
 CLOCK = {"now": "1970-01-01T00:00:00+00:00"}
 
@@ -256,6 +320,27 @@ def trow(d: dict) -> str:
     ])
 
 
+def hrow(d: dict) -> str:
+    mem = "-" if d["memory_current_mb"] is None else str(int(round(d["memory_current_mb"] * 1000)))
+    return f"{d['resource_id']}|{_value(d['status'])}|{mem}"
+
+
+def render_control_result(op: str, r: dict) -> str:
+    if r.get("ok"):
+        val = json.dumps(r["result"], separators=(",", ":"), sort_keys=True)
+        return f"ok=true op={op} category=observe result=ok:true rid={r['resource_id']} op={r['operation']} val={val}"
+    err = r.get("error", "")
+    if err == "resource_not_found":
+        return f"ok=true op={op} category=observe result=ok:false error=resource_not_found rid={r['resource_id']}"
+    if err == "adapter_not_registered":
+        return f"ok=true op={op} category=observe result=ok:false error=adapter_not_registered provider={_value(r['provider'])}"
+    if err == "not_implemented":
+        return f"ok=true op={op} category=observe result=ok:false error=not_implemented detail={r['detail']}"
+    if err == "adapter_error":
+        return f"ok=true op={op} category=observe result=ok:false error=adapter_error detail={r['detail']}"
+    return f"ok=true op={op} category=observe result=ok:false error=operation_not_supported op={r.get('operation', '')}"
+
+
 def render(op: str, result) -> str:
     """Canonical one-line rendering of what `call` returned or raised."""
     if isinstance(result, BaseException):
@@ -289,6 +374,33 @@ def render(op: str, result) -> str:
         accounts = ";".join(f"{a['resource_id']}|{_value(a['state'])}|{a['name']}" for a in r["accounts"]) or "-"
         return (f"ok=true op={op} category={result['category']} result=accounts_registered={r['accounts_registered']} "
                 f"accounts={accounts}")
+    if op in ("get_metrics", "get_logs"):
+        return render_control_result(op, r)
+    if op == "get_health":
+        if r is None:
+            return f"ok=true op={op} category={result['category']} result=null"
+        if "composite" in r:
+            rows = ";".join(hrow(d) for d in r["resources"]) or "-"
+            return f"ok=true op={op} category={result['category']} result=composite={r['composite']} resources={rows}"
+        if "resource_id" in r:
+            return f"ok=true op={op} category={result['category']} result=snap:{hrow(r)}"
+        val = json.dumps(r, separators=(",", ":"), sort_keys=True)
+        return f"ok=true op={op} category={result['category']} result=live:{val}"
+    if op == "analyze_resource_usage":
+        rows = ";".join(hrow(d) for d in r["top_memory"]) or "-"
+        return f"ok=true op={op} category={result['category']} result=composite_status={r['composite_status']} top_memory={rows}"
+    if op == "trace_dependency":
+        tid = "null" if r["task_id"] is None else r["task_id"]
+        parts = [f"task_id={tid}"]
+        if "task" in r:
+            parts.append(f"task={trow(r['task'])}")
+            if "capability" in r:
+                parts.append(f"capability={'null' if r['capability'] is None else crow(r['capability'])}")
+            if "resource" in r:
+                parts.append(f"resource={'null' if r['resource'] is None else rrow(r['resource'])}")
+                if "deployments" in r:
+                    parts.append(f"deployments={';'.join(drow(d) for d in r['deployments']) or '-'}")
+        return f"ok=true op={op} category={result['category']} result={' '.join(parts)}"
     if op == "forecast_capability":
         sig = "null" if r["signal"] is None else r["signal"]
         return (f"ok=true op={op} category={result['category']} result=forecast:{r['forecast']} "
@@ -315,13 +427,41 @@ def main() -> int:
                        + " act=" + ",".join(m["act"]))
             continue
         if op == "new":
-            # Empty the capability table (the singleton and the skeleton keep the same connection).
+            # Empty all tables (the singletons and the skeleton share the same in-memory SQLite connection).
             _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
             _conn.execute(f"DELETE FROM {R.ResourceRegistry.TABLE}")
+            _conn.execute(f"DELETE FROM {H.HealthAggregator.TABLE}")
             _conn.execute(f"DELETE FROM {D.DeploymentTracker.TABLE}")
             TE.get_task_engine()  # ensures the schema exists before the delete
             _conn.execute(f"DELETE FROM {TE.TaskEngine.TABLE}")
+            sk._resources._adapter_classes.clear()
             INSERTED.clear()
+            out.append("ok")
+            continue
+        if op == "adapter":
+            # adapter <provider> <FULL|BASE|BOOM|UNRESOLVED>
+            _, prov, kind = f
+            sk._resources.register_adapter(R.ProviderKind(prov), ADAPTER_PATHS[kind])
+            out.append("ok")
+            continue
+        if op == "hsnap":
+            # hsnap <resource_id> <status> <mem_milli|-> <captured_at>
+            _, rid, st_raw, mem_raw, ts = f
+            st = H.normalize_health_status(st_raw)
+            mem_mb = None if mem_raw == "-" else int(mem_raw) / 1000.0
+            sk._health.record(H.UnifiedHealth(
+                resource_id=rid, status=st, memory_current_mb=mem_mb, captured_at=ts,
+            ))
+            out.append("ok")
+            continue
+        if op == "tasklink":
+            # tasklink <task_id> <capability_id|-> <resource_id|->
+            _, tid, cid, rid = f
+            _conn.execute(
+                f"UPDATE {TE.TaskEngine.TABLE} SET capability_id = ?, resource_id = ? WHERE task_id = ?",
+                (None if cid == "-" else cid, None if rid == "-" else rid, tid),
+            )
+            _conn.commit()
             out.append("ok")
             continue
         if op == "dep":

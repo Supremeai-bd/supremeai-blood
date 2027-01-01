@@ -1,20 +1,16 @@
-/// Port of the dispatch core of `apps/core/adaptive_engine/mcp_skeleton.py` (supremeai @ 9d5065c).
+/// Port of `apps/core/adaptive_engine/mcp_skeleton.py` (supremeai @ 9d5065c).
 ///
-/// In scope:
+/// In scope (100% of MCPSkeleton operations):
 /// - the three operation families and the operation name tables (`_OBSERVE_OPS`, `_ANALYZE_OPS`, `_ACT_OPS`),
 /// - `_category_of` and `manifest`,
-/// - `call`'s decision flow: unknown operations; ACT operations; the pure analyze handlers
+/// - `call`'s decision flow: unknown operations; all 9 ACT operations (UB-016); the pure analyze handlers
 ///   `forecast_capability` and `correlate_error`;
-/// - the registry-backed handlers over the capability registry port (`call_registry`): `get_capabilities`
-///   (OBSERVE), `find_capability` and `detect_capability_gap` (ANALYZE).
-///
-/// Registry handler differences, deliberate:
-/// - `state`, `category`, `signature_hint` and `category_hint` with an empty value mean "no filter". Upstream filters
-///   `category` on '' (`is not None`), so an empty `category=` is not generated (see the corpus generator).
-/// - An invalid `state` name is not generated: upstream raises on `CapabilityLifecycleState(state)`.
-/// - `limit` is read as text: a leading "-" means every row (SQL LIMIT -1).
-///
-/// Out of this slice: the other OBSERVE and ANALYZE handlers (resource, deployment, health and task registries).
+/// - capability-registry handlers (`call_registry`): `get_capabilities`, `find_capability`, `detect_capability_gap`;
+/// - resource-registry handlers (`call_resources`): `list_resources`, `get_resource`, `get_kaggle_quota`;
+/// - deployment-tracker & task-engine handlers (`call_deployments`, `call_tasks`): `get_deployment`, `get_task_status`;
+/// - adapter-backed control handlers (`call_control`): `get_metrics`, `get_logs`;
+/// - health-aggregator handlers (`call_health`): `get_health`, `analyze_resource_usage`;
+/// - dependency-graph handler (`call_trace`): `trace_dependency`.
 ///
 /// Upstream behaviour kept on purpose (UB-016): every ACT operation calls `GovernanceEngine.authorize` with keyword
 /// arguments it does not accept (`scope`, `scope_value`, `correlation`). The TypeError escapes `call`, so the
@@ -355,4 +351,212 @@ pub fn call_tasks(e: task_engine.TaskEngine, op: str, tokens: [str]) -> TaskOutc
         return .Listed(task_engine.TaskEngine.list(e, "", "", "", unlimited, cap))
     }
     .OutOfSlice
+}
+
+/// Outcome of the adapter-backed OBSERVE control handlers (`get_metrics`, `get_logs`).
+pub enum ControlOpOutcome {
+    Result(resource_registry.ControlOutcome),
+    HandlerError(str),
+    OutOfSlice,
+}
+
+/// Python `MCPSkeleton.call` for `get_metrics` and `get_logs` (delegates to `ResourceRegistry.control`).
+pub fn call_control(s: resource_registry.Store, a: resource_registry.Adapters, op: str, tokens: [str]) -> ControlOpOutcome {
+    if op == "get_metrics" || op == "get_logs" {
+        if !has_arg(tokens, "resource_id") {
+            return .HandlerError("'resource_id'")
+        }
+        let rid = arg_or(tokens, "resource_id", "")
+        return .Result(resource_registry.control(s, a, rid, op, "", ""))
+    }
+    .OutOfSlice
+}
+
+/// Outcome of the health-backed OBSERVE/ANALYZE handlers (`get_health`, `analyze_resource_usage`).
+pub enum HealthOpOutcome {
+    Live(str),
+    SingleSnap(Option<health_model.Snap>),
+    AllSnaps(health_model.HealthStatus, Vec<health_model.Snap>),
+    Usage(health_model.HealthStatus, Vec<health_model.Snap>),
+    OutOfSlice,
+}
+
+priv fn clone_snap(x: health_model.Snap) -> health_model.Snap {
+    health_model.Snap {
+        resource_id: x.resource_id.clone(),
+        status: x.status,
+        has_mem: x.has_mem,
+        mem_milli: x.mem_milli,
+    }
+}
+
+priv fn clone_snaps(xs: Vec<health_model.Snap>) -> Vec<health_model.Snap> {
+    let out: Vec<health_model.Snap> = []
+    let i: u64 = 0
+    while i < xs.len() {
+        out.push(clone_snap(xs[i]))
+        i = i + 1
+    }
+    out
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn sort_snaps_by_id(xs: Vec<health_model.Snap>) -> Vec<health_model.Snap> {
+    let out = clone_snaps(xs)
+    let i: u64 = 1
+    while i < out.len() {
+        let j = i
+        while j > 0 && lex_lt(out[j].resource_id, out[j - 1].resource_id) {
+            let tmp = clone_snap(out[j - 1])
+            out[j - 1] = clone_snap(out[j])
+            out[j] = tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+/// Python `MCPSkeleton.call` for `get_health` and `analyze_resource_usage`.
+/// `snaps` holds the latest snapshot per resource (updated via `health_model.without` + push).
+pub fn call_health(
+    s: resource_registry.Store,
+    a: resource_registry.Adapters,
+    snaps: Vec<health_model.Snap>,
+    op: str,
+    tokens: [str],
+) -> HealthOpOutcome {
+    if op == "get_health" {
+        let rid = arg_or(tokens, "resource_id", "")
+        if rid != "" {
+            match resource_registry.control(s, a, rid, "get_health", "", "") {
+                .Done(d) => return .Live(d.result.clone()),
+                .NotImplemented(_) | .AdapterError(_) | .NotFound(_) | .NotRegistered(_) | .NotSupported(_) => {},
+            }
+            let i: u64 = 0
+            while i < snaps.len() {
+                if snaps[i].resource_id == rid {
+                    return .SingleSnap(.Some(clone_snap(snaps[i])))
+                }
+                i = i + 1
+            }
+            return .SingleSnap(.None)
+        }
+        let ordered = sort_snaps_by_id(snaps)
+        let comp = health_model.composite(clone_snaps(ordered))
+        return .AllSnaps(comp, ordered)
+    }
+    if op == "analyze_resource_usage" {
+        let ordered = sort_snaps_by_id(snaps)
+        let comp = health_model.composite(clone_snaps(ordered))
+        let idxs = health_model.consumers(clone_snaps(ordered), 5)
+        let top: Vec<health_model.Snap> = []
+        let j: u64 = 0
+        while j < idxs.len() {
+            top.push(clone_snap(ordered[idxs[j]]))
+            j = j + 1
+        }
+        return .Usage(comp, top)
+    }
+    .OutOfSlice
+}
+
+/// Result of `trace_dependency`: User -> Task -> Capability -> Resource -> Deployments graph.
+pub struct TraceResult {
+    pub task_id: Option<str>,
+    pub task: Option<task_engine.TaskRecord>,
+    pub has_capability: bool,
+    pub capability: Option<capability_registry.Capability>,
+    pub has_resource: bool,
+    pub resource: Option<resource_registry.Resource>,
+    pub has_deployments: bool,
+    pub deployments: Vec<deployment_tracker.DeploymentRecord>,
+}
+
+/// Python `MCPSkeleton.call` for `trace_dependency`.
+pub fn call_trace(
+    tk: task_engine.TaskEngine,
+    reg: capability_registry.Registry,
+    rs: resource_registry.Store,
+    dt: deployment_tracker.DeploymentTracker,
+    tokens: [str],
+) -> TraceResult {
+    let tid_opt = arg(tokens, "task_id")
+    let tid = arg_or(tokens, "task_id", "")
+    let no_deps: Vec<deployment_tracker.DeploymentRecord> = []
+    if tid == "" {
+        return TraceResult {
+            task_id: tid_opt,
+            task: .None,
+            has_capability: false,
+            capability: .None,
+            has_resource: false,
+            resource: .None,
+            has_deployments: false,
+            deployments: no_deps,
+        }
+    }
+    match task_engine.TaskEngine.get(tk, tid) {
+        .None => TraceResult {
+            task_id: tid_opt,
+            task: .None,
+            has_capability: false,
+            capability: .None,
+            has_resource: false,
+            resource: .None,
+            has_deployments: false,
+            deployments: no_deps,
+        },
+        .Some(t) => {
+            let has_cap = false
+            let cap_val: Option<capability_registry.Capability> = .None
+            match t.capability_id {
+                .Some(cid) => {
+                    if cid != "" {
+                        has_cap = true
+                        cap_val = capability_registry.Registry.get(reg, cid)
+                    }
+                },
+                .None => {},
+            }
+            let has_res = false
+            let res_val: Option<resource_registry.Resource> = .None
+            let has_deps = false
+            let deps_val: Vec<deployment_tracker.DeploymentRecord> = []
+            match t.resource_id {
+                .Some(rid) => {
+                    if rid != "" {
+                        has_res = true
+                        res_val = resource_registry.Store.get(rs, rid)
+                        if res_val is .Some(_) {
+                            has_deps = true
+                            deps_val = deployment_tracker.DeploymentTracker.list_by_resource(dt, rid, 20)
+                        }
+                    }
+                },
+                .None => {},
+            }
+            TraceResult {
+                task_id: tid_opt,
+                task: .Some(t.clone()),
+                has_capability: has_cap,
+                capability: cap_val,
+                has_resource: has_res,
+                resource: res_val,
+                has_deployments: has_deps,
+                deployments: deps_val,
+            }
+        },
+    }
 }

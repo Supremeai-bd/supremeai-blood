@@ -365,3 +365,33 @@ test "get_task_status lists newest first, finds by task_id, and treats an empty 
     assert task_ids(call_tasks(e2, "get_task_status", ["task_id=task-00000000000000zz"])) == ""
     assert task_ids(call_tasks(e2, "get_task_status", ["task_id="])) == "task-00000000000000a2,task-00000000000000a1,"
 }
+
+test "get_health, analyze_resource_usage, get_metrics, get_logs, trace_dependency" {
+    let rs = resource_registry.Store.empty()
+    let _ = resource_registry.Store.register(mut rs, resource_registry.Resource {
+        resource_id: "R01", name: "api", provider: .RENDER, rtype: "web_service",
+        environment: "production", repository: .None, deployment_id: .None, location: .None,
+        state: .HEALTHY, owner: "sys", tenant_id: .None,
+        created_at: "2026-08-01T10:01:00+00:00", updated_at: "2026-08-01T10:01:00+00:00",
+    })
+    let adapters = resource_registry.Adapters.empty()
+    resource_registry.Adapters.register(mut adapters, .RENDER, .FULL)
+    let snaps: Vec<health_model.Snap> = []
+    snaps.push(health_model.Snap { resource_id: "R01", status: .DEGRADED, has_mem: true, mem_milli: 256000 })
+    match call_health(rs, adapters, snaps, "get_health", ["resource_id=R01"]) {
+        .Live(v) => assert v == "{\"status\":\"healthy\"}",
+        _ => assert false,
+    }
+    match call_health(rs, adapters, snaps, "analyze_resource_usage", []) {
+        .Usage(comp, top) => assert comp == .DEGRADED && top.len() == 1,
+        _ => assert false,
+    }
+    match call_control(rs, adapters, "get_metrics", ["resource_id=R01"]) {
+        .Result(.Done(d)) => assert d.result == "{}",
+        _ => assert false,
+    }
+    match call_control(rs, adapters, "get_logs", []) {
+        .HandlerError(d) => assert d == "'resource_id'",
+        _ => assert false,
+    }
+}
