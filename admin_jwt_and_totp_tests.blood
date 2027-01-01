@@ -1,0 +1,21 @@
+namespace admin_jwt_and_totp_tests
+
+test "RFC 7519 HS256 JWT roundtrip and revocation" {
+    let secret = "super-secret-jwt-key-32-bytes-ok"
+    let tok = admin_jwt_and_totp.issue_admin_jwt_deterministic(
+        "admin-1", "root@supremeai.io", "admin", 24, Option.None, 1700000000, "jti-001", secret,
+    )
+    let empty_rev: Vec<str> = []
+    let vr = admin_jwt_and_totp.verify_admin_jwt(tok, secret, 1700000100, empty_rev.view_of(), false)
+    assert vr.ok && vr.email == "root@supremeai.io" && vr.jti == "jti-001"
+
+    let rev_list: Vec<str> = ["jti-001"]
+    let rev = admin_jwt_and_totp.verify_admin_jwt(tok, secret, 1700000100, rev_list.view_of(), false)
+    assert !rev.ok && rev.detail == "Token has been revoked."
+}
+
+test "RFC 6238 TOTP known vector" {
+    assert admin_jwt_and_totp.check_totp("287082", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59)
+    assert admin_jwt_and_totp.check_totp("287082", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 89)
+    assert !admin_jwt_and_totp.check_totp("287082", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 150)
+}

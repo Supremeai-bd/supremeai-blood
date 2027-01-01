@@ -60,6 +60,12 @@ suite chat_streaming_and_discovery compare/corpus/chat_streaming_and_discovery.t
 suite brain_adapter compare/corpus/brain_adapter.txt compare/run_brain_adapter_python.py brain_adapter_harness.main
 suite chat_tool_loop compare/corpus/chat_tool_loop.txt compare/run_chat_tool_loop_python.py chat_tool_loop_harness.main
 suite gateway_media_and_prefs compare/corpus/gateway_media_and_prefs.txt compare/run_gateway_media_and_prefs_python.py gateway_media_and_prefs_harness.main
+suite key_pool compare/corpus/key_pool.txt compare/run_key_pool_python.py key_pool_harness.main
+suite provider_adapters compare/corpus/provider_adapters.txt compare/run_provider_adapters_python.py provider_adapters_harness.main
+suite model_binding_store compare/corpus/model_binding_store.txt compare/run_model_binding_store_python.py model_binding_store_harness.main
+suite passkey_auth compare/corpus/passkey_auth.txt compare/run_passkey_auth_python.py passkey_auth_harness.main
+suite admin_jwt_and_totp compare/corpus/admin_jwt_and_totp.txt compare/run_admin_jwt_and_totp_python.py admin_jwt_and_totp_harness.main
+suite gateway_infra_helpers compare/corpus/gateway_infra_helpers.txt compare/run_gateway_infra_helpers_python.py gateway_infra_helpers_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

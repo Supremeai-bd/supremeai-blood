@@ -1,0 +1,307 @@
+/// Differential parity harness for `provider_adapters.blood` vs
+/// `reference/python/gateway_pkg/service/providers/adapters.py`.
+namespace provider_adapters_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, fallback: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback, std.Overflow { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, fallback: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_opt_f64(v: std.json.Value, key: str) -> Option<f64> {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { Option.Some(std.num.parse_f64(value.text)?) } catch { std.Malformed { .. } => Option.None },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn parse_slot_meta(v: std.json.Value, provider: str, base_url: str, api_key: str, salt: str) -> provider_adapters.SlotMeta {
+    if !v.is_object() {
+        return provider_adapters.SlotMeta {
+            has_slot: false,
+            has_catalog_identity: false,
+            catalog_identity: free_route_policy.RouteIdentity { provider: "", base_url: "", key_hmac_sha256: "" },
+            catalog_valid_until: 0.0,
+            discovered_models: [],
+            unsupported_models: [],
+            preferred_model: Option.None,
+        }
+    }
+    let use_cur_id = get_bool(v, "match_identity", false)
+    let has_id = false
+    let cid = free_route_policy.RouteIdentity { provider: "", base_url: "", key_hmac_sha256: "" }
+    if use_cur_id {
+        match move free_route_policy.credential_identity(provider, base_url, api_key, salt) {
+            .Some(rid) => {
+                has_id = true
+                cid = move rid
+            },
+            .None => {},
+        }
+    }
+    let pref: Option<str> = match obj_get(v, "preferred_model") {
+        .Some(pv) => match pv { .Str { value } => Option.Some(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+    provider_adapters.SlotMeta {
+        has_slot: true,
+        has_catalog_identity: has_id,
+        catalog_identity: move cid,
+        catalog_valid_until: get_f64(v, "catalog_valid_until", 0.0),
+        discovered_models: parse_str_vec(get_val(v, "discovered_models")),
+        unsupported_models: parse_str_vec(get_val(v, "unsupported_models")),
+        preferred_model: move pref,
+    }
+}
+
+priv fn parse_paid(v: std.json.Value) -> Vec<provider_adapters.PaidModel> {
+    let out: Vec<provider_adapters.PaidModel> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                let it = items.get(i)
+                if it.is_object() {
+                    out.push(provider_adapters.PaidModel {
+                        provider: get_str(it, "provider", ""),
+                        model: get_str(it, "model", ""),
+                    })
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "completion_text" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", provider_adapters.completion_text(get_val(req, "data")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "openrouter_headers" {
+        let hdrs: Vec<provider_adapters.HeaderPair> = [
+            provider_adapters.HeaderPair { name: "Content-Type", value: "application/json" },
+        ]
+        provider_adapters.apply_openrouter_headers(
+            mut hdrs,
+            get_str(req, "provider", ""),
+            get_str(req, "openrouter_referer", ""),
+            get_str(req, "render_url", ""),
+            get_str(req, "default_referer", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        for i in 0u64..hdrs.len() {
+            w.field_str(hdrs[i].name, hdrs[i].value)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "mask_host" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("masked", provider_adapters.mask_host(get_str(req, "url", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "normalize_stealth_url" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("url", provider_adapters.normalize_stealth_url(get_str(req, "url", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "has_image_input" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("has_image", provider_adapters.has_image_input(get_val(req, "payload")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "provider_payload" {
+        return provider_adapters.provider_payload_json(
+            get_val(req, "payload"),
+            get_str(req, "provider", ""),
+            get_bool(req, "stream", false),
+        )
+    }
+
+    if op == "cascade_deadline_s" {
+        let d = provider_adapters.cascade_deadline_s(
+            get_opt_f64(req, "explicit"),
+            get_str(req, "env_raw", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("deadline_s", std.text.fmt_f64_fixed_ties_even(d, 2))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "resolve_candidate_models" {
+        let prov = get_str(req, "provider", "")
+        let base = get_str(req, "base_url", "")
+        let key = get_str(req, "api_key", "")
+        let salt = get_str(req, "salt", "")
+        let slot = parse_slot_meta(get_val(req, "slot"), prov, base, key, salt)
+        let paid = parse_paid(get_val(req, "paid_models"))
+        let cands = provider_adapters.resolve_candidate_models(
+            prov, base, key, slot,
+            get_str(req, "client_model", "auto"),
+            get_bool(req, "vision", false),
+            get_str(req, "policy_raw", ""),
+            salt,
+            paid.view_of(),
+            get_f64(req, "now_utc", 1700000000.0),
+            get_f64(req, "now_mono", 100.0),
+        )
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..cands.len() { w.str(cands[i]) }
+        w.end_array()
+        return w.finish()
+    }
+
+    if op == "classify_cascade_step" {
+        let d = provider_adapters.classify_cascade_step(
+            get_i64(req, "status_code", 200),
+            get_val(req, "data"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("action", d.action)
+        w.field_i64("effective_status", d.effective_status)
+        w.field_bool("mark_paid", d.mark_paid)
+        w.field_bool("mark_unsupported", d.mark_unsupported)
+        w.field_bool("zero_remaining_free", d.zero_remaining_free)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

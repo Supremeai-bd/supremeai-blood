@@ -1,0 +1,36 @@
+namespace model_binding_store_tests
+
+fn parse_j(s: str) -> std.json.Value {
+    let r: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(s)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match move r { .Some(v) => move v, .None => std.json.Value.Null }
+}
+
+test "normalize_binding_key and postgres_dsn" {
+    let k1 = model_binding_store.normalize_binding_key(" KEY ", " GROQ_API_KEY_1 ")
+    assert k1.ok && k1.value == "key:GROQ_API_KEY_1"
+
+    let k2 = model_binding_store.normalize_binding_key("bad", "x")
+    assert !k2.ok
+
+    assert model_binding_store.postgres_dsn("", "", "postgresql://u:p@h/db", "") == "postgresql://u:p@h/db"
+    assert model_binding_store.postgres_dsn("/tmp/x.db", "postgres://u:p@h/db", "", "") == ""
+}
+
+test "validate_binding_payload UB-174a bool-as-int and UB-174c empty eligible" {
+    let v1 = model_binding_store.validate_binding_payload(
+        parse_j("{\"provider\":\"groq\",\"models\":[\"m1\",\"m2\"],\"rate_limit_per_min\":true,\"priority\":false}"),
+    )
+    assert v1.ok && v1.binding.has_rate_limit && v1.binding.rate_limit_per_min == 1 && v1.binding.priority == 0
+
+    let st = model_binding_store.new_store()
+    model_binding_store.store_upsert(mut st, v1.binding, "admin")
+    let bm = model_binding_store.store_bound_models(st, "groq", true, [], "")
+    match bm {
+        .Some(ms) => assert ms.len() == 2u64,
+        .None => assert false,
+    }
+}

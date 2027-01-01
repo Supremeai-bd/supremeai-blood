@@ -1,0 +1,405 @@
+/// Parity harness for `admin_jwt_and_totp.blood` vs
+/// `reference/python/gateway_pkg/service/admin_auth.py`.
+namespace admin_jwt_and_totp_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(sv) => match sv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(sv) => match sv { .Str { value } => Option.Some(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(bv) => match bv { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(nv) => match nv {
+            .Number { value } => {
+                let p: Option<i64> = try {
+                    Option.Some(std.num.parse_i64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                    std.Overflow { .. } => Option.None,
+                }
+                match p { .Some(n) => n, .None => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_str_vec(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(lv) => match lv {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn dispatch(line: str) -> str {
+    let req_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move req_opt {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"parse\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "hash_trusted_token" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match admin_jwt_and_totp.hash_trusted_token(get_str(req, "token", "")) {
+            .Some(h) => {
+                w.field_bool("ok", true)
+                w.field_str("hash", h)
+            },
+            .None => {
+                w.field_bool("ok", false)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "cookie_settings" {
+        let cs = admin_jwt_and_totp.get_cookie_secure_settings(get_opt_str(req, "env"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("secure", cs.secure)
+        w.field_str("samesite", cs.samesite)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "get_jwt_secret" {
+        let r = admin_jwt_and_totp.get_jwt_secret(
+            get_str(req, "admin_jwt_secret", ""),
+            get_str(req, "sup_jwt_secret", ""),
+            get_str(req, "jwt_secret", ""),
+            get_str(req, "master_key", ""),
+            get_str(req, "api_signing_secret", ""),
+            get_str(req, "env", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("secret", r.value)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "issue_admin_jwt" {
+        let tok = admin_jwt_and_totp.issue_admin_jwt_deterministic(
+            get_str(req, "uid", ""),
+            get_str(req, "email", ""),
+            get_str(req, "role", "admin"),
+            get_i64(req, "expiry_hours", 24),
+            get_opt_str(req, "tenant_id"),
+            get_i64(req, "now_s", 1700000000),
+            get_str(req, "jti", ""),
+            get_str(req, "secret", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("token", tok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "issue_trusted_browser_jwt" {
+        let tok = admin_jwt_and_totp.issue_trusted_browser_jwt_deterministic(
+            get_str(req, "uid", ""),
+            get_str(req, "email", ""),
+            get_i64(req, "days", 7),
+            get_i64(req, "now_s", 1700000000),
+            get_str(req, "browser_id", ""),
+            get_str(req, "jti", ""),
+            get_str(req, "secret", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("token", tok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "verify_admin_jwt" {
+        let rev = get_str_vec(req, "revoked_jtis")
+        let r = admin_jwt_and_totp.verify_admin_jwt(
+            get_str(req, "token", ""),
+            get_str(req, "secret", ""),
+            get_i64(req, "now_s", 1700000000),
+            rev.view_of(),
+            get_bool(req, "fail_closed_no_redis", false),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("uid", r.uid)
+            w.field_str("email", r.email)
+            w.field_str("role", r.role)
+            w.field_str("type", r.tok_type)
+            w.field_str("jti", r.jti)
+        } else {
+            w.field_bool("crash", r.crash)
+            if !r.crash {
+                w.field_str("detail", r.detail)
+            }
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "is_admin_token" {
+        let env: Vec<keygen.EnvPair> = [
+            keygen.EnvPair { name: "SUPREMEAI_MASTER_KEY", value: get_str(req, "keygen_secret", "") },
+            keygen.EnvPair { name: "ENV", value: "test" },
+        ]
+        let ss = keygen.ServerState {
+            db_error: false,
+            active_session: true,
+            has_api_key_auth: false,
+            api_key_type: "",
+        }
+        let rev = get_str_vec(req, "revoked_jtis")
+        let ok = admin_jwt_and_totp.is_admin_token(
+            get_str(req, "token", ""),
+            get_str(req, "jwt_secret", ""),
+            env,
+            get_i64(req, "now_s", 1700000000),
+            ss,
+            rev.view_of(),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("is_admin", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "verify_trusted_browser_token" {
+        let rev = get_str_vec(req, "revoked_jtis")
+        let hashes = get_str_vec(req, "valid_db_hashes")
+        let res = admin_jwt_and_totp.verify_trusted_browser_token(
+            get_str(req, "token", ""),
+            get_str(req, "secret", ""),
+            get_i64(req, "now_s", 1700000000),
+            rev.view_of(),
+            hashes.view_of(),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        match res {
+            .Some(v) => {
+                w.field_bool("valid", true)
+                w.field_str("email", v.email)
+                w.field_str("jti", v.jti)
+            },
+            .None => {
+                w.field_bool("valid", false)
+            },
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_provisioning_uri" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("uri", admin_jwt_and_totp.build_provisioning_uri(get_str(req, "email", ""), get_str(req, "secret", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "check_totp" {
+        let ok = admin_jwt_and_totp.check_totp(
+            get_str(req, "otp", ""),
+            get_str(req, "base32_secret", ""),
+            get_i64(req, "now_s", 1700000000),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("valid", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "get_admin_emails" {
+        let emails = admin_jwt_and_totp.get_admin_emails(
+            get_str(req, "admin_emails", ""),
+            get_str(req, "admin_email", ""),
+            get_str(req, "login_email", ""),
+            get_str(req, "bootstrap_email", ""),
+            get_opt_str(req, "env"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_array()
+        for i in 0u64..emails.len() {
+            w.str(emails[i])
+        }
+        w.end_array()
+        return w.finish()
+    }
+
+    if op == "primary_admin_email" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str(
+            "email",
+            admin_jwt_and_totp.primary_admin_email(
+                get_str(req, "admin_email", ""),
+                get_str(req, "admin_emails", ""),
+                get_str(req, "login_email", ""),
+            ),
+        )
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "verify_password" {
+        let ok = admin_jwt_and_totp.verify_password_plaintext(
+            get_str(req, "provided", ""),
+            get_str(req, "sup_admin_pass", ""),
+            get_str(req, "admin_pass", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "clean_tenant_id" {
+        let w = std.json.Writer.new()
+        match admin_jwt_and_totp.clean_tenant_id(get_opt_str(req, "value")) {
+            .Some(t) => w.str(t),
+            .None => w.null(),
+        }
+        return w.finish()
+    }
+
+    if op == "require_tenant_admin" {
+        let rev = get_str_vec(req, "revoked_jtis")
+        let r = admin_jwt_and_totp.require_tenant_admin(
+            get_opt_str(req, "authorization"),
+            get_str(req, "secret", ""),
+            get_i64(req, "now_s", 1700000000),
+            rev.view_of(),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("tenant_id", r.tenant_id)
+            w.field_str("email", r.email)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "require_platform_owner" {
+        let rev = get_str_vec(req, "revoked_jtis")
+        let allowed = get_str_vec(req, "allowed_emails")
+        let r = admin_jwt_and_totp.require_platform_owner(
+            get_opt_str(req, "authorization"),
+            get_str(req, "secret", ""),
+            get_i64(req, "now_s", 1700000000),
+            rev.view_of(),
+            allowed.view_of(),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status", r.status)
+        if r.ok {
+            w.field_str("email", r.email)
+        } else {
+            w.field_str("detail", r.detail)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let res = dispatch(line)
+            out.push(res)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

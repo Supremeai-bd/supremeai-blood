@@ -1,0 +1,24 @@
+namespace passkey_auth_tests
+
+test "b64url roundtrip and UB-175a non-alphabet skip" {
+    let sample: Vec<u8> = [0xFBu8, 0xFFu8, 0xFEu8]
+    let enc = passkey_auth.b64url_encode(sample.view_of())
+    assert enc == "-__-"
+    match passkey_auth.b64url_decode("QUJD!@#") {
+        .Some(bs) => assert webauthn_codec.bytes_to_hex(bs) == "414243",
+        .None => assert false,
+    }
+    match passkey_auth.b64url_decode("A") {
+        .Some(_) => assert false,
+        .None => {},
+    }
+}
+
+test "relying_party UB-175b IPv6 split and durable_config UB-175d" {
+    let rp = passkey_auth.relying_party("", "[::1]:8000", true)
+    assert rp.rp_id == "["
+    let rp2 = passkey_auth.relying_party("https://App.Example.COM:8443", "ignored", true)
+    assert rp2.rp_id == "app.example.com"
+    assert passkey_auth.durable_config_valid("https://:pass@demo.supabase.co", "svc-key")
+    assert !passkey_auth.durable_config_valid("https://user:pass@demo.supabase.co", "svc-key")
+}
