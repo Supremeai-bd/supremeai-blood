@@ -1,6 +1,11 @@
 /// Parity harness for the mcp_skeleton port. Script lines (TAB-separated), one output line each:
 ///   manifest                          -> observe=... analyze=... act=...  (sorted, comma-separated)
-///   new                               -> ok (empty capability and resource registries)
+///   new                               -> ok (empty capability, resource and deployment registries)
+///   dep<TAB>ID<TAB>RES<TAB>REPO<TAB>COMMIT|~<TAB>ENV<TAB>TRIGGERED<TAB>SEC -> ok (start, IN_PROGRESS)
+///   depfin<TAB>ID<TAB>STATUS<TAB>HEALTH|~<TAB>ROLLBACK|~<TAB>SEC -> ok (finish; unknown id changes nothing)
+///   call<TAB>get_deployment<TAB>resource_id=R<TAB>limit=N -> ok=true op=get_deployment category=observe result=...
+///                                        rows: ID|RESOURCE|REPOSITORY|COMMIT|ENVIRONMENT|STATUS|HEALTH|ROLLBACK|TRIGGERED|
+///                                        CREATED|UPDATED|COMPLETED (timestamps in epoch seconds), joined by ";" or "-"
 ///   res<TAB>ID<TAB>NAME<TAB>PROVIDER<TAB>ENV<TAB>STATE<TAB>OWNER<TAB>TENANT|-<TAB>NOW -> ok
 ///   call<TAB>list_resources|get_resource|get_kaggle_quota<TAB>K=V... -> ok=true op=... category=observe result=...
 ///                                        rows: ID|NAME|PROVIDER|ENVIRONMENT|STATE|OWNER|TENANT, joined by ";" or "-"
@@ -277,6 +282,75 @@ priv fn render_resources(op: str, move o: mcp_skeleton.ResourceOutcome) -> str {
     }
 }
 
+priv fn dstatus_of(s: str) -> deployment_tracker.DeploymentStatus {
+    match deployment_tracker.DeploymentStatus.parse(s) {
+        .Some(x) => x,
+        .None => .PENDING,
+    }
+}
+
+/// `~` in a script line is None.
+priv fn opt_tilde(move s: str) -> Option<str> {
+    if s == "~" {
+        return .None
+    }
+    .Some(s)
+}
+
+priv fn tilde_text(move o: Option<str>) -> str {
+    match o {
+        .Some(x) => x,
+        .None => "~",
+    }
+}
+
+priv fn op_dep(t: deployment_tracker.DeploymentTracker, f: [str]) -> deployment_tracker.DeploymentTracker {
+    let none_digest: Option<str> = .None
+    let corr: Vec<str> = []
+    deployment_tracker.DeploymentTracker.start(t, f[1].clone(), f[2].clone(), f[3].clone(), opt_tilde(f[4].clone()), none_digest, f[5].clone(), f[6].clone(), corr, unum(f[7].clone()))
+}
+
+priv fn op_depfin(t: deployment_tracker.DeploymentTracker, f: [str]) -> deployment_tracker.DeploymentTracker {
+    let arts: Vec<str> = []
+    deployment_tracker.DeploymentTracker.finish(t, f[1].clone(), dstatus_of(f[2].clone()), opt_tilde(f[3].clone()), opt_tilde(f[4].clone()), arts, unum(f[5].clone()))
+}
+
+/// Deployment row of get_deployment: ID|RESOURCE|REPOSITORY|COMMIT|ENVIRONMENT|STATUS|HEALTH|ROLLBACK|TRIGGERED|CREATED|UPDATED|COMPLETED.
+priv fn drow(r: deployment_tracker.DeploymentRecord) -> str {
+    let st = deployment_tracker.DeploymentStatus.wire(r.status)
+    let done = match r.completed_sec.clone() {
+        .Some(x) => "${x}",
+        .None => "~",
+    }
+    "${r.deployment_id}|${r.resource_id}|${r.repository}|${tilde_text(r.commit_sha.clone())}|${r.environment}|${st}|${tilde_text(r.health_after_deploy.clone())}|${tilde_text(r.rollback_status.clone())}|${r.triggered_by}|${r.created_sec}|${r.updated_sec}|${done}"
+}
+
+priv fn drows_text(v: Vec<deployment_tracker.DeploymentRecord>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        let t = drow(v[i].clone())
+        if i == 0 {
+            acc = t
+        } else {
+            acc = "${acc};${t}"
+        }
+        i = i + 1
+    }
+    acc
+}
+
+priv fn render_deployments(op: str, move o: mcp_skeleton.DeploymentOutcome) -> str {
+    match o {
+        .Listed(rows) => "ok=true op=${op} category=observe result=${drows_text(rows)}",
+        .HandlerError(d) => "ok=false error=handler_error detail=${d} operation=${op}",
+        .OutOfSlice => "out_of_slice op=${op}",
+    }
+}
+
 priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
     match o {
         .Unknown => "ok=false error=unknown_operation operation=${op}",
@@ -290,6 +364,7 @@ priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
 priv fn run(text: str) -> str {
     let reg = capability_registry.Registry.empty()
     let rs = resource_registry.Store.empty()
+    let dt = deployment_tracker.DeploymentTracker.new()
     let out = ""
     for line in text.split("\n") {
         if !line.is_empty() {
@@ -303,9 +378,16 @@ priv fn run(text: str) -> str {
             } else if op == "new" {
                 reg = capability_registry.Registry.empty()
                 rs = resource_registry.Store.empty()
+                dt = deployment_tracker.DeploymentTracker.new()
                 out.push("ok")
             } else if op == "res" {
                 out.push(op_res(mut rs, f))
+            } else if op == "dep" {
+                dt = op_dep(dt, f)
+                out.push("ok")
+            } else if op == "depfin" {
+                dt = op_depfin(dt, f)
+                out.push("ok")
             } else if op == "regx" {
                 out.push(op_regx(mut reg, f) catch { capability_registry.CapabilityError { .. } => "err" })
             } else if op == "usage" {
@@ -316,6 +398,8 @@ priv fn run(text: str) -> str {
                     out.push(render_registry(name.clone(), mcp_skeleton.call_registry(reg, name, tokens_from(move f, 2))))
                 } else if name == "list_resources" || name == "get_resource" || name == "get_kaggle_quota" {
                     out.push(render_resources(name.clone(), mcp_skeleton.call_resources(rs, name, tokens_from(move f, 2))))
+                } else if name == "get_deployment" {
+                    out.push(render_deployments(name.clone(), mcp_skeleton.call_deployments(dt, name, tokens_from(move f, 2))))
                 } else {
                     let o = mcp_skeleton.call(name.clone(), tokens_from(move f, 2))
                     out.push(render(name, o))

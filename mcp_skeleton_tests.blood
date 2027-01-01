@@ -290,3 +290,43 @@ test "get_kaggle_quota lists only the kaggle accounts, and get_resource finds by
     assert resource_ids(call_resources(s, "get_resource", ["resource_id=R2"])) == "R2,"
     assert resource_ids(call_resources(s, "get_resource", ["resource_id=zz"])) == ""
 }
+
+priv fn dep_ids_of(move v: Vec<deployment_tracker.DeploymentRecord>) -> str {
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        acc = "${acc}${v[i].deployment_id},"
+        i = i + 1
+    }
+    acc
+}
+
+priv fn dep_ids(move o: DeploymentOutcome) -> str {
+    match o {
+        .Listed(v) => dep_ids_of(v),
+        _ => "?",
+    }
+}
+
+priv fn dep_error_is(move o: DeploymentOutcome, detail: str) -> bool {
+    match o {
+        .HandlerError(d) => d == detail,
+        _ => false,
+    }
+}
+
+test "get_deployment needs resource_id, lists newest first per resource, and honours LIMIT" {
+    let none_c: Vec<str> = []
+    let none_d: Option<str> = .None
+    let none_s: Option<str> = .None
+    let t = deployment_tracker.DeploymentTracker.new()
+    let t1 = deployment_tracker.DeploymentTracker.start(t, "dep-00000000000000a1", "R1", "owner/api", none_s, none_d, "production", "system", none_c, 100)
+    let none_c2: Vec<str> = []
+    let none_d2: Option<str> = .None
+    let none_s2: Option<str> = .None
+    let t2 = deployment_tracker.DeploymentTracker.start(t1, "dep-00000000000000a2", "R1", "owner/api", none_s2, none_d2, "production", "system", none_c2, 200)
+    assert dep_error_is(call_deployments(t2, "get_deployment", []), "'resource_id'")
+    assert dep_ids(call_deployments(t2, "get_deployment", ["resource_id=R1"])) == "dep-00000000000000a2,dep-00000000000000a1,"
+    assert dep_ids(call_deployments(t2, "get_deployment", ["resource_id=R1", "limit=1"])) == "dep-00000000000000a2,"
+    assert dep_ids(call_deployments(t2, "get_deployment", ["resource_id=R9"])) == ""
+}

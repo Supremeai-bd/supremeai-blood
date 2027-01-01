@@ -3,9 +3,10 @@
 
 The copy is reference/python/adaptive_engine/mcp_skeleton.py. Stubbed here (not under test in this slice):
 - `adaptive_engine._store` (governance's SQLite helpers): a no-op connection, as in the governance driver.
-- The resource registry is the real upstream module on the same in-memory SQLite (list_resources, get_resource,
-  get_kaggle_quota run for real). The deployment and health registries, and `adaptive_engine.correlation.current_correlation`: inert
-  objects. The capability registry is the real upstream module on a real in-memory SQLite table: the
+- The resource and deployment registries are the real upstream modules on the same in-memory SQLite
+  (list_resources, get_resource, get_kaggle_quota and get_deployment run for real). `core.contracts.canonical` is
+  loaded from the upstream file; the deployment module's clock and uuid are fixed by the seed ops. The health registry
+  and `adaptive_engine.correlation.current_correlation` stay inert objects. The capability registry is the real upstream module on a real in-memory SQLite table: the
   registry-backed OBSERVE/ANALYZE handlers (get_capabilities, find_capability, detect_capability_gap) run for real.
 - Ties in search order: the corpus gives every capability a distinct usage_count, so the order is total. The
   driver reports any tie on stderr (UB-158 would make the order depend on SQLite).
@@ -14,6 +15,8 @@ The copy is reference/python/adaptive_engine/mcp_skeleton.py. Stubbed here (not 
 Script lines: see mcp_skeleton_harness.blood. One output line per op.
 """
 import asyncio
+import datetime as _pydt
+import importlib.util
 import json
 import os
 import sqlite3
@@ -109,7 +112,6 @@ def _current_correlation():
 
 
 for mod_name, attrs in {
-    "adaptive_engine.deployment_tracker": {"get_deployment_tracker": _inert_getter},
     "adaptive_engine.health_model": {"get_health_aggregator": _inert_getter},
     "adaptive_engine.correlation": {"current_correlation": _current_correlation},
 }.items():
@@ -118,9 +120,19 @@ for mod_name, attrs in {
         setattr(m, k, v)
     sys.modules[mod_name] = m
 
+# core.contracts.canonical: the upstream file, loaded by path (stdlib only). Must exist before deployment_tracker.
+_canon_spec = importlib.util.spec_from_file_location(
+    "core.contracts.canonical", os.path.join(HERE, "..", "reference", "python", "core_contracts", "canonical.py"))
+_CANON = importlib.util.module_from_spec(_canon_spec)
+for _name in ("core", "core.contracts"):
+    sys.modules[_name] = types.ModuleType(_name)
+sys.modules["core.contracts.canonical"] = _CANON
+_canon_spec.loader.exec_module(_CANON)
+
 from adaptive_engine import governance as _gov  # noqa: E402,F401  (upstream, unchanged)
 from adaptive_engine import capability_registry as C  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import resource_registry as R  # noqa: E402  (upstream, unchanged)
+from adaptive_engine import deployment_tracker as D  # noqa: E402  (upstream, unchanged)
 from adaptive_engine import mcp_skeleton as S  # noqa: E402  (upstream, unchanged)
 
 CLOCK = {"now": "1970-01-01T00:00:00+00:00"}
@@ -138,6 +150,39 @@ class _FakeDatetime:
 
 
 C.datetime = _FakeDatetime
+D.datetime = _FakeDatetime  # deployment records take their created_at / updated_at from the fixed clock
+
+
+class _FakeUUID:
+    def __init__(self, hexs):
+        self.hex = hexs
+
+
+DEP_ID = {"hex": "0" * 32}  # the next deployment id: "dep-" + the first 16 hex of this value
+D.uuid = types.SimpleNamespace(uuid4=lambda: _FakeUUID(DEP_ID["hex"]))
+
+
+def _iso(sec: str) -> str:
+    return _pydt.datetime.fromtimestamp(int(sec), _pydt.timezone.utc).isoformat()
+
+
+def _sec(iso: str) -> int:
+    return int(_pydt.datetime.fromisoformat(iso).timestamp())
+
+
+def _tilde(x) -> str:
+    return "~" if x is None else x
+
+
+def drow(d: dict) -> str:
+    """Deployment row: ID|RESOURCE|REPOSITORY|COMMIT|ENVIRONMENT|STATUS|HEALTH|ROLLBACK|TRIGGERED|CREATED|UPDATED|COMPLETED
+    (timestamps as epoch seconds, ~ for unset). Correlation and artifacts are JSON columns and are not rendered."""
+    completed = "~" if d["completed_at"] is None else str(_sec(d["completed_at"]))
+    return "|".join([
+        d["deployment_id"], d["resource_id"], d["repository"], _tilde(d["commit_sha"]), d["environment"],
+        _value(d["status"]), _tilde(d["health_after_deploy"]), _tilde(d["rollback_status"]), d["triggered_by"],
+        str(_sec(d["created_at"])), str(_sec(d["updated_at"])), completed,
+    ])
 INSERTED: list[str] = []  # capability ids in insertion order since the last `new`
 
 
@@ -198,6 +243,8 @@ def render(op: str, result) -> str:
                 f"candidates={cands} rule={r['rule']}")
     if op == "list_resources":
         return f"ok=true op={op} category={result['category']} result={';'.join(rrow(d) for d in r) or '-'}"
+    if op == "get_deployment":
+        return f"ok=true op={op} category={result['category']} result={';'.join(drow(d) for d in r) or '-'}"
     if op == "get_resource":
         return f"ok=true op={op} category={result['category']} result={'null' if r is None else rrow(r)}"
     if op == "get_kaggle_quota":
@@ -233,7 +280,31 @@ def main() -> int:
             # Empty the capability table (the singleton and the skeleton keep the same connection).
             _conn.execute(f"DELETE FROM {C.CapabilityRegistry.TABLE}")
             _conn.execute(f"DELETE FROM {R.ResourceRegistry.TABLE}")
+            _conn.execute(f"DELETE FROM {D.DeploymentTracker.TABLE}")
             INSERTED.clear()
+            out.append("ok")
+            continue
+        if op == "dep":
+            # dep <id> <resource> <repository> <commit|~> <environment> <triggered_by> <sec>
+            _, did, res, repo, commit, env, trig, sec = f
+            CLOCK["now"] = _iso(sec)
+            DEP_ID["hex"] = did[4:] + "0" * 16
+            sk._deployments.start(
+                resource_id=res, repository=repo, commit_sha=None if commit == "~" else commit,
+                environment=env, triggered_by=trig,
+            )
+            out.append("ok")
+            continue
+        if op == "depfin":
+            # depfin <id> <status> <health|~> <rollback|~> <sec>
+            _, did, st, health, rollback, sec = f
+            CLOCK["now"] = _iso(sec)
+            sk._deployments.finish(
+                did, status=D.DeploymentStatus(st),
+                health_after_deploy=None if health == "~" else health,
+                rollback_status=None if rollback == "~" else rollback,
+                artifacts=[],
+            )
             out.append("ok")
             continue
         if op == "res":
