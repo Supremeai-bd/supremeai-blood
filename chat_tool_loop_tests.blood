@@ -1,0 +1,54 @@
+namespace chat_tool_loop_tests
+
+test "should_run_tool_loop respects kill-switch, explicit opt-in, and factual auto-mode" {
+    try {
+        let g = web_grounding.WebGrounder.new()?
+        let b_fact = try {
+            std.json.Value.parse("{\"messages\":[{\"role\":\"user\",\"content\":\"Who invented the transistor?\"}]}")?
+        } catch {
+            std.json.Bad { .. } => { assert false; std.json.Value.Null },
+        }
+        assert chat_tool_loop.should_run_tool_loop(g, b_fact, "1")
+        assert !chat_tool_loop.should_run_tool_loop(g, b_fact, "0")
+
+        let b_fresh = try {
+            std.json.Value.parse("{\"messages\":[{\"role\":\"user\",\"content\":\"What is the current GDP of Bangladesh in 2026?\"}]}")?
+        } catch {
+            std.json.Bad { .. } => { assert false; std.json.Value.Null },
+        }
+        // classify_query returns "fresh", NOT "factual"
+        assert !chat_tool_loop.should_run_tool_loop(g, b_fresh, "1")
+
+        let b_hi = try {
+            std.json.Value.parse("{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}")?
+        } catch {
+            std.json.Bad { .. } => { assert false; std.json.Value.Null },
+        }
+        assert !chat_tool_loop.should_run_tool_loop(g, b_hi, "1")
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "gate_tool_call enforces allowlist and tool_schema_gate" {
+    let g1 = chat_tool_loop.gate_tool_call("exec_shell", "{\"cmd\":\"ls\"}")
+    assert !g1.allowed && g1.receipt_status == "blocked"
+
+    let g2 = chat_tool_loop.gate_tool_call("web_search", "{\"query\":\"supremeai\",\"max_results\":3}")
+    assert g2.allowed
+
+    let g3 = chat_tool_loop.gate_tool_call("web_search", "{\"query\":\"supremeai\",\"max_results\":99}")
+    assert !g3.allowed && g3.receipt_detail.starts_with("schema gate:")
+}
+
+test "completion_to_sse_chunks reproduces UB-169a created=0 coercion" {
+    let fb = try {
+        std.json.Value.parse("{\"created\":0,\"choices\":[{\"message\":{\"content\":\"ok\"}}]}")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    let w = std.json.Writer.new()
+    chat_tool_loop.write_completion_to_sse_chunks(mut w, fb)
+    let js = w.finish()
+    assert js.contains("\"created\":1") && js.contains("\"finish_reason\":\"stop\"")
+}

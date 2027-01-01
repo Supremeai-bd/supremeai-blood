@@ -1,0 +1,755 @@
+/// Pure Blood port of `apps/gateway/service/chat_tool_loop.py`
+/// (commit `9d5065c`, vendored verbatim under
+/// `reference/python/gateway_pkg/service/chat_tool_loop.py`).
+///
+/// Composes `web_grounding.WebGrounder` (for `should_run_tool_loop`) and
+/// `tool_schema_gate.validate_tool_arguments_json` (for fail-closed argument
+/// validation). Network/thread I/O (`_web_search_handler`, `_open_url_handler`,
+/// `upstream_once`) stays outside Blood and is supplied as scripted outcomes
+/// to `simulate_tool_loop`.
+///
+/// Faithfully reproduces upstream bugs documented as `UB-169`:
+/// - `completion_to_sse_chunks` coerces `created: 0` to `1` (`int(x or 0) or 1`).
+/// - `extract_tool_calls` is all-or-nothing: a single malformed entry in
+///   `tool_calls` drops all valid sibling entries in the same turn.
+/// - `run_server_tool_loop` still executes tools and appends `assistant`/`tool`
+///   messages on the final iteration (`iteration == max_iterations - 1`) even
+///   though no subsequent upstream round-trip will occur.
+namespace chat_tool_loop
+
+pub const MAX_TOOL_ITERATIONS: i64 = 3
+pub const MAX_TOOL_CALLS_PER_TURN: i64 = 4
+pub const MAX_RESULT_CHARS: u64 = 4000
+
+pub const WEB_SEARCH_PARAMS_JSON: str = "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"max_results\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":5}},\"required\":[\"query\"]}"
+pub const OPEN_URL_PARAMS_JSON: str = "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}"
+
+pub const WEB_SEARCH_DESC: str = "Search the web for fresh/current information. Returns top results as data (title/url/snippet). Cite only URLs returned here."
+pub const OPEN_URL_DESC: str = "Fetch the readable content of one public http(s) page (SSRF-protected). Returns title/content/links as data."
+
+pub struct GateDecision {
+    pub allowed: bool,
+    pub error: str,
+    pub receipt_status: str,
+    pub receipt_detail: str,
+    pub json_syntax_error: bool,
+}
+
+pub struct ToolLoopSummary {
+    pub iterations: i64,
+    pub executed: Vec<str>,
+    pub receipt_statuses: Vec<str>,
+    pub receipt_executors: Vec<str>,
+    pub final_message_count: i64,
+    pub server_side: bool,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn trim_unicode_ws(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    for ch in std.text.chars(s) {
+        let cl = char_utf8_len(ch)
+        if !std.text.is_whitespace(ch) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    for ch in std.text.chars(s) {
+        let cl = char_utf8_len(ch)
+        if !std.text.is_whitespace(ch) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn take_chars(s: str, max_chars: u64) -> str {
+    let bs: [u8] = s
+    let count: u64 = 0
+    let pos: u64 = 0
+    for ch in std.text.chars(s) {
+        if count >= max_chars {
+            return slice_utf8(bs, 0, pos)
+        }
+        pos = pos + char_utf8_len(ch)
+        count = count + 1
+    }
+    s.clone()
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in std.text.chars(s) {
+        n = n + 1
+    }
+    n
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn py_bool(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => value.text != "0" && value.text != "0.0" && value.text != "-0" && value.text != "-0.0",
+        .Str { value } => value.len() > 0,
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+// ========================================================================= //
+// 1. openai_tool_schemas
+// ========================================================================= //
+
+/// Port of `chat_tool_loop.openai_tool_schemas()`, written into `w`.
+pub fn write_openai_tool_schemas(mut w: std.json.Writer) {
+    w.begin_array()
+
+    // web_search
+    w.begin_object()
+    w.field_str("type", "function")
+    w.key("function")
+    w.begin_object()
+    w.field_str("name", "web_search")
+    w.field_str("description", WEB_SEARCH_DESC)
+    w.key("parameters")
+    w.begin_object()
+    w.field_str("type", "object")
+    w.key("properties")
+    w.begin_object()
+    w.key("query")
+    w.begin_object()
+    w.field_str("type", "string")
+    w.end_object()
+    w.key("max_results")
+    w.begin_object()
+    w.field_str("type", "integer")
+    w.field_i64("minimum", 1)
+    w.field_i64("maximum", 5)
+    w.end_object()
+    w.end_object()
+    w.key("required")
+    w.begin_array()
+    w.str("query")
+    w.end_array()
+    w.end_object()
+    w.end_object()
+    w.end_object()
+
+    // open_url
+    w.begin_object()
+    w.field_str("type", "function")
+    w.key("function")
+    w.begin_object()
+    w.field_str("name", "open_url")
+    w.field_str("description", OPEN_URL_DESC)
+    w.key("parameters")
+    w.begin_object()
+    w.field_str("type", "object")
+    w.key("properties")
+    w.begin_object()
+    w.key("url")
+    w.begin_object()
+    w.field_str("type", "string")
+    w.end_object()
+    w.end_object()
+    w.key("required")
+    w.begin_array()
+    w.str("url")
+    w.end_array()
+    w.end_object()
+    w.end_object()
+    w.end_object()
+
+    w.end_array()
+}
+
+// ========================================================================= //
+// 2. should_run_tool_loop (composes web_grounding.WebGrounder)
+// ========================================================================= //
+
+/// Port of `chat_tool_loop.should_run_tool_loop(body)`.
+/// `auto_tools_env`: value of `SUPREMEAI_AUTO_TOOLS` (default `"1"` when unset).
+pub fn should_run_tool_loop(
+    grounder: web_grounding.WebGrounder,
+    body: std.json.Value,
+    auto_tools_env: str,
+) -> bool {
+    if !body.is_object() {
+        return false
+    }
+    let exec_tools = match obj_get(body, "execute_tools") {
+        .Some(v) => py_bool(v),
+        .None => false,
+    }
+    let env_norm = std.text.lower(trim_unicode_ws(auto_tools_env))
+    if env_norm == "0" || env_norm == "false" || env_norm == "off" {
+        return exec_tools
+    }
+    if exec_tools {
+        return true
+    }
+    let msgs = match obj_get(body, "messages") {
+        .Some(v) => move v,
+        .None => return false,
+    }
+    match msgs {
+        .List { items } => {
+            let i = items.len()
+            while i > 0 {
+                i = i - 1
+                if items.get(i).is_object() {
+                    let is_user = match obj_get(items.get(i), "role") {
+                        .Some(rv) => match rv {
+                            .Str { value } => value == "user",
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                        },
+                        .None => false,
+                    }
+                    if is_user {
+                        return match obj_get(items.get(i), "content") {
+                            .Some(cv) => match cv {
+                                .Str { value } => match grounder.classify_query(value) {
+                                    .Some(cls) => cls == "factual",
+                                    .None => false,
+                                },
+                                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                            },
+                            .None => false,
+                        }
+                    }
+                }
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+    }
+}
+
+// ========================================================================= //
+// 3. extract_tool_calls (reproduces UB-169b all-or-nothing rejection)
+// ========================================================================= //
+
+priv fn is_valid_tool_call(call: std.json.Value) -> bool {
+    if !call.is_object() {
+        return false
+    }
+    let id_ok = match obj_get(call, "id") {
+        .Some(v) => match v {
+            .Str { value } => trim_unicode_ws(value).len() > 0,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !id_ok {
+        return false
+    }
+    let type_ok = match obj_get(call, "type") {
+        .Some(v) => match v {
+            .Str { value } => value == "function",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !type_ok {
+        return false
+    }
+    let fn_obj = match obj_get(call, "function") {
+        .Some(v) => if v.is_object() { move v } else { return false },
+        .None => return false,
+    }
+    let name_ok = match obj_get(fn_obj, "name") {
+        .Some(v) => match v {
+            .Str { value } => trim_unicode_ws(value).len() > 0,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !name_ok {
+        return false
+    }
+    match obj_get(fn_obj, "arguments") {
+        .Some(v) => v.is_str(),
+        .None => false,
+    }
+}
+
+/// Port of `chat_tool_loop.extract_tool_calls(response_body)`.
+pub fn extract_tool_calls(response_body: std.json.Value) -> Vec<std.json.Value> {
+    let empty: Vec<std.json.Value> = []
+    if !response_body.is_object() {
+        return empty
+    }
+    let choices = match obj_get(response_body, "choices") {
+        .Some(v) => move v,
+        .None => return empty,
+    }
+    let first_choice = match choices {
+        .List { items } => {
+            if items.len() == 0 || !items.get(0).is_object() {
+                return empty
+            }
+            items.get(0).clone()
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return empty,
+    }
+    let msg = match obj_get(first_choice, "message") {
+        .Some(v) => if v.is_object() { move v } else { return empty },
+        .None => return empty,
+    }
+    let calls = match obj_get(msg, "tool_calls") {
+        .Some(v) => move v,
+        .None => return empty,
+    }
+    match calls {
+        .List { items } => {
+            if items.len() == 0 {
+                return empty
+            }
+            let valid: Vec<std.json.Value> = []
+            for i in 0u64..items.len() {
+                if !is_valid_tool_call(items.get(i)) {
+                    return []
+                }
+                valid.push(items.get(i).clone())
+            }
+            valid
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => empty,
+    }
+}
+
+// ========================================================================= //
+// 4. truncate_json
+// ========================================================================= //
+
+/// Port of `chat_tool_loop._truncate_json(result)` written directly into `w`.
+pub fn write_truncated_json(mut w: std.json.Writer, result: std.json.Value) {
+    match result {
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                match values.get(i) {
+                    .Str { value } => {
+                        if char_len(value) > 1000 {
+                            let cut = take_chars(value, 1000)
+                            w.str("${cut}…[truncated]")
+                        } else {
+                            w.str(value)
+                        }
+                    },
+                    .List { items } => {
+                        w.begin_array()
+                        let cap = if items.len() > 8 { 8 } else { items.len() }
+                        for j in 0u64..cap {
+                            write_json_val(mut w, items.get(j))
+                        }
+                        w.end_array()
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Object { .. } => {
+                        write_json_val(mut w, values.get(i))
+                    },
+                }
+            }
+            w.end_object()
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+            write_json_val(mut w, result)
+        },
+    }
+}
+
+// ========================================================================= //
+// 5. gate_tool_call (allowlist + JSON parse + tool_schema_gate)
+// ========================================================================= //
+
+/// Pure server-side allowlist + JSON + schema-gate portion of
+/// `chat_tool_loop._execute_tool_call_with_receipt`.
+pub fn gate_tool_call(name: str, arguments_json: str) -> GateDecision {
+    let schema_json = if name == "web_search" {
+        WEB_SEARCH_PARAMS_JSON
+    } else if name == "open_url" {
+        OPEN_URL_PARAMS_JSON
+    } else {
+        return GateDecision {
+            allowed: false,
+            error: "tool '${name}' is not allowlisted for server-side execution",
+            receipt_status: "blocked",
+            receipt_detail: "tool is not allowlisted for server-side execution",
+            json_syntax_error: false,
+        }
+    }
+
+    let trimmed = trim_unicode_ws(arguments_json)
+    let raw_json = if trimmed.len() > 0 { arguments_json.clone() } else { "{}" }
+    let parsed_opt: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(raw_json)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let parsed = match move parsed_opt {
+        .Some(v) => move v,
+        .None => return GateDecision {
+            allowed: false,
+            error: "invalid tool arguments:",
+            receipt_status: "blocked",
+            receipt_detail: "invalid tool arguments",
+            json_syntax_error: true,
+        },
+    }
+    if !parsed.is_object() {
+        return GateDecision {
+            allowed: false,
+            error: "invalid tool arguments: must be a JSON object",
+            receipt_status: "blocked",
+            receipt_detail: "invalid tool arguments: must be a JSON object",
+            json_syntax_error: false,
+        }
+    }
+    match tool_schema_gate.validate_tool_arguments_json(schema_json, raw_json) {
+        .Some(err) => GateDecision {
+            allowed: false,
+            error: "invalid tool arguments: ${err}",
+            receipt_status: "blocked",
+            receipt_detail: "schema gate: ${err}",
+            json_syntax_error: false,
+        },
+        .None => GateDecision {
+            allowed: true,
+            error: "",
+            receipt_status: "completed",
+            receipt_detail: "",
+            json_syntax_error: false,
+        },
+    }
+}
+
+// ========================================================================= //
+// 6. completion_to_sse_chunks (reproduces UB-169a created=0 -> 1)
+// ========================================================================= //
+
+priv fn write_one_sse_chunk(
+    mut w: std.json.Writer,
+    chunk_id: str,
+    created: i64,
+    model: str,
+    delta_kind: i64, // 0=role, 1=content, 2=tool_calls, 3=empty
+    content_str: str,
+    tool_calls_val: std.json.Value,
+    has_finish: bool,
+    finish: str,
+) {
+    w.begin_object()
+    w.field_str("id", chunk_id)
+    w.field_str("object", "chat.completion.chunk")
+    w.field_i64("created", created)
+    w.field_str("model", model)
+    w.key("choices")
+    w.begin_array()
+    w.begin_object()
+    w.field_i64("index", 0)
+    w.key("delta")
+    w.begin_object()
+    if delta_kind == 0 {
+        w.field_str("role", "assistant")
+        w.field_str("content", "")
+    } else if delta_kind == 1 {
+        w.field_str("content", content_str)
+    } else if delta_kind == 2 {
+        w.key("tool_calls")
+        write_json_val(mut w, tool_calls_val)
+    }
+    w.end_object()
+    if has_finish {
+        w.field_str("finish_reason", finish)
+    } else {
+        w.key("finish_reason")
+        w.null()
+    }
+    w.end_object()
+    w.end_array()
+    w.end_object()
+}
+
+/// Port of `chat_tool_loop.completion_to_sse_chunks(final_body)` written into `w`.
+pub fn write_completion_to_sse_chunks(mut w: std.json.Writer, final_body: std.json.Value) {
+    let created_raw: i64 = match obj_get(final_body, "created") {
+        .Some(v) => match v {
+            .Number { value } => {
+                let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+                match i_opt {
+                    .Some(n) => n,
+                    .None => {
+                        let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                        f.trunc().to_i64()
+                    },
+                }
+            },
+            .Bool { value } => if value { 1 } else { 0 },
+            .Null | .Str { .. } | .List { .. } | .Object { .. } => 0,
+        },
+        .None => 0,
+    }
+    // UB-169a: `int(final_body.get("created") or 0) or 1`
+    let created = if created_raw == 0 { 1 } else { created_raw }
+
+    let model = match obj_get(final_body, "model") {
+        .Some(v) => match v {
+            .Str { value } => if value.len() > 0 { value.clone() } else { "supremeai" },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "supremeai",
+        },
+        .None => "supremeai",
+    }
+    let chunk_id = match obj_get(final_body, "id") {
+        .Some(v) => match v {
+            .Str { value } => if value.len() > 0 { value.clone() } else { "chatcmpl-toolloop" },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "chatcmpl-toolloop",
+        },
+        .None => "chatcmpl-toolloop",
+    }
+
+    let first_choice = match obj_get(final_body, "choices") {
+        .Some(cv) => match cv {
+            .List { items } => if items.len() > 0 && items.get(0).is_object() {
+                items.get(0).clone()
+            } else {
+                std.json.Value.Null
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => std.json.Value.Null,
+        },
+        .None => std.json.Value.Null,
+    }
+    let message = match obj_get(first_choice, "message") {
+        .Some(mv) => if mv.is_object() { move mv } else { std.json.Value.Null },
+        .None => std.json.Value.Null,
+    }
+    let finish = match obj_get(first_choice, "finish_reason") {
+        .Some(fv) => match fv {
+            .Str { value } => if value.len() > 0 { value.clone() } else { "stop" },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "stop",
+        },
+        .None => "stop",
+    }
+
+    w.begin_array()
+    write_one_sse_chunk(mut w, chunk_id, created, model, 0, "", std.json.Value.Null, false, "")
+    match obj_get(message, "content") {
+        .Some(cv) => match cv {
+            .Str { value } => {
+                if value.len() > 0 {
+                    write_one_sse_chunk(mut w, chunk_id, created, model, 1, value, std.json.Value.Null, false, "")
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    match obj_get(message, "tool_calls") {
+        .Some(tv) => match tv {
+            .List { items } => {
+                if items.len() > 0 {
+                    write_one_sse_chunk(mut w, chunk_id, created, model, 2, "", tv, false, "")
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    write_one_sse_chunk(mut w, chunk_id, created, model, 3, "", std.json.Value.Null, true, finish)
+    w.end_array()
+}
+
+// ========================================================================= //
+// 7. Pure deterministic simulation of run_server_tool_loop
+// ========================================================================= //
+
+priv fn tool_call_name_and_args(call: std.json.Value) -> (str, str) {
+    let fn_obj = match obj_get(call, "function") {
+        .Some(v) => move v,
+        .None => return ("", ""),
+    }
+    let name = match obj_get(fn_obj, "name") {
+        .Some(v) => match v { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+        .None => "",
+    }
+    let args = match obj_get(fn_obj, "arguments") {
+        .Some(v) => match v { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+        .None => "",
+    }
+    (name, args)
+}
+
+/// Pure simulation of `chat_tool_loop.run_server_tool_loop` over scripted
+/// upstream responses (`upstream_responses: List<Object>`) and scripted tool
+/// handler outcome statuses (`tool_outcomes: List<String>`, where each entry
+/// is `"completed"` or `"failed"`).
+pub fn simulate_tool_loop(
+    initial_msg_count: i64,
+    has_messages_list: bool,
+    upstream_responses: std.json.Value,
+    tool_outcomes: Vec<str>,
+    max_iterations: i64,
+) -> ToolLoopSummary {
+    if !has_messages_list {
+        return ToolLoopSummary {
+            iterations: 0,
+            executed: [],
+            receipt_statuses: [],
+            receipt_executors: [],
+            final_message_count: initial_msg_count,
+            server_side: true,
+        }
+    }
+    let executed: Vec<str> = []
+    let receipt_statuses: Vec<str> = []
+    let receipt_executors: Vec<str> = []
+    let remaining_calls = MAX_TOOL_CALLS_PER_TURN
+    let iterations_used: i64 = 0
+    let msg_count = initial_msg_count
+    let tool_outcome_idx: u64 = 0
+    let max_it = if max_iterations < 1 { 1 } else { max_iterations }
+
+    for it in 0i64..max_it {
+        iterations_used = it + 1
+        let resp = match upstream_responses {
+            .List { items } => {
+                if it.to_u64() < items.len() {
+                    items.get(it.to_u64()).clone()
+                } else {
+                    std.json.Value.Null
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => std.json.Value.Null,
+        }
+        let calls = extract_tool_calls(resp)
+        if calls.len() == 0 {
+            break
+        }
+        if calls.len().to_i64() > remaining_calls {
+            for c in 0u64..calls.len() {
+                receipt_statuses.push("queued")
+                receipt_executors.push("client")
+            }
+            break
+        }
+        // Append assistant message
+        msg_count = msg_count + 1
+        for c in 0u64..calls.len() {
+            let (name, args) = tool_call_name_and_args(calls[c])
+            let gate = gate_tool_call(name, args)
+            executed.push(name.clone())
+            if !gate.allowed {
+                receipt_statuses.push("blocked")
+                receipt_executors.push("gateway")
+            } else {
+                let st = if tool_outcome_idx < tool_outcomes.len() {
+                    tool_outcomes[tool_outcome_idx].clone()
+                } else {
+                    "completed"
+                }
+                tool_outcome_idx = tool_outcome_idx + 1
+                receipt_statuses.push(move st)
+                receipt_executors.push("gateway")
+            }
+            remaining_calls = remaining_calls - 1
+            // Append tool result message (even on final iteration — UB-169c!)
+            msg_count = msg_count + 1
+        }
+    }
+
+    ToolLoopSummary {
+        iterations: iterations_used,
+        executed,
+        receipt_statuses,
+        receipt_executors,
+        final_message_count: msg_count,
+        server_side: true,
+    }
+}

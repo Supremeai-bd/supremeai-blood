@@ -1,0 +1,240 @@
+/// Differential parity harness for `chat_tool_loop.blood` vs
+/// `reference/python/gateway_pkg/service/chat_tool_loop.py`.
+namespace chat_tool_loop_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) {
+        .Some(x) => move x,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn parse_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+priv fn dispatch(grounder: web_grounding.WebGrounder, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "openai_tool_schemas" {
+        let w = std.json.Writer.new()
+        chat_tool_loop.write_openai_tool_schemas(mut w)
+        return w.finish()
+    }
+
+    if op == "should_run_tool_loop" {
+        let ok = chat_tool_loop.should_run_tool_loop(
+            grounder,
+            get_val(req, "body"),
+            get_str(req, "auto_tools_env", "1"),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("should_run", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "extract_tool_calls" {
+        let calls = chat_tool_loop.extract_tool_calls(get_val(req, "response_body"))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("calls")
+        w.begin_array()
+        for i in 0u64..calls.len() {
+            write_json_val(mut w, calls[i])
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "truncate_json" {
+        let w = std.json.Writer.new()
+        chat_tool_loop.write_truncated_json(mut w, get_val(req, "result"))
+        return w.finish()
+    }
+
+    if op == "gate_tool_call" {
+        let r = chat_tool_loop.gate_tool_call(
+            get_str(req, "name", ""),
+            get_str(req, "arguments_json", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("allowed", r.allowed)
+        w.field_bool("json_syntax_error", r.json_syntax_error)
+        w.field_str("error", r.error)
+        w.field_str("receipt_status", r.receipt_status)
+        w.field_str("receipt_detail", r.receipt_detail)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "completion_to_sse_chunks" {
+        let w = std.json.Writer.new()
+        chat_tool_loop.write_completion_to_sse_chunks(mut w, get_val(req, "final_body"))
+        return w.finish()
+    }
+
+    if op == "simulate_tool_loop" {
+        let body = get_val(req, "body")
+        let msgs_val = match obj_get(body, "messages") {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let (has_list, init_len): (bool, i64) = match msgs_val {
+            .List { items } => (true, items.len().to_i64()),
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => (false, 0),
+        }
+        let r = chat_tool_loop.simulate_tool_loop(
+            init_len,
+            has_list,
+            get_val(req, "upstream_responses"),
+            parse_str_vec(get_val(req, "tool_outcomes")),
+            get_i64(req, "max_iterations", chat_tool_loop.MAX_TOOL_ITERATIONS),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_i64("iterations", r.iterations)
+        w.key("executed")
+        w.begin_array()
+        for i in 0u64..r.executed.len() { w.str(r.executed[i]) }
+        w.end_array()
+        w.key("receipt_statuses")
+        w.begin_array()
+        for i in 0u64..r.receipt_statuses.len() { w.str(r.receipt_statuses[i]) }
+        w.end_array()
+        w.key("receipt_executors")
+        w.begin_array()
+        for i in 0u64..r.receipt_executors.len() { w.str(r.receipt_executors[i]) }
+        w.end_array()
+        w.field_i64("final_message_count", r.final_message_count)
+        w.field_bool("server_side", r.server_side)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    let grounder = try {
+        web_grounding.WebGrounder.new()?
+    } catch {
+        regex.Refused { .. } => {
+            std.io.println("{\"error\":\"regex_init_failed\"}")
+            return
+        },
+    }
+    let buf = std.io.BufReader.new(std.io.stdin())
+    loop {
+        let line: str = ""
+        let n = try {
+            buf.read_line(mut line)?
+        } catch {
+            std.os.Errno { .. } => 0,
+            std.Malformed { .. } => 0,
+        }
+        if n == 0 {
+            break
+        }
+        let trimmed = std.text.trim_ascii(line)
+        if trimmed.len() == 0 {
+            continue
+        }
+        std.io.println(dispatch(grounder, trimmed))
+    }
+}

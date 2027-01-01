@@ -1,0 +1,46 @@
+namespace attachments_tests
+
+test "decode_attachment_data handles plain base64, data URL, whitespace, and UB-166a case sensitivity" {
+    let r1 = attachments.decode_attachment_data("aGVs\nbG8=")
+    assert r1.ok && r1.bytes.len() == 5
+
+    let r2 = attachments.decode_attachment_data("data:text/plain;base64,aGk=")
+    assert r2.ok && r2.bytes.len() == 2
+
+    // UB-166a: uppercase DATA: not stripped
+    let r3 = attachments.decode_attachment_data("DATA:text/plain;base64,aGk=")
+    assert !r3.ok && r3.error == "attachment data is not valid base64"
+
+    let r4 = attachments.decode_attachment_data("data:text/plain;base64")
+    assert !r4.ok && r4.error == "malformed data URL in attachment"
+}
+
+test "image_magic_matches validates formats and rejects SVG fail-closed" {
+    assert attachments.image_magic_matches(b"\x89PNG\r\n\x1a\n0000", "image/png")
+    assert !attachments.image_magic_matches(b"\x89PNG\r\n\x1a\n0000", "image/jpeg")
+    assert attachments.image_magic_matches(b"\xff\xd8\xff\xe0", "image/jpg")
+    assert attachments.image_magic_matches(b"RIFF\x00\x00\x00\x00WEBP", "image/webp")
+    assert !attachments.image_magic_matches(b"RIFF\x00\x00\x00\x00WAVE", "image/webp")
+    assert attachments.image_magic_matches(b"\x00\x00\x00\x1cftypavif", "image/avif")
+    assert !attachments.image_magic_matches(b"<svg></svg>", "image/svg+xml")
+}
+
+test "extract_text handles plain text, markdown UB-166c mime overwrite, and uncompressed PDF" {
+    let r1 = attachments.extract_text(b"# Title\r\n\r\n\r\nBody   \t", "text/markdown", "readme.md")
+    assert r1.is_ok() && r1.mime == "text/plain" && r1.text == "# Title\n\nBody"
+
+    let pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nstream\nBT (Hello \\(PDF\\)) Tj [<576f726c64>] TJ ET\nendstream\nendobj\n"
+    let r2 = attachments.extract_text(pdf, "application/pdf", "a.pdf")
+    assert r2.is_ok() && r2.text == "Hello (PDF) World"
+}
+
+test "collect_attachments reproduces UB-166b image fallthrough and enforces budgets" {
+    let j = try {
+        std.json.Value.parse("[{\"role\":\"user\",\"content\":\"hi\",\"attachment\":{\"name\":\"pic.png\",\"mimeType\":\"image/png\",\"extractedText\":\"OCR\"}}]")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    let b = attachments.collect_attachments(j, 4, 4)
+    assert b.had_attachments && b.image_parts.len() == 0 && b.doc_blocks.len() == 1
+    assert b.doc_blocks[0] == "[ATTACHED FILE: \"pic.png\" (image/png) [client-extracted]]\nOCR"
+}

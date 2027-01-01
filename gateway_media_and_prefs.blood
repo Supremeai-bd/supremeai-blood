@@ -1,0 +1,1046 @@
+/// Pure Blood port of the pure validation, policy, merge, and webhook-routing
+/// slices of three Gateway modules (commit `9d5065c`, vendored verbatim under
+/// `reference/python/gateway_pkg/service/`):
+/// - `preference_store.py` (`_cloud`, `_guest_uses_memory_fallback`, `_patch`,
+///   `_contains`, `_row`, `_memory_save`; composes `auth_identity.is_registered_user_id`)
+/// - `image_generation.py` (`_validate`, model validation, HF response
+///   classifier, `build_response`)
+/// - `telegram_webhook.py` (`_allowed_chat_ids`, constant-time webhook auth &
+///   routing gate via `std.crypto.ct_eq`, trigger/prompt cleanup, 3800-char
+///   auto-chunking, strategy reply extraction)
+///
+/// Faithfully reproduces upstream bugs documented as `UB-170` and `UB-171`:
+/// - `UB-170`: `preference_store._memory_save` applies `hide_tool`/`unhide_tool`
+///   BEFORE iterating `for key, value in patch.items(): current[key] = value`,
+///   so a patch containing both `hidden_tool_cards` and `action: "hide_tool"`
+///   silently wipes out the hidden tool!
+/// - `UB-171a`: `image_generation._validate` checks `len(prompt) > 1500` BEFORE
+///   `.strip()`, rejecting valid prompts padded with whitespace.
+/// - `UB-171b`: `telegram_webhook` matches trigger tags case-insensitively
+///   (`tag in text.lower()`) but strips tags case-sensitively
+///   (`clean_prompt.replace(tag, "")`), leaving uppercase triggers like `/SPARK`
+///   inside the prompt sent to the LLM.
+/// - `UB-171c`: `image_generation._hf_generate_once` checks `"image" not in
+///   content_type` case-sensitively (`IMAGE/PNG` fails header check).
+namespace gateway_media_and_prefs
+
+pub const PREF_MAX_BYTES: u64 = 512_000
+pub const DEFAULT_IMAGE_MODEL: str = "stabilityai/stable-diffusion-xl-base-1.0"
+pub const MAX_PROMPT_CHARS: u64 = 1500
+pub const MAX_IMAGES_PER_REQUEST: i64 = 4
+pub const TELEGRAM_CHUNK_CHARS: u64 = 3800
+
+pub const MSG_NOT_CONFIGURED: str = "image generation is not configured on this deployment (set HUGGINGFACE_API_KEY to enable HuggingFace-backed generation)"
+pub const MSG_KEY_REJECTED: str = "HUGGINGFACE_API_KEY was rejected by HuggingFace (401)"
+pub const MSG_MODEL_LOADING: str = "HuggingFace model is still loading (503)"
+pub const MSG_NON_IMAGE: str = "HuggingFace returned a non-image payload"
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn trim_unicode_ws(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    for ch in std.text.chars(s) {
+        let cl = char_utf8_len(ch)
+        if !std.text.is_whitespace(ch) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    for ch in std.text.chars(s) {
+        let cl = char_utf8_len(ch)
+        if !std.text.is_whitespace(ch) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in std.text.chars(s) {
+        n = n + 1
+    }
+    n
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn obj_has_key(v: std.json.Value, key: str) -> bool {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if keys.get(i) == key { return true }
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+// ========================================================================= //
+// 1. preference_store.py
+// ========================================================================= //
+
+pub struct CloudDecision {
+    pub ok: bool,
+    pub use_cloud: bool,
+    pub error: str,
+}
+
+/// Port of `preference_store._cloud(user_id)` composing `auth_identity.is_registered_user_id`.
+pub fn pref_cloud_decision(
+    user_id: str,
+    sb_url: str,
+    sb_key: str,
+    has_any_sb_env: bool,
+    env_name: str,
+    environment_name: str,
+    render_env: str,
+) -> CloudDecision {
+    if !auth_identity.is_registered_user_id(user_id) {
+        return CloudDecision { ok: true, use_cloud: false, error: "" }
+    }
+    if sb_url.len() > 0 && sb_key.len() > 0 {
+        return CloudDecision { ok: true, use_cloud: true, error: "" }
+    }
+    let env_pick = if env_name.len() > 0 { env_name } else { environment_name }
+    let env_lo = std.text.lower(env_pick)
+    let production = env_lo == "prod" || env_lo == "production" || render_env.len() > 0
+    if has_any_sb_env || production {
+        return CloudDecision {
+            ok: false,
+            use_cloud: false,
+            error: "Account preference storage is temporarily unavailable.",
+        }
+    }
+    CloudDecision { ok: true, use_cloud: false, error: "" }
+}
+
+/// Port of `preference_store._guest_uses_memory_fallback()`.
+pub fn guest_uses_memory_fallback(
+    is_prod_storage: bool,
+    db_path_env: str,
+    data_dir_env: str,
+) -> bool {
+    if !is_prod_storage {
+        return false
+    }
+    let provisioned = trim_unicode_ws(db_path_env).len() > 0
+        || trim_unicode_ws(data_dir_env).len() > 0
+    !provisioned
+}
+
+/// Exact match for `_LOCALE = re.compile(r'[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}')`.
+pub fn is_valid_locale(lang: str) -> bool {
+    let bs: [u8] = lang
+    let n = bs.len()
+    if n < 2 {
+        return false
+    }
+    let i: u64 = 0
+    // First segment: `[a-z]{2,3}`
+    let seg0: u64 = 0
+    while i < n && bs[i] != '-' {
+        if bs[i] < 'a' || bs[i] > 'z' {
+            return false
+        }
+        seg0 = seg0 + 1
+        i = i + 1
+    }
+    if seg0 < 2 || seg0 > 3 {
+        return false
+    }
+    let subtags: u64 = 0
+    while i < n {
+        if bs[i] != '-' {
+            return false
+        }
+        i = i + 1
+        subtags = subtags + 1
+        if subtags > 3 {
+            return false
+        }
+        let slen: u64 = 0
+        while i < n && bs[i] != '-' {
+            let b = bs[i]
+            let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+            if !ok {
+                return false
+            }
+            slen = slen + 1
+            i = i + 1
+        }
+        if slen < 2 || slen > 8 {
+            return false
+        }
+    }
+    true
+}
+
+pub struct PatchResult {
+    pub ok: bool,
+    pub patch_json: str,
+    pub error: str,
+}
+
+priv fn dedup_strings(items: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..items.len() {
+        let seen = false
+        for j in 0u64..out.len() {
+            if out[j] == items[i] {
+                seen = true
+                break
+            }
+        }
+        if !seen {
+            out.push(items[i].clone())
+        }
+    }
+    out
+}
+
+priv fn validate_and_write_group(mut w: std.json.Writer, group: std.json.Value) -> Option<str> {
+    match group {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            // Validate language first before writing
+            for i in 0u64..n {
+                if keys.get(i) == "language" {
+                    let lang = match values.get(i) {
+                        .Str { value } => std.text.lower(trim_unicode_ws(value)),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                    }
+                    if !is_valid_locale(lang) {
+                        return Option.Some("Invalid language code.")
+                    }
+                }
+            }
+            w.begin_object()
+            for i in 0u64..n {
+                let k = keys.get(i)
+                w.key(k)
+                if k == "language" {
+                    let lang = match values.get(i) {
+                        .Str { value } => std.text.lower(trim_unicode_ws(value)),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                    }
+                    w.str(lang)
+                } else {
+                    write_json_val(mut w, values.get(i))
+                }
+            }
+            w.end_object()
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+            Option.Some("Invalid preference group.")
+        },
+    }
+}
+
+/// Port of `preference_store._patch(value)`.
+pub fn validate_pref_patch(value: std.json.Value) -> PatchResult {
+    if !value.is_object() {
+        return PatchResult { ok: false, patch_json: "", error: "Preference patch must be an object." }
+    }
+    // Check UTF-8 JSON size bound (512_000 bytes)
+    let raw_enc = value.encode()
+    let rb: [u8] = raw_enc
+    if rb.len() > PREF_MAX_BYTES {
+        return PatchResult { ok: false, patch_json: "", error: "Preference patch is too large." }
+    }
+
+    // Validate `studio_settings` & `voice_tts_config` groups
+    let has_studio = obj_has_key(value, "studio_settings")
+    let studio_json: str = ""
+    if has_studio {
+        let gv = match obj_get(value, "studio_settings") { .Some(x) => move x, .None => std.json.Value.Null }
+        let gw = std.json.Writer.new()
+        match validate_and_write_group(mut gw, gv) {
+            .Some(err) => return PatchResult { ok: false, patch_json: "", error: move err },
+            .None => { studio_json = gw.finish() },
+        }
+    }
+    let has_tts = obj_has_key(value, "voice_tts_config")
+    let tts_json: str = ""
+    if has_tts {
+        let gv = match obj_get(value, "voice_tts_config") { .Some(x) => move x, .None => std.json.Value.Null }
+        let gw = std.json.Writer.new()
+        match validate_and_write_group(mut gw, gv) {
+            .Some(err) => return PatchResult { ok: false, patch_json: "", error: move err },
+            .None => { tts_json = gw.finish() },
+        }
+    }
+
+    // Validate `hidden_tool_cards`
+    let has_cards = obj_has_key(value, "hidden_tool_cards")
+    let dedup_cards: Vec<str> = []
+    if has_cards {
+        let cv = match obj_get(value, "hidden_tool_cards") { .Some(x) => move x, .None => std.json.Value.Null }
+        match cv {
+            .List { items } => {
+                let raw_cards: Vec<str> = []
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value: cs } => {
+                            let cl = char_len(cs)
+                            if cl == 0 || cl > 128 {
+                                return PatchResult { ok: false, patch_json: "", error: "Invalid hidden tool cards." }
+                            }
+                            raw_cards.push(cs.clone())
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                            return PatchResult { ok: false, patch_json: "", error: "Invalid hidden tool cards." }
+                        },
+                    }
+                }
+                dedup_cards = dedup_strings(raw_cards)
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+                return PatchResult { ok: false, patch_json: "", error: "Invalid hidden tool cards." }
+            },
+        }
+    }
+
+    // Validate `action` + `tool_id`
+    match obj_get(value, "action") {
+        .None => {},
+        .Some(av) => match av {
+            .Null => {},
+            .Str { value: act } => {
+                let act_ok = act == "hide_tool" || act == "unhide_tool"
+                let tid_ok = match obj_get(value, "tool_id") {
+                    .Some(tv) => match tv {
+                        .Str { value: tid } => {
+                            let tl = char_len(tid)
+                            tl > 0 && tl <= 128
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                    },
+                    .None => false,
+                }
+                if !act_ok || !tid_ok {
+                    return PatchResult { ok: false, patch_json: "", error: "Invalid tool action." }
+                }
+            },
+            .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                return PatchResult { ok: false, patch_json: "", error: "Invalid tool action." }
+            },
+        },
+    }
+
+    // Serialize normalized patch preserving original key order
+    let w = std.json.Writer.new()
+    match value {
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let k = keys.get(i)
+                w.key(k)
+                if k == "studio_settings" {
+                    let parsed = try { std.json.Value.parse(studio_json)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+                    write_json_val(mut w, parsed)
+                } else if k == "voice_tts_config" {
+                    let parsed = try { std.json.Value.parse(tts_json)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+                    write_json_val(mut w, parsed)
+                } else if k == "hidden_tool_cards" {
+                    w.begin_array()
+                    for j in 0u64..dedup_cards.len() { w.str(dedup_cards[j]) }
+                    w.end_array()
+                } else {
+                    write_json_val(mut w, values.get(i))
+                }
+            }
+            w.end_object()
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    PatchResult { ok: true, patch_json: w.finish(), error: "" }
+}
+
+priv fn json_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Null => b.is_null(),
+        .Bool { value: av } => match b { .Bool { value: bv } => av == bv, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false },
+        .Number { value: av } => match b {
+            .Number { value: bv } => {
+                let af = try { std.num.parse_f64(av.text)? } catch { std.Malformed { .. } => 0.0 }
+                let bf = try { std.num.parse_f64(bv.text)? } catch { std.Malformed { .. } => 1.0 }
+                af == bf
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .Str { value: av } => match b { .Str { value: bv } => av == bv, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false },
+        .List { items: ai } => match b {
+            .List { items: bi } => {
+                if ai.len() != bi.len() { return false }
+                for i in 0u64..ai.len() {
+                    if !json_eq(ai.get(i), bi.get(i)) { return false }
+                }
+                true
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        },
+        .Object { keys: ak, values: av } => match b {
+            .Object { keys: bk, values: bv } => {
+                let an = if ak.len() < av.len() { ak.len() } else { av.len() }
+                let bn = if bk.len() < bv.len() { bk.len() } else { bv.len() }
+                if an != bn { return false }
+                for i in 0u64..an {
+                    match obj_get(b, ak.get(i)) {
+                        .Some(bval) => if !json_eq(av.get(i), bval) { return false },
+                        .None => return false,
+                    }
+                }
+                true
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+        },
+    }
+}
+
+/// Port of `preference_store._contains(actual, desired)` (recursive subset check).
+pub fn pref_contains(actual: std.json.Value, desired: std.json.Value) -> bool {
+    match desired {
+        .Object { keys, values } => {
+            if !actual.is_object() {
+                return false
+            }
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                match obj_get(actual, keys.get(i)) {
+                    .Some(aval) => if !pref_contains(aval, values.get(i)) { return false },
+                    .None => return false,
+                }
+            }
+            true
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => json_eq(actual, desired),
+    }
+}
+
+/// Pure merge logic of `preference_store._memory_save(current_prefs, patch)`.
+/// Faithfully reproduces `UB-170`: applies `hide_tool`/`unhide_tool` to
+/// `hidden_tool_cards` FIRST, then overwrites every non-meta key from `patch`!
+pub fn merge_memory_prefs(
+    current_prefs: std.json.Value,
+    patch: std.json.Value,
+) -> str {
+    // Extract current keys + values into parallel vectors
+    let out_keys: Vec<str> = []
+    let out_vals: Vec<std.json.Value> = []
+    match current_prefs {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                out_keys.push(keys.get(i).clone())
+                out_vals.push(values.get(i).clone())
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+
+    // Track `hidden_tool_cards` list
+    let cards: Vec<str> = []
+    match obj_get(current_prefs, "hidden_tool_cards") {
+        .Some(cv) => match cv {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => cards.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+
+    // Step 1: if 'hidden_tool_cards' in patch and isinstance(..., list): dedup
+    match obj_get(patch, "hidden_tool_cards") {
+        .Some(pcv) => match pcv {
+            .List { items } => {
+                let raw_c: Vec<str> = []
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => raw_c.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+                cards = dedup_strings(raw_c)
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+
+    // Step 2: apply hide_tool / unhide_tool
+    let action = match obj_get(patch, "action") {
+        .Some(av) => match av { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+        .None => "",
+    }
+    let tool_id = match obj_get(patch, "tool_id") {
+        .Some(tv) => match tv { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+        .None => "",
+    }
+    if action == "hide_tool" && tool_id.len() > 0 {
+        let found = false
+        for i in 0u64..cards.len() {
+            if cards[i] == tool_id { found = true; break }
+        }
+        if !found {
+            cards.push(tool_id.clone())
+        }
+    } else if action == "unhide_tool" && tool_id.len() > 0 {
+        let kept: Vec<str> = []
+        for i in 0u64..cards.len() {
+            if cards[i] != tool_id { kept.push(cards[i].clone()) }
+        }
+        cards = kept
+    }
+
+    // Put updated `hidden_tool_cards` into out_keys/out_vals
+    let cw = std.json.Writer.new()
+    cw.begin_array()
+    for i in 0u64..cards.len() { cw.str(cards[i]) }
+    cw.end_array()
+    let cards_val = try { std.json.Value.parse(cw.finish())? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let set_cards = false
+    for i in 0u64..out_keys.len() {
+        if out_keys[i] == "hidden_tool_cards" {
+            out_vals[i] = cards_val.clone()
+            set_cards = true
+            break
+        }
+    }
+    if !set_cards {
+        out_keys.push("hidden_tool_cards")
+        out_vals.push(move cards_val)
+    }
+
+    // Step 3 (UB-170!): `for key, value in patch.items(): if key not in ('action', 'tool_id', 'user_id'): current[key] = value`
+    match patch {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let k = keys.get(i)
+                if k == "action" || k == "tool_id" || k == "user_id" {
+                    continue
+                }
+                let updated = false
+                for j in 0u64..out_keys.len() {
+                    if out_keys[j] == k {
+                        out_vals[j] = values.get(i).clone()
+                        updated = true
+                        break
+                    }
+                }
+                if !updated {
+                    out_keys.push(k.clone())
+                    out_vals.push(values.get(i).clone())
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    for i in 0u64..out_keys.len() {
+        w.key(out_keys[i])
+        write_json_val(mut w, out_vals[i])
+    }
+    w.end_object()
+    w.finish()
+}
+
+// ========================================================================= //
+// 2. image_generation.py
+// ========================================================================= //
+
+pub struct ImageValidateResult {
+    pub ok: bool,
+    pub prompt: str,
+    pub count: i64,
+    pub error: str,
+}
+
+/// Port of `image_generation._validate(prompt, n)`.
+/// Reproduces `UB-171a`: checks `len(prompt) > 1500` BEFORE `.strip()`.
+pub fn validate_image_request(prompt: std.json.Value, n_val: std.json.Value) -> ImageValidateResult {
+    let raw = match prompt {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+            return ImageValidateResult { ok: false, prompt: "", count: 0, error: "prompt must be a non-empty string" }
+        },
+    }
+    let trimmed = trim_unicode_ws(raw)
+    if trimmed.len() == 0 {
+        return ImageValidateResult { ok: false, prompt: "", count: 0, error: "prompt must be a non-empty string" }
+    }
+    if char_len(raw) > MAX_PROMPT_CHARS {
+        return ImageValidateResult { ok: false, prompt: "", count: 0, error: "prompt exceeds 1500 characters" }
+    }
+    let count: i64 = 1
+    match n_val {
+        .Null => {},
+        .Number { value } => {
+            // Must be an integer (not float!) in 1..=4
+            let parsed_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match parsed_opt {
+                .Some(iv) => {
+                    if iv < 1 || iv > MAX_IMAGES_PER_REQUEST {
+                        return ImageValidateResult { ok: false, prompt: "", count: 0, error: "n must be an integer between 1 and 4" }
+                    }
+                    count = iv
+                },
+                .None => {
+                    return ImageValidateResult { ok: false, prompt: "", count: 0, error: "n must be an integer between 1 and 4" }
+                },
+            }
+        },
+        .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+            return ImageValidateResult { ok: false, prompt: "", count: 0, error: "n must be an integer between 1 and 4" }
+        },
+    }
+    ImageValidateResult { ok: true, prompt: trimmed, count, error: "" }
+}
+
+pub struct ImageModelResult {
+    pub ok: bool,
+    pub model: str,
+    pub error: str,
+}
+
+/// Port of model resolution/validation in `image_generation.generate_images`.
+pub fn resolve_image_model(requested: str) -> ImageModelResult {
+    let tr = trim_unicode_ws(requested)
+    let resolved = if tr.len() > 0 { tr } else { DEFAULT_MODEL }
+    if char_len(resolved) > 200 || !resolved.contains("/") {
+        return ImageModelResult {
+            ok: false,
+            model: "",
+            error: "model must be a HuggingFace model id like 'org/name'",
+        }
+    }
+    ImageModelResult { ok: true, model: resolved, error: "" }
+}
+
+pub struct HfResponseResult {
+    pub ok: bool,
+    pub error: str,
+}
+
+priv fn starts_with_bytes(data: [u8], prefix: [u8]) -> bool {
+    if data.len() < prefix.len() { return false }
+    for i in 0u64..prefix.len() {
+        if data[i] != prefix[i] { return false }
+    }
+    true
+}
+
+/// Port of response classification in `image_generation._hf_generate_once`.
+/// Reproduces `UB-171c`: case-sensitive `"image" not in content_type`.
+pub fn classify_hf_response(status_code: i64, content_type: str, body: [u8]) -> HfResponseResult {
+    if status_code == 401 {
+        return HfResponseResult { ok: false, error: MSG_KEY_REJECTED }
+    }
+    if status_code == 503 {
+        return HfResponseResult { ok: false, error: MSG_MODEL_LOADING }
+    }
+    if status_code != 200 {
+        return HfResponseResult { ok: false, error: "HuggingFace image generation failed (HTTP ${status_code})" }
+    }
+    let has_magic = starts_with_bytes(body, b"\x89PNG")
+        || starts_with_bytes(body, b"\xff\xd8\xff")
+        || starts_with_bytes(body, b"RIFF")
+        || starts_with_bytes(body, b"GIF8")
+    if !content_type.contains("image") && !has_magic {
+        return HfResponseResult { ok: false, error: MSG_NON_IMAGE }
+    }
+    HfResponseResult { ok: true, error: "" }
+}
+
+/// Port of `image_generation.build_response(images, created=...)`.
+pub fn write_image_response(
+    mut w: std.json.Writer,
+    b64_items: Vec<str>,
+    model: str,
+    created: i64,
+) {
+    w.begin_object()
+    w.field_i64("created", created)
+    w.key("data")
+    w.begin_array()
+    for i in 0u64..b64_items.len() {
+        w.begin_object()
+        w.field_str("b64_json", b64_items[i])
+        w.end_object()
+    }
+    w.end_array()
+    let out_model = if b64_items.len() > 0 { model.clone() } else { DEFAULT_MODEL }
+    w.field_str("model", out_model)
+    w.end_object()
+}
+
+// ========================================================================= //
+// 3. telegram_webhook.py
+// ========================================================================= //
+
+pub struct AllowedChats {
+    pub unrestricted: bool,
+    pub ids: Vec<i64>,
+}
+
+/// Port of `telegram_webhook._allowed_chat_ids()`.
+pub fn parse_allowed_chat_ids(raw_env: str) -> AllowedChats {
+    let raw = trim_unicode_ws(raw_env)
+    if raw.len() == 0 {
+        return AllowedChats { unrestricted: true, ids: [] }
+    }
+    let ids: Vec<i64> = []
+    let bs: [u8] = raw
+    let n = bs.len()
+    let start: u64 = 0
+    let idx: u64 = 0
+    while idx <= n {
+        if idx == n || bs[idx] == ',' {
+            let part = trim_unicode_ws(slice_utf8(bs, start, idx))
+            if part.len() > 0 {
+                let parsed: Option<i64> = try {
+                    Option.Some(std.num.parse_i64(part)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                }
+                match parsed {
+                    .Some(id) => {
+                        let dup = false
+                        for j in 0u64..ids.len() {
+                            if ids[j] == id { dup = true; break }
+                        }
+                        if !dup { ids.push(id) }
+                    },
+                    .None => {},
+                }
+            }
+            start = idx + 1
+        }
+        idx = idx + 1
+    }
+    AllowedChats { unrestricted: false, ids }
+}
+
+priv fn remove_all_case_sensitive(s: str, needle: str) -> str {
+    let sb: [u8] = s
+    let nb: [u8] = needle
+    let n = sb.len()
+    let m = nb.len()
+    if m == 0 || n < m {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        if i + m <= n {
+            let eq = true
+            for j in 0u64..m {
+                if sb[i + j] != nb[j] { eq = false; break }
+            }
+            if eq {
+                i = i + m
+                continue
+            }
+        }
+        out.push_byte(sb[i])
+        i = i + 1
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Port of trigger-tag stripping in `telegram_webhook._process_and_reply`.
+/// Reproduces `UB-171b`: case-sensitive `.replace(tag, "").strip()`.
+pub fn clean_telegram_prompt(text: str) -> str {
+    let s = remove_all_case_sensitive(text, "#gemini")
+    s = trim_unicode_ws(s)
+    s = remove_all_case_sensitive(s, "!gemini")
+    s = trim_unicode_ws(s)
+    s = remove_all_case_sensitive(s, "/spark")
+    s = trim_unicode_ws(s)
+    s = remove_all_case_sensitive(s, "/idea")
+    trim_unicode_ws(s)
+}
+
+/// Port of 3800-char auto-chunking in `telegram_webhook.send_telegram_message`.
+pub fn chunk_telegram_text(text: str) -> Vec<str> {
+    let total = char_len(text)
+    if total <= TELEGRAM_CHUNK_CHARS {
+        let out: Vec<str> = []
+        out.push(text.clone())
+        return out
+    }
+    let bs: [u8] = text
+    let out: Vec<str> = []
+    let chunk_start: u64 = 0
+    let pos: u64 = 0
+    let ccount: u64 = 0
+    for ch in std.text.chars(text) {
+        let cl = char_utf8_len(ch)
+        pos = pos + cl
+        ccount = ccount + 1
+        if ccount == TELEGRAM_CHUNK_CHARS {
+            out.push(slice_utf8(bs, chunk_start, pos))
+            chunk_start = pos
+            ccount = 0
+        }
+    }
+    if chunk_start < bs.len() {
+        out.push(slice_utf8(bs, chunk_start, bs.len()))
+    }
+    out
+}
+
+/// Port of inner `reply(code, body)` in `telegram_webhook.query_strategy_ai`.
+pub fn extract_telegram_reply(status_code: i64, body: std.json.Value) -> str {
+    if status_code < 200 || status_code >= 300 || !body.is_object() {
+        return ""
+    }
+    match obj_get(body, "choices") {
+        .Some(cv) => match cv {
+            .List { items } => {
+                if items.len() > 0 && items.get(0).is_object() {
+                    match obj_get(items.get(0), "message") {
+                        .Some(mv) => {
+                            if mv.is_object() {
+                                match obj_get(mv, "content") {
+                                    .Some(ctv) => match ctv {
+                                        .Str { value } => {
+                                            let tr = trim_unicode_ws(value)
+                                            if tr.len() > 0 { return tr }
+                                        },
+                                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                                    },
+                                    .None => {},
+                                }
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    match obj_get(body, "reply") {
+        .Some(rv) => match rv {
+            .Str { value } => trim_unicode_ws(value),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+}
+
+pub struct WebhookGateResult {
+    pub http_status: i64,
+    pub status_label: str,
+    pub cleaned_prompt: str,
+}
+
+priv fn has_trigger_tag(text: str) -> bool {
+    let low = std.text.lower(text)
+    low.contains("#gemini") || low.contains("!gemini")
+        || low.contains("/spark") || low.contains("/idea")
+}
+
+/// Port of inbound webhook auth + allowlist + trigger gate in
+/// `telegram_webhook.telegram_webhook`. Uses `std.crypto.ct_eq`.
+pub fn evaluate_telegram_webhook(
+    bot_token: str,
+    webhook_secret: str,
+    received_secret: str,
+    update: std.json.Value,
+    allowed_env: str,
+) -> WebhookGateResult {
+    let tok = trim_unicode_ws(bot_token)
+    let sec = trim_unicode_ws(webhook_secret)
+    if tok.len() == 0 || sec.len() == 0 {
+        return WebhookGateResult { http_status: 503, status_label: "", cleaned_prompt: "" }
+    }
+    let rb: [u8] = received_secret
+    let sb: [u8] = sec
+    if !std.crypto.ct_eq(rb, sb) {
+        return WebhookGateResult { http_status: 401, status_label: "", cleaned_prompt: "" }
+    }
+    if !update.is_object() {
+        return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" }
+    }
+    // `message = update.get("message") or update.get("edited_message")`
+    let msg_val = match obj_get(update, "message") {
+        .Some(mv) => {
+            let truthy = match mv {
+                .Null => false,
+                .Bool { value } => value,
+                .Number { value } => value.text != "0" && value.text != "0.0",
+                .Str { value } => value.len() > 0,
+                .List { items } => items.len() > 0,
+                .Object { keys, .. } => keys.len() > 0,
+            }
+            if truthy { move mv } else {
+                match obj_get(update, "edited_message") { .Some(ev) => move ev, .None => std.json.Value.Null }
+            }
+        },
+        .None => match obj_get(update, "edited_message") { .Some(ev) => move ev, .None => std.json.Value.Null },
+    }
+    if !msg_val.is_object() {
+        return WebhookGateResult { http_status: 200, status_label: "ignored_non_text", cleaned_prompt: "" }
+    }
+    let raw_text = match obj_get(msg_val, "text") {
+        .Some(tv) => match tv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                return WebhookGateResult { http_status: 200, status_label: "ignored_non_text", cleaned_prompt: "" }
+            },
+        },
+        .None => return WebhookGateResult { http_status: 200, status_label: "ignored_non_text", cleaned_prompt: "" },
+    }
+    let chat_val = match obj_get(msg_val, "chat") {
+        .Some(cv) => if cv.is_object() { move cv } else {
+            return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" }
+        },
+        .None => return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" },
+    }
+    // `type(chat.get("id")) is not int` (rejects bool, float, str, null)
+    let chat_id: i64 = match obj_get(chat_val, "id") {
+        .Some(idv) => match idv {
+            .Number { value } => {
+                let p: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+                match p {
+                    .Some(iv) => iv,
+                    .None => return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" },
+                }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" }
+            },
+        },
+        .None => return WebhookGateResult { http_status: 400, status_label: "", cleaned_prompt: "" },
+    }
+    let allowed = parse_allowed_chat_ids(allowed_env)
+    if !allowed.unrestricted {
+        let ok = false
+        for i in 0u64..allowed.ids.len() {
+            if allowed.ids[i] == chat_id { ok = true; break }
+        }
+        if !ok {
+            return WebhookGateResult { http_status: 200, status_label: "ignored_unauthorized_chat", cleaned_prompt: "" }
+        }
+    }
+    let text = trim_unicode_ws(raw_text)
+    let is_private = if !obj_has_key(chat_val, "type") {
+        true
+    } else {
+        match obj_get(chat_val, "type") {
+            .Some(tv) => match tv {
+                .Str { value } => value == "private",
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+            },
+            .None => true,
+        }
+    }
+    let triggered = is_private || has_trigger_tag(text)
+    if !triggered {
+        return WebhookGateResult { http_status: 200, status_label: "passthrough", cleaned_prompt: "" }
+    }
+    WebhookGateResult {
+        http_status: 200,
+        status_label: "accepted",
+        cleaned_prompt: clean_telegram_prompt(text),
+    }
+}

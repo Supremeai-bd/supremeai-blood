@@ -1,0 +1,820 @@
+/// Pure Blood port of `apps/gateway/service/brain_adapter.py`
+/// (commit `9d5065c`, vendored verbatim under
+/// `reference/python/gateway_pkg/service/brain_adapter.py`).
+///
+/// Covers all three pure Chat<->Brain contract slices:
+/// - **F1 advisory plan**: `adapter_enabled`, `sanitize_semantic_intent`,
+///   `build_route_payload`, `format_advisory_block`.
+/// - **F2 experience writer**: `valid_decision_id`, `valid_tenant_id`,
+///   `experience_enabled`, `build_experience_payload`,
+///   `should_record_chat_experience`, `last_user_text`, `looks_task_shaped`.
+/// - **F4 verification report**: `build_verification_report`,
+///   `attach_verification_label`.
+///
+/// Faithfully reproduces upstream bugs documented as `UB-168`:
+/// - `format_advisory_block` truncates serialized JSON raw to `[:2000]`
+///   characters, producing syntactically invalid/truncated JSON when a
+///   decision exceeds 2,000 characters.
+/// - `build_experience_payload` silently coerces unknown `outcome` values
+///   (e.g. `"crashed"`, `"timeout"`) to `"success"`.
+/// - `format_advisory_block` checks `isinstance(score, (int, float))` without
+///   excluding `bool`, allowing `classification_score: true` into
+///   `semantic_confidence`.
+namespace brain_adapter
+
+pub const TASK_MAX_CHARS: u64 = 12_000
+pub const CONTEXT_LENGTH_MAX: i64 = 1_000_000
+pub const BLOCK_MAX_CHARS: u64 = 2_000
+pub const ADVISORY_ENDPOINT: str = "/v1/brain/route"
+pub const EXPERIENCE_ENDPOINT: str = "/v1/brain/experience"
+pub const EXPERIENCE_STRATEGY_KEY: str = "chat:turn"
+pub const VERIFICATION_NOTE: str = "No evidence-backed outcome/evaluate result exists for this answer; fulfilled requires acceptance criteria, a trusted verifier, and evidence digests (brain outcome/evaluate contract)."
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn char_utf8_len(ch: std.text.Char) -> u64 {
+    let cp: u32 = ch
+    if cp < 0x80u32 { 1 }
+    else if cp < 0x800u32 { 2 }
+    else if cp < 0x10000u32 { 3 }
+    else { 4 }
+}
+
+priv fn slice_utf8(bs: [u8], lo: u64, hi: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "",
+    }
+}
+
+priv fn trim_unicode_ws(s: str) -> str {
+    let bs: [u8] = s
+    if bs.len() == 0 {
+        return ""
+    }
+    let start: u64 = 0
+    let found = false
+    let pos: u64 = 0
+    for ch in std.text.chars(s) {
+        let cl = char_utf8_len(ch)
+        if !std.text.is_whitespace(ch) {
+            start = pos
+            found = true
+            break
+        }
+        pos = pos + cl
+    }
+    if !found {
+        return ""
+    }
+    let end: u64 = start
+    let p2: u64 = 0
+    for ch in std.text.chars(s) {
+        let cl = char_utf8_len(ch)
+        if !std.text.is_whitespace(ch) {
+            end = p2 + cl
+        }
+        p2 = p2 + cl
+    }
+    slice_utf8(bs, start, end)
+}
+
+priv fn take_chars(s: str, max_chars: u64) -> str {
+    let bs: [u8] = s
+    let count: u64 = 0
+    let pos: u64 = 0
+    for ch in std.text.chars(s) {
+        if count >= max_chars {
+            return slice_utf8(bs, 0, pos)
+        }
+        pos = pos + char_utf8_len(ch)
+        count = count + 1
+    }
+    s.clone()
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in std.text.chars(s) {
+        n = n + 1
+    }
+    n
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_truthy_flag(raw: str) -> bool {
+    let s = std.text.lower(trim_unicode_ws(raw))
+    s == "1" || s == "true" || s == "yes" || s == "on"
+}
+
+priv fn py_bool(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => value.text != "0" && value.text != "0.0" && value.text != "-0" && value.text != "-0.0",
+        .Str { value } => value.len() > 0,
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_val(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => v.encode(),
+    }
+}
+
+priv fn py_str_or_empty(v: Option<std.json.Value>) -> str {
+    match move v {
+        .None => "",
+        .Some(fv) => if !py_bool(fv) { "" } else { py_str_val(fv) },
+    }
+}
+
+// Python `json.dumps(..., ensure_ascii=False)` formatter (exact `", "` and `": "` separators)
+priv fn push_json_escaped_str_utf8(mut out: str, s: str) {
+    out.push("\"")
+    let bs: [u8] = s
+    let n = bs.len()
+    let hex_chars: [u8; 16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f']
+    let chunk = std.bytes.Bytes.new()
+    for i in 0u64..n {
+        let b = bs[i]
+        if b == '"' || b == '\\' || b < 0x20u8 {
+            let flush = try { chunk.to_str()? } catch { std.Malformed { .. } => "" }
+            if flush.len() > 0 {
+                out.push(flush)
+                chunk = std.bytes.Bytes.new()
+            }
+            if b == '"' { out.push("\\\"") }
+            else if b == '\\' { out.push("\\\\") }
+            else if b == 0x08u8 { out.push("\\b") }
+            else if b == 0x0Cu8 { out.push("\\f") }
+            else if b == 0x0Au8 { out.push("\\n") }
+            else if b == 0x0Du8 { out.push("\\r") }
+            else if b == 0x09u8 { out.push("\\t") }
+            else {
+                let u = std.bytes.Bytes.new()
+                u.push_byte('\\'); u.push_byte('u'); u.push_byte('0'); u.push_byte('0')
+                u.push_byte(hex_chars[((b >> 4) & 0x0Fu8).to_u64()])
+                u.push_byte(hex_chars[(b & 0x0Fu8).to_u64()])
+                out.push(try { u.to_str()? } catch { std.Malformed { .. } => "" })
+            }
+        } else {
+            chunk.push_byte(b)
+        }
+    }
+    let tail = try { chunk.to_str()? } catch { std.Malformed { .. } => "" }
+    if tail.len() > 0 {
+        out.push(tail)
+    }
+    out.push("\"")
+}
+
+priv fn push_py_json_value(mut out: str, v: std.json.Value) {
+    match v {
+        .Null => out.push("null"),
+        .Bool { value } => out.push(if value { "true" } else { "false" }),
+        .Number { value } => out.push(value.text),
+        .Str { value } => push_json_escaped_str_utf8(mut out, value),
+        .List { items } => {
+            out.push("[")
+            for i in 0u64..items.len() {
+                if i > 0 { out.push(", ") }
+                push_py_json_value(mut out, items.get(i))
+            }
+            out.push("]")
+        },
+        .Object { keys, values } => {
+            out.push("{")
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                if i > 0 { out.push(", ") }
+                push_json_escaped_str_utf8(mut out, keys.get(i))
+                out.push(": ")
+                push_py_json_value(mut out, values.get(i))
+            }
+            out.push("}")
+        },
+    }
+}
+
+priv fn write_compact_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_compact_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_compact_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+// ========================================================================= //
+// F1: Advisory plan
+// ========================================================================= //
+
+/// Port of `brain_adapter.adapter_enabled()`.
+pub fn adapter_enabled(flag_env: str, tiny_brain_url: str) -> bool {
+    is_truthy_flag(flag_env) && trim_unicode_ws(tiny_brain_url).len() > 0
+}
+
+priv fn is_semantic_intent_key(k: str) -> bool {
+    k == "goal" || k == "language" || k == "confidence" || k == "needs_web"
+        || k == "freshness" || k == "complexity" || k == "security_boundary"
+        || k == "requires_confirmation" || k == "preferred_capabilities"
+}
+
+priv fn is_planner_mode(s: str) -> bool {
+    s == "legacy_keyword" || s == "semantic_experience" || s == "shadow"
+}
+
+priv fn write_sanitized_semantic_intent(mut w: std.json.Writer, value: std.json.Value) -> bool {
+    match value {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            // First check if any allowed key survives
+            let count: u64 = 0
+            for i in 0u64..n {
+                let k = keys.get(i)
+                if !is_semantic_intent_key(k) {
+                    continue
+                }
+                if k == "preferred_capabilities" {
+                    if values.get(i).is_array() {
+                        count = count + 1
+                    }
+                } else {
+                    count = count + 1
+                }
+            }
+            if count == 0 {
+                return false
+            }
+            w.begin_object()
+            for i in 0u64..n {
+                let k = keys.get(i)
+                if !is_semantic_intent_key(k) {
+                    continue
+                }
+                if k == "preferred_capabilities" {
+                    match values.get(i) {
+                        .List { items } => {
+                            w.key(k)
+                            w.begin_array()
+                            let written: u64 = 0
+                            for j in 0u64..items.len() {
+                                if written >= 12 { break }
+                                let s = py_str_val(items.get(j))
+                                if trim_unicode_ws(s).len() > 0 {
+                                    w.str(take_chars(s, 96))
+                                    written = written + 1
+                                }
+                            }
+                            w.end_array()
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    }
+                } else {
+                    w.key(k)
+                    write_compact_json_val(mut w, values.get(i))
+                }
+            }
+            w.end_object()
+            true
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+/// Port of `brain_adapter.build_route_payload(...)`, written into `w`.
+pub fn write_route_payload(
+    mut w: std.json.Writer,
+    task: std.json.Value,
+    context_length: std.json.Value,
+    semantic_intent: std.json.Value,
+    planner_mode: std.json.Value,
+) {
+    let task_s = match task {
+        .Null => "",
+        .Bool { value } => if value { "True" } else { "" },
+        .Number { value } => if py_bool(task) { value.text.clone() } else { "" },
+        .Str { value } => value.clone(),
+        .List { .. } | .Object { .. } => if py_bool(task) { task.encode() } else { "" },
+    }
+    let cleaned = take_chars(trim_unicode_ws(task_s), TASK_MAX_CHARS)
+
+    let ctx: i64 = match context_length {
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match i_opt {
+                .Some(n) => n,
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    f.trunc().to_i64()
+                },
+            }
+        },
+        .Bool { value } => if value { 1 } else { 0 },
+        .Str { value } => {
+            let tr = trim_unicode_ws(value)
+            try { std.num.parse_i64(tr)? } catch { std.Malformed { .. } => 0 }
+        },
+        .Null | .List { .. } | .Object { .. } => 0,
+    }
+    let clamped_ctx = if ctx < 0 { 0 } else if ctx > CONTEXT_LENGTH_MAX { CONTEXT_LENGTH_MAX } else { ctx }
+
+    w.begin_object()
+    w.field_str("task", cleaned)
+    w.field_i64("context_length", clamped_ctx)
+
+    // Probe semantic_intent into a temporary writer so we only emit key if non-empty
+    let hw = std.json.Writer.new()
+    let has_hint = write_sanitized_semantic_intent(mut hw, semantic_intent)
+    if has_hint {
+        let hint_str = hw.finish()
+        let hint_val: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(hint_str)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        match move hint_val {
+            .Some(hv) => {
+                w.key("semantic_intent")
+                write_compact_json_val(mut w, hv)
+            },
+            .None => {},
+        }
+    }
+
+    match planner_mode {
+        .Str { value } => {
+            if is_planner_mode(value) {
+                w.field_str("planner_mode", value)
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+    }
+    w.end_object()
+}
+
+/// Port of `brain_adapter.format_advisory_block(decision)`.
+/// Uses Python `json.dumps(..., ensure_ascii=False)` default separators
+/// (`", "`, `": "`) and reproduces `UB-168a` (`[:2000]` raw truncation) and
+/// `UB-168c` (`bool` accepted as `semantic_confidence`).
+pub fn format_advisory_block(decision: std.json.Value) -> Option<str> {
+    if !decision.is_object() {
+        return Option.None
+    }
+    let plan = match obj_get(decision, "plan") {
+        .Some(v) => if v.is_object() { move v } else { return Option.None },
+        .None => return Option.None,
+    }
+    let strategy = match obj_get(plan, "strategy") {
+        .Some(v) => if v.is_object() { move v } else { std.json.Value.Null },
+        .None => std.json.Value.Null,
+    }
+    let steps = match obj_get(strategy, "steps") {
+        .Some(v) => if v.is_array() { move v } else { std.json.Value.Null },
+        .None => std.json.Value.Null,
+    }
+    let budget = match obj_get(plan, "budget") {
+        .Some(v) => if v.is_object() { move v } else { std.json.Value.Null },
+        .None => std.json.Value.Null,
+    }
+    let dynamic_plan = match obj_get(plan, "dynamic_plan") {
+        .Some(v) => if v.is_object() { move v } else { std.json.Value.Null },
+        .None => std.json.Value.Null,
+    }
+
+    let out: str = "{"
+    out.push("\"decision_id\": ")
+    push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(decision, "decision_id")), 64))
+    out.push(", \"tier\": ")
+    push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(decision, "tier")), 32))
+    out.push(", \"intent\": ")
+    push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(plan, "intent")), 96))
+    out.push(", \"complexity\": ")
+    push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(plan, "complexity")), 16))
+    out.push(", \"security_boundary\": ")
+    push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(plan, "security_boundary")), 16))
+    out.push(", \"requires_confirmation\": ")
+    let req_conf = match obj_get(plan, "requires_confirmation") { .Some(v) => py_bool(v), .None => false }
+    out.push(if req_conf { "true" } else { "false" })
+    out.push(", \"needs_web\": ")
+    let needs_web = match obj_get(plan, "needs_web") { .Some(v) => py_bool(v), .None => false }
+    out.push(if needs_web { "true" } else { "false" })
+    out.push(", \"freshness\": ")
+    push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(plan, "freshness")), 16))
+
+    out.push(", \"strategy_steps\": [")
+    match steps {
+        .List { items } => {
+            let cap = if items.len() < 8 { items.len() } else { 8 }
+            for i in 0u64..cap {
+                if i > 0 { out.push(", ") }
+                push_json_escaped_str_utf8(mut out, take_chars(py_str_val(items.get(i)), 64))
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out.push("]")
+
+    out.push(", \"next_step\": ")
+    if dynamic_plan.is_object() {
+        push_py_json_value(mut out, dynamic_plan)
+    } else {
+        out.push("{}")
+    }
+
+    out.push(", \"budget\": ")
+    if budget.is_object() {
+        push_py_json_value(mut out, budget)
+    } else {
+        out.push("{}")
+    }
+
+    out.push(", \"advisory_only\": true")
+
+    match obj_get(decision, "planner_comparison") {
+        .Some(comp) => {
+            if comp.is_object() {
+                let semantic = match obj_get(comp, "semantic") {
+                    .Some(sv) => if sv.is_object() { move sv } else { std.json.Value.Null },
+                    .None => std.json.Value.Null,
+                }
+                let agree = match obj_get(comp, "agree") { .Some(v) => py_bool(v), .None => false }
+                let abstain = match obj_get(semantic, "abstain") { .Some(v) => py_bool(v), .None => false }
+                out.push(", \"planner_comparison\": {")
+                out.push("\"agree\": ")
+                out.push(if agree { "true" } else { "false" })
+                out.push(", \"differences\": [")
+                match obj_get(comp, "differences") {
+                    .Some(dv) => match dv {
+                        .List { items } => {
+                            let cap = if items.len() < 12 { items.len() } else { 12 }
+                            for i in 0u64..cap {
+                                if i > 0 { out.push(", ") }
+                                push_json_escaped_str_utf8(mut out, take_chars(py_str_val(items.get(i)), 32))
+                            }
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    },
+                    .None => {},
+                }
+                out.push("], \"semantic_classifier\": ")
+                push_json_escaped_str_utf8(mut out, take_chars(py_str_or_empty(obj_get(semantic, "classifier")), 48))
+                out.push(", \"semantic_confidence\": ")
+                match obj_get(semantic, "classification_score") {
+                    .Some(scv) => match scv {
+                        .Number { value } => out.push(value.text),
+                        // UB-168c: Python `isinstance(True, (int, float))` is True!
+                        .Bool { value } => out.push(if value { "true" } else { "false" }),
+                        .Null | .Str { .. } | .List { .. } | .Object { .. } => out.push("null"),
+                    },
+                    .None => out.push("null"),
+                }
+                out.push(", \"semantic_abstain\": ")
+                out.push(if abstain { "true" } else { "false" })
+                out.push("}")
+            }
+        },
+        .None => {},
+    }
+
+    out.push("}")
+    if out.len() == 0 {
+        return Option.None
+    }
+    if char_len(out) > BLOCK_MAX_CHARS {
+        return Option.Some(take_chars(out, BLOCK_MAX_CHARS))
+    }
+    Option.Some(out)
+}
+
+// ========================================================================= //
+// F2: Experience writer
+// ========================================================================= //
+
+priv fn remove_substr(s: str, needle: str) -> str {
+    let sb: [u8] = s
+    let nb: [u8] = needle
+    let n = sb.len()
+    let m = nb.len()
+    if m == 0 || n < m {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        if i + m <= n {
+            let eq = true
+            for j in 0u64..m {
+                if sb[i + j] != nb[j] { eq = false; break }
+            }
+            if eq {
+                i = i + m
+                continue
+            }
+        }
+        out.push_byte(sb[i])
+        i = i + 1
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Port of `brain_adapter.valid_decision_id(value)` matching CPython `uuid.UUID(str(value))`.
+pub fn valid_decision_id(value: std.json.Value) -> Option<str> {
+    let raw = py_str_val(value)
+    // CPython uuid.UUID: hex = hex.replace('urn:', '').replace('uuid:', '').strip('{}').replace('-', '')
+    let s1 = remove_substr(raw, "urn:")
+    let s2 = remove_substr(s1, "uuid:")
+    let sb: [u8] = s2
+    let lo: u64 = 0
+    let hi = sb.len()
+    while lo < hi && (sb[lo] == '{' || sb[lo] == '}') {
+        lo = lo + 1
+    }
+    while hi > lo && (sb[hi - 1] == '{' || sb[hi - 1] == '}') {
+        hi = hi - 1
+    }
+    let hex_bytes = std.bytes.Bytes.new()
+    for i in lo..hi {
+        let b = sb[i]
+        if b == '-' {
+            continue
+        }
+        if b >= '0' && b <= '9' {
+            hex_bytes.push_byte(b)
+        } else if b >= 'a' && b <= 'f' {
+            hex_bytes.push_byte(b)
+        } else if b >= 'A' && b <= 'F' {
+            hex_bytes.push_byte(b + 32u8)
+        } else {
+            return Option.None
+        }
+    }
+    let h = try { hex_bytes.to_str()? } catch { std.Malformed { .. } => return Option.None }
+    let hb: [u8] = h
+    if hb.len() != 32 {
+        return Option.None
+    }
+    let fmt = std.bytes.Bytes.new()
+    for i in 0u64..32u64 {
+        if i == 8 || i == 12 || i == 16 || i == 20 {
+            fmt.push_byte('-')
+        }
+        fmt.push_byte(hb[i])
+    }
+    try {
+        Option.Some(fmt.to_str()?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+    }
+}
+
+/// Port of `brain_adapter.valid_tenant_id(value)` (`^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$`).
+pub fn valid_tenant_id(value: std.json.Value) -> Option<str> {
+    let text = py_str_or_empty(Option.Some(value.clone()))
+    let bs: [u8] = text
+    let n = bs.len()
+    if n == 0 || n > 64 {
+        return Option.None
+    }
+    let b0 = bs[0]
+    let ok0 = (b0 >= 'A' && b0 <= 'Z') || (b0 >= 'a' && b0 <= 'z') || (b0 >= '0' && b0 <= '9')
+    if !ok0 {
+        return Option.None
+    }
+    for i in 1u64..n {
+        let b = bs[i]
+        let ok = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+            || b == ':' || b == '_' || b == '-'
+        if !ok {
+            return Option.None
+        }
+    }
+    Option.Some(text)
+}
+
+/// Port of `brain_adapter.experience_enabled()`.
+pub fn experience_enabled(flag_env: str, tiny_brain_url: str, write_token: str) -> bool {
+    is_truthy_flag(flag_env)
+        && trim_unicode_ws(tiny_brain_url).len() > 0
+        && trim_unicode_ws(write_token).len() > 0
+}
+
+/// Port of `brain_adapter.build_experience_payload(...)` written into `w`.
+/// Reproduces `UB-168b`: unknown `outcome` silently defaults to `"success"`.
+pub fn write_experience_payload(
+    mut w: std.json.Writer,
+    task: str,
+    decision_id: str,
+    tenant_id: str,
+    outcome: str,
+    strategy_key: str,
+    strategy_steps: std.json.Value,
+) {
+    let goal = take_chars(trim_unicode_ws(task), TASK_MAX_CHARS)
+    let raw_key = take_chars(trim_unicode_ws(strategy_key), 64)
+    let key = if raw_key.len() > 0 { raw_key } else { EXPERIENCE_STRATEGY_KEY }
+    let norm_outcome = if outcome == "success" || outcome == "failure" || outcome == "partial" {
+        outcome.clone()
+    } else {
+        "success"
+    }
+
+    w.begin_object()
+    w.field_str("decision_id", decision_id)
+    w.field_str("tenant_id", tenant_id)
+    w.field_str("goal", goal)
+    w.key("strategy")
+    w.begin_object()
+    w.field_str("key", key)
+    w.key("steps")
+    w.begin_array()
+    match strategy_steps {
+        .List { items } => {
+            let written: u64 = 0
+            for i in 0u64..items.len() {
+                if written >= 8 { break }
+                let s = py_str_val(items.get(i))
+                if trim_unicode_ws(s).len() > 0 {
+                    w.str(s)
+                    written = written + 1
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    w.end_array()
+    w.end_object()
+    w.field_str("outcome", norm_outcome)
+    w.field_bool("consent_to_learn", true)
+    w.field_bool("verified", false)
+    w.end_object()
+}
+
+/// Port of `brain_adapter._last_user_text(messages)`.
+pub fn last_user_text(messages: std.json.Value) -> str {
+    match messages {
+        .List { items } => {
+            let i = items.len()
+            while i > 0 {
+                i = i - 1
+                if items.get(i).is_object() {
+                    let is_user = match obj_get(items.get(i), "role") {
+                        .Some(rv) => match rv {
+                            .Str { value } => value == "user",
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                        },
+                        .None => false,
+                    }
+                    if is_user {
+                        return py_str_or_empty(obj_get(items.get(i), "content"))
+                    }
+                }
+            }
+            ""
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "",
+    }
+}
+
+/// Port of `brain_adapter._looks_task_shaped(text)`.
+pub fn looks_task_shaped(text: str) -> bool {
+    char_len(trim_unicode_ws(text)) > 8
+}
+
+/// Port of `brain_adapter.should_record_chat_experience(messages, wants_stream, response_body)`.
+pub fn should_record_chat_experience(
+    messages: std.json.Value,
+    wants_stream: bool,
+    response_body: std.json.Value,
+    exp_enabled: bool,
+) -> bool {
+    if wants_stream {
+        return false
+    }
+    if !response_body.is_object() {
+        return false
+    }
+    let has_choices = match obj_get(response_body, "choices") {
+        .Some(cv) => py_bool(cv),
+        .None => false,
+    }
+    if !has_choices {
+        return false
+    }
+    if !exp_enabled {
+        return false
+    }
+    let task_text = last_user_text(messages)
+    if task_text.len() == 0 {
+        return false
+    }
+    looks_task_shaped(task_text)
+}
+
+// ========================================================================= //
+// F4: Verification report
+// ========================================================================= //
+
+/// Port of `brain_adapter.build_verification_report(receipts_summary)` written into `w`.
+pub fn write_verification_report(mut w: std.json.Writer, receipts_summary: std.json.Value) {
+    w.begin_object()
+    w.field_str("status", "unverified")
+    w.field_bool("verifier_trusted", false)
+    w.field_bool("evidence_gated", true)
+    w.field_str("note", VERIFICATION_NOTE)
+    if receipts_summary.is_object() {
+        match obj_get(receipts_summary, "status") {
+            .Some(sv) => match sv {
+                .Str { value } => {
+                    if value.len() > 0 {
+                        w.field_str("capability_receipts_status", take_chars(value, 32))
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+    }
+    w.end_object()
+}
+
+/// Port of `brain_adapter.attach_verification_label(messages, wants_stream, response_body)`
+/// gate predicate. Returns true iff `verification` is attached to `response_body`.
+pub fn should_attach_verification(
+    messages: std.json.Value,
+    wants_stream: bool,
+    response_body: std.json.Value,
+) -> bool {
+    if wants_stream {
+        return false
+    }
+    if !response_body.is_object() {
+        return false
+    }
+    let has_choices = match obj_get(response_body, "choices") {
+        .Some(cv) => py_bool(cv),
+        .None => false,
+    }
+    if !has_choices {
+        return false
+    }
+    let task_text = last_user_text(messages)
+    task_text.len() > 0 && looks_task_shaped(task_text)
+}

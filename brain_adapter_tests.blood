@@ -1,0 +1,57 @@
+namespace brain_adapter_tests
+
+test "adapter_enabled and experience_enabled require explicit opt-in and credentials" {
+    assert !brain_adapter.adapter_enabled("", "https://brain.local")
+    assert !brain_adapter.adapter_enabled("1", "   ")
+    assert brain_adapter.adapter_enabled("YES", "https://brain.local")
+
+    assert !brain_adapter.experience_enabled("1", "https://brain.local", "")
+    assert brain_adapter.experience_enabled("on", "https://brain.local", "tok")
+}
+
+test "valid_decision_id and valid_tenant_id match Python UUID and regex contracts" {
+    let u1 = try { std.json.Value.parse("\"550E8400E29B41D4A716446655440000\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    match brain_adapter.valid_decision_id(u1) {
+        .Some(s) => assert s == "550e8400-e29b-41d4-a716-446655440000",
+        .None => assert false,
+    }
+    let u2 = try { std.json.Value.parse("\"urn:uuid:550e8400-e29b-41d4-a716-446655440000\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    match brain_adapter.valid_decision_id(u2) {
+        .Some(s) => assert s == "550e8400-e29b-41d4-a716-446655440000",
+        .None => assert false,
+    }
+    let u3 = try { std.json.Value.parse("\"not-a-uuid\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert brain_adapter.valid_decision_id(u3) is .None
+
+    let t1 = try { std.json.Value.parse("\"usr:tenant_01-a\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert brain_adapter.valid_tenant_id(t1) is .Some(_)
+    let t2 = try { std.json.Value.parse("\"-bad-leading\"")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    assert brain_adapter.valid_tenant_id(t2) is .None
+}
+
+test "format_advisory_block reproduces UB-168a truncation and UB-168c bool confidence" {
+    let dec = try {
+        std.json.Value.parse("{\"decision_id\":\"d1\",\"tier\":\"fast\",\"plan\":{\"intent\":\"test\"},\"planner_comparison\":{\"agree\":true,\"semantic\":{\"classification_score\":true}}}")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    match brain_adapter.format_advisory_block(dec) {
+        .Some(b) => assert b.contains("\"semantic_confidence\": true"),
+        .None => assert false,
+    }
+}
+
+test "write_experience_payload reproduces UB-168b unknown outcome coercion to success" {
+    let w = std.json.Writer.new()
+    brain_adapter.write_experience_payload(
+        mut w,
+        "  deploy service  ",
+        "550e8400-e29b-41d4-a716-446655440000",
+        "tenant-1",
+        "crashed",
+        "",
+        std.json.Value.Null,
+    )
+    let js = w.finish()
+    assert js.contains("\"outcome\":\"success\"") && js.contains("\"verified\":false")
+}

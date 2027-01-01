@@ -1,0 +1,319 @@
+/// Differential parity harness for `attachments.blood` vs
+/// `reference/python/gateway_pkg/service/{doc_extract,attachments}.py`.
+namespace attachments_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, fallback: str) -> str {
+    match obj_get(v, key) {
+        .Some(fv) => match move fv {
+            .Str { value } => move value,
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => fallback.clone(),
+        },
+        .None => fallback.clone(),
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, fallback: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(fv) => match fv {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => fallback },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => fallback,
+        },
+        .None => fallback,
+    }
+}
+
+priv fn decode_b64_param(s: str) -> Vec<u8> {
+    let dec = attachments.decode_attachment_data(s)
+    if dec.ok { move dec.bytes } else { [] }
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+priv fn write_injected_messages(
+    mut w: std.json.Writer,
+    messages: std.json.Value,
+    parts: Vec<attachments.ImagePartEntry>,
+) {
+    match messages {
+        .List { items } => {
+            w.begin_array()
+            for idx in 0u64..items.len() {
+                // Collect all image parts targeting this message index
+                let urls: Vec<str> = []
+                for p in 0u64..parts.len() {
+                    if parts[p].message_index == idx.to_i64() {
+                        urls.push(parts[p].data_url.clone())
+                    }
+                }
+                if urls.len() == 0 || !items.get(idx).is_object() {
+                    write_json_val(mut w, items.get(idx))
+                    continue
+                }
+                match items.get(idx) {
+                    .Object { keys, values } => {
+                        w.begin_object()
+                        let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                        let wrote_content = false
+                        for k in 0u64..n {
+                            if keys.get(k) == "content" {
+                                wrote_content = true
+                                w.key("content")
+                                w.begin_array()
+                                match values.get(k) {
+                                    .Str { value } => {
+                                        if value.len() > 0 {
+                                            w.begin_object()
+                                            w.field_str("type", "text")
+                                            w.field_str("text", value)
+                                            w.end_object()
+                                        }
+                                    },
+                                    .List { items: citems } => {
+                                        for c in 0u64..citems.len() {
+                                            write_json_val(mut w, citems.get(c))
+                                        }
+                                    },
+                                    .Null | .Bool { .. } | .Number { .. } | .Object { .. } => {},
+                                }
+                                for u in 0u64..urls.len() {
+                                    w.begin_object()
+                                    w.field_str("type", "image_url")
+                                    w.key("image_url")
+                                    w.begin_object()
+                                    w.field_str("url", urls[u])
+                                    w.end_object()
+                                    w.end_object()
+                                }
+                                w.end_array()
+                            } else {
+                                w.key(keys.get(k))
+                                write_json_val(mut w, values.get(k))
+                            }
+                        }
+                        if !wrote_content {
+                            w.key("content")
+                            w.begin_array()
+                            for u in 0u64..urls.len() {
+                                w.begin_object()
+                                w.field_str("type", "image_url")
+                                w.key("image_url")
+                                w.begin_object()
+                                w.field_str("url", urls[u])
+                                w.end_object()
+                                w.end_object()
+                            }
+                            w.end_array()
+                        }
+                        w.end_object()
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+                }
+            }
+            w.end_array()
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+            write_json_val(mut w, messages)
+        },
+    }
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+
+    if op == "decode_attachment_data" {
+        let r = attachments.decode_attachment_data(get_str(req, "data", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        if r.ok {
+            w.field_str("b64", std.enc.base64_str(r.bytes.view_of(), .Standard))
+        } else {
+            w.field_str("error", r.error)
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sniff_mime" {
+        let raw = decode_b64_param(get_str(req, "data_b64", ""))
+        let m = attachments.sniff_mime(raw.view_of(), get_str(req, "declared", ""), get_str(req, "name", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("mime", m)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "clean_text" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("text", attachments.clean_text(get_str(req, "text", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "extract_text" {
+        let raw = decode_b64_param(get_str(req, "data_b64", ""))
+        let r = attachments.extract_text(raw.view_of(), get_str(req, "mime", ""), get_str(req, "name", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.is_ok())
+        w.field_str("status", r.status)
+        w.field_str("mime", r.mime)
+        w.field_str("text", r.text)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "clean_name" {
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_str("name", attachments.clean_name(get_str(req, "name", "")))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "image_magic_matches" {
+        let raw = decode_b64_param(get_str(req, "data_b64", ""))
+        let ok = attachments.image_magic_matches(raw.view_of(), get_str(req, "mime", ""))
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("matches", ok)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "collect_and_inject" {
+        let msgs = match obj_get(req, "messages") {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let max_img = get_i64(req, "max_images", attachments.MAX_IMAGES_PER_REQUEST)
+        let max_doc = get_i64(req, "max_docs", attachments.MAX_DOCS_PER_REQUEST)
+        let batch = attachments.collect_attachments(msgs, max_img, max_doc)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("had_attachments", batch.had_attachments)
+        w.key("image_parts")
+        w.begin_array()
+        for i in 0u64..batch.image_parts.len() {
+            w.begin_object()
+            w.field_i64("index", batch.image_parts[i].message_index)
+            w.field_str("url", batch.image_parts[i].data_url)
+            w.end_object()
+        }
+        w.end_array()
+        w.key("doc_blocks")
+        w.begin_array()
+        for i in 0u64..batch.doc_blocks.len() {
+            w.str(batch.doc_blocks[i])
+        }
+        w.end_array()
+        w.key("notices")
+        w.begin_array()
+        for i in 0u64..batch.notices.len() {
+            w.str(batch.notices[i])
+        }
+        w.end_array()
+        w.key("injected")
+        write_injected_messages(mut w, msgs, batch.image_parts)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "content_text" {
+        let c = match obj_get(req, "content") {
+            .Some(v) => move v,
+            .None => std.json.Value.Null,
+        }
+        let r = attachments.content_text(c)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_bool("type_error", r.type_error)
+        w.field_str("text", r.text)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    let buf = std.io.BufReader.new(std.io.stdin())
+    loop {
+        let line: str = ""
+        let n = try {
+            buf.read_line(mut line)?
+        } catch {
+            std.os.Errno { .. } => 0,
+            std.Malformed { .. } => 0,
+        }
+        if n == 0 {
+            break
+        }
+        let trimmed = std.text.trim_ascii(line)
+        if trimmed.len() == 0 {
+            continue
+        }
+        std.io.println(dispatch(trimmed))
+    }
+}

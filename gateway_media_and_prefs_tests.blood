@@ -1,0 +1,33 @@
+namespace gateway_media_and_prefs_tests
+
+test "preference_store merge reproduces UB-170 hide_tool overwrite bug" {
+    let cur = try { std.json.Value.parse("{\"hidden_tool_cards\":[],\"theme\":\"dark\"}")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    let pat = try { std.json.Value.parse("{\"hidden_tool_cards\":[\"a\"],\"action\":\"hide_tool\",\"tool_id\":\"b\"}")? } catch { std.json.Bad { .. } => { assert false; std.json.Value.Null } }
+    let merged = gateway_media_and_prefs.merge_memory_prefs(cur, pat)
+    assert merged.contains("\"hidden_tool_cards\":[\"a\"]")
+}
+
+test "image_generation validates prompt pre-strip (UB-171a) and HF response (UB-171c)" {
+    let pad: str = "   "
+    for _ in 0u64..1499u64 { pad.push("a") }
+    let pv = std.json.Value.Str { value: pad }
+    let r = gateway_media_and_prefs.validate_image_request(pv, std.json.Value.Null)
+    assert !r.ok && r.error == "prompt exceeds 1500 characters"
+
+    // UB-171c: uppercase IMAGE/WEBP without magic bytes rejected
+    let hf = gateway_media_and_prefs.classify_hf_response(200, "IMAGE/WEBP", b"not-riff")
+    assert !hf.ok && hf.error == gateway_media_and_prefs.MSG_NON_IMAGE
+}
+
+test "telegram_webhook gate enforces constant-time secret and reproduces UB-171b case-sensitive strip" {
+    let upd = try {
+        std.json.Value.parse("{\"message\":{\"text\":\"/SPARK build roadmap\",\"chat\":{\"id\":100,\"type\":\"group\"}}}")?
+    } catch {
+        std.json.Bad { .. } => { assert false; std.json.Value.Null },
+    }
+    let bad = gateway_media_and_prefs.evaluate_telegram_webhook("tok", "sec", "wrong", upd, "")
+    assert bad.http_status == 401
+
+    let ok = gateway_media_and_prefs.evaluate_telegram_webhook("tok", "sec", "sec", upd, "100,200")
+    assert ok.http_status == 200 && ok.status_label == "accepted" && ok.cleaned_prompt == "/SPARK build roadmap"
+}
