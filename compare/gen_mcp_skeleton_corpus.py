@@ -10,7 +10,9 @@ Resource section: list_resources, get_resource and get_kaggle_quota on a seeded 
 module, in-memory SQLite). `limit` must be an integer (upstream int() raises otherwise, not generated).
 Deployment section: get_deployment on a seeded deployment tracker (real upstream module). Correlation and artifacts
 are JSON columns (out of slice) and stay empty here.
-The other OBSERVE and ANALYZE handlers need the health and task registries (out of slice).
+Task section: get_task_status on a seeded task engine (real upstream module). Plan, artifacts and correlation are
+JSON columns (out of slice). `capability_id` and `resource_id` are not ported in task_engine yet, so trace_dependency is out of slice.
+The other OBSERVE and ANALYZE handlers need the health registry (out of slice).
 """
 import os
 
@@ -126,6 +128,19 @@ for row in DEP_FIN:
 for args in [["resource_id=R01"], ["resource_id=R01", "limit=2"], ["resource_id=R02"], ["resource_id=R99"],
              ["resource_id="], ["resource_id=R01", "limit=-1"], ["resource_id=R01", "limit=0"], []]:
     ops.append("\t".join(["call", "get_deployment"] + args))
+
+# --- task section: seeded task engine (unique created time, so the list order has no ties)
+ops.append("new")
+TASK_SEED = [  # id (task- + 16 hex), goal, owner, scope, risk, tenant|-, created (epoch s)
+    ("task-00000000000000a1", "ship report", "USER", "USER_WORKSPACE", "low", "-", "100"),
+    ("task-00000000000000a2", "rotate keys", "ADMIN", "ADMIN/INFRASTRUCTURE", "high", "t1", "200"),
+    ("task-00000000000000a3", "sync logs", "SYSTEM", "SYSTEM/INFRASTRUCTURE", "safe", "-", "300"),
+]
+for row in TASK_SEED:
+    ops.append("\t".join(["task"] + list(row)))
+for args in [["task_id=task-00000000000000a2"], ["task_id=task-00000000000000zz"], [], ["limit=2"], ["limit=-1"],
+             ["limit=0"], ["task_id="]]:
+    ops.append("\t".join(["call", "get_task_status"] + args))
 
 with open(os.path.join(HERE, "corpus", "mcp_skeleton.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(ops) + "\n")
