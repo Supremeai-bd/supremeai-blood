@@ -1,0 +1,34 @@
+/// Unit tests for `web_grounding.blood`.
+namespace web_grounding_tests
+
+test "classify_query handles greetings, Bangla/Banglish, and reproduces UB-153" {
+    try {
+        let g = web_grounding.WebGrounder.new()?
+        assert g.classify_query("hello how are you?") is .None
+        assert g.classify_query("hey what is the latest news in Dhaka today") == Option.Some("fresh")
+        assert g.classify_query("history of Bangladesh") == Option.Some("factual")
+        assert g.classify_query("আজকের খবর কী") == Option.Some("fresh")
+        assert g.classify_query("পাইথন মানে কী") == Option.Some("factual")
+
+        // UB-153(a): substring false positives
+        assert g.classify_query("Rename the variable with an underscore") == Option.Some("fresh")
+        assert g.classify_query("somehow it works fine") == Option.Some("factual")
+
+        // UB-153(b): creative preempts fresh
+        assert g.classify_query("Write a short poem about today's weather") is .None
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "detect_web_need vs last_user_query empty-turn asymmetry (UB-153c)" {
+    try {
+        let g = web_grounding.WebGrounder.new()?
+        let msgs = std.json.Value.parse("[{\"role\":\"user\",\"content\":\"latest news\"},{\"role\":\"user\",\"content\":\"\"}]")?
+        assert !g.detect_web_need(msgs)
+        assert web_grounding.last_user_query(msgs) == "latest news"
+    } catch {
+        regex.Refused { .. } => assert false,
+        std.json.Bad { .. } => assert false,
+    }
+}

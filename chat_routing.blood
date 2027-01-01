@@ -1,0 +1,307 @@
+/// Port of `apps/gateway/service/chat_completion/{routing,identity}.py` (supremeai @ 9d5065c),
+/// composing `route_arbiter.blood`, `auth_identity.blood`, and `keygen.blood`:
+/// - `_spark_prefers_gemini(messages, language_pref)`
+/// - `_api_fallback_enabled()`
+/// - `_route_budget_s`, `_route_deadline_for`, `_first_token_timeout_for`, `_connect_timeout_for`
+/// - `_vision_route_deadline_s`, `_vision_first_token_s`, `_vision_connect_s`
+/// - `_optional_int_env`, `_extract_user_id`, `_extract_registered_user_id`
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-154 (`chat_completion/routing.py:49-160`):
+///   (a) `_route_deadline_for()` docstring states "the result can never be tighter than the
+///       model's declared budget", yet the implementation returns `explicit` whenever `explicit > 0`
+///       (so `CHAT_ROUTE_DEADLINE_S=0.5` tightens below a 1.5s budget) AND falls back to
+///       `min(budget, _seam('CHAT_ROUTE_DEADLINE_S'))` when seam < budget (even allowing <=0).
+///   (b) `_spark_prefers_gemini()` checks unanchored Banglish substrings (`"bangla"` matches inside
+///       `"bangladesh"`, and `"bangladesh"` is also listed redundantly; `"likhe"` matches inside
+///       `"unlikeher"`), routing English queries mentioning Bangladesh to the Bengali Gemini lane.
+namespace chat_routing
+
+pub const DEFAULT_ROUTE_BUDGET_S: f64 = 1.8
+pub const VISION_ROUTE_DEADLINE_DEFAULT_S: f64 = 60.0
+pub const VISION_FIRST_TOKEN_DEFAULT_S: f64 = 30.0
+pub const FIRST_TOKEN_FLOOR_S: f64 = 0.25
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn slice_bytes(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = []
+    let i = start
+    while i < end && i < sb.len() {
+        out.push(sb[i])
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn is_user_msg(msg: std.json.Value) -> bool {
+    if !msg.is_object() {
+        return false
+    }
+    match obj_get(msg, "role") {
+        .Some(rv) => match rv {
+            .Str { value } => value == "user",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn msg_str_content(msg: std.json.Value) -> str {
+    match obj_get(msg, "content") {
+        .Some(cv) => match cv {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+        },
+        .None => "",
+    }
+}
+
+/// Port of `routing._spark_prefers_gemini(messages, language_pref)`.
+pub fn spark_prefers_gemini(messages: std.json.Value, language_pref: std.json.Value) -> bool {
+    match language_pref {
+        .Str { value } => {
+            if std.text.ascii_lower_str(std.text.trim(value)).starts_with("bn") {
+                return true
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+    }
+    let last_user = ""
+    let found = false
+    match messages {
+        .List { items } => {
+            let i = items.len()
+            while i > 0 {
+                i = i - 1
+                if is_user_msg(items.get(i)) {
+                    last_user = msg_str_content(items.get(i))
+                    found = true
+                    break
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => return false,
+    }
+    if !found || std.text.trim(last_user).is_empty() {
+        return false
+    }
+    let bn_chars: u64 = 0
+    let latin_chars: u64 = 0
+    let iter = std.text.chars(last_user)
+    while iter.next() is .Some(ch) {
+        let cp = ch.to_u32()
+        if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+            bn_chars = bn_chars + 1
+        } else if (cp >= 0x41u32 && cp <= 0x5Au32) || (cp >= 0x61u32 && cp <= 0x7Au32) {
+            latin_chars = latin_chars + 1
+        }
+    }
+    if bn_chars >= 6 && bn_chars >= latin_chars {
+        return true
+    }
+    let low = std.text.lower(last_user)
+    let kws: [str; 12] = [
+        "golpo", "golpa", "kobita", "kabita", "likho", "likhun", "likhe",
+        "gaan", "chhora", "bangla", "bangladesh", "kobita likho",
+    ]
+    for i in 0u64..12 {
+        if std.text.contains(low, kws[i]) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn env_get(env: Vec<keygen.EnvPair>, name: str) -> Option<str> {
+    for i in 0u64..env.len() {
+        if env[i].name == name {
+            return Option.Some(env[i].value.clone())
+        }
+    }
+    Option.None
+}
+
+pub fn api_fallback_enabled(env: Vec<keygen.EnvPair>) -> bool {
+    let raw = match env_get(env, "ENABLE_API_FALLBACK") {
+        .Some(v) => move v,
+        .None => "false",
+    }
+    let low = std.text.ascii_lower_str(std.text.trim(raw))
+    low == "1" || low == "true" || low == "yes" || low == "on"
+}
+
+pub fn route_budget_s(model: str) -> f64 {
+    let key = std.text.ascii_lower_str(std.text.trim(model))
+    route_arbiter.model_latency_threshold_ms(key) / 1000.0
+}
+
+priv fn parse_env_f64_or_zero(env: Vec<keygen.EnvPair>, name: str) -> f64 {
+    let raw_opt = env_get(env, name)
+    match move raw_opt {
+        .None => 0.0,
+        .Some(raw) => {
+            if raw.is_empty() {
+                return 0.0
+            }
+            try {
+                std.num.parse_f64(std.text.trim(raw))?
+            } catch {
+                std.Malformed { .. } => 0.0,
+            }
+        },
+    }
+}
+
+priv fn min_f64(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+priv fn max_f64(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+/// Port of `routing._route_deadline_for(model)` — reproduces UB-154(a).
+pub fn route_deadline_for(model: str, env: Vec<keygen.EnvPair>, seam_deadline_s: f64) -> f64 {
+    let budget = route_budget_s(model)
+    let explicit = parse_env_f64_or_zero(env, "CHAT_ROUTE_DEADLINE_S")
+    if explicit > 0.0 {
+        return explicit
+    }
+    if seam_deadline_s < budget {
+        min_f64(budget, seam_deadline_s)
+    } else {
+        budget
+    }
+}
+
+pub fn first_token_timeout_for(model: str, seam_first_token_s: f64) -> f64 {
+    let budget = route_budget_s(model)
+    let ceiling = min_f64(seam_first_token_s, budget)
+    max_f64(ceiling, FIRST_TOKEN_FLOOR_S)
+}
+
+pub fn connect_timeout_for(model: str, seam_connect_s: f64, seam_first_token_s: f64) -> f64 {
+    min_f64(seam_connect_s, first_token_timeout_for(model, seam_first_token_s))
+}
+
+pub fn vision_route_deadline_s(env: Vec<keygen.EnvPair>) -> f64 {
+    let explicit = parse_env_f64_or_zero(env, "VISION_ROUTE_DEADLINE_S")
+    if explicit > 0.0 { explicit } else { VISION_ROUTE_DEADLINE_DEFAULT_S }
+}
+
+pub fn vision_first_token_s(env: Vec<keygen.EnvPair>) -> f64 {
+    let explicit = parse_env_f64_or_zero(env, "VISION_FIRST_TOKEN_TIMEOUT_S")
+    let budget = if explicit > 0.0 { explicit } else { VISION_FIRST_TOKEN_DEFAULT_S }
+    min_f64(budget, vision_route_deadline_s(env))
+}
+
+pub fn vision_connect_s(env: Vec<keygen.EnvPair>, seam_connect_s: f64) -> f64 {
+    min_f64(seam_connect_s, vision_first_token_s(env))
+}
+
+// ---------------------------------------------------------------------------
+// identity.py
+// ---------------------------------------------------------------------------
+
+pub fn optional_int_env(env: Vec<keygen.EnvPair>, names: Vec<str>) -> Option<i64> {
+    for i in 0u64..names.len() {
+        let raw_opt = env_get(env, names[i])
+        match move raw_opt {
+            .None => {},
+            .Some(raw) => {
+                let s = std.text.trim(raw)
+                if !s.is_empty() {
+                    let parsed: Option<i64> = try {
+                        Option.Some(std.text.parse_i64(s)?)
+                    } catch {
+                        std.Malformed { .. } => Option.None,
+                        std.Overflow { .. } => Option.None,
+                    }
+                    match parsed {
+                        .Some(v) => return Option.Some(if v < 0 { 0 } else { v }),
+                        .None => {},
+                    }
+                }
+            },
+        }
+    }
+    Option.None
+}
+
+pub fn extract_user_id(
+    auth_header: str,
+    x_supremeai_key: str,
+    guest_cookie: str,
+    env: Vec<keygen.EnvPair>,
+    now_s: i64,
+    server_state: keygen.ServerState,
+) -> auth_identity.ResolveResult {
+    auth_identity.resolve_user_id(
+        auth_header,
+        x_supremeai_key,
+        guest_cookie,
+        false,
+        env,
+        now_s,
+        server_state,
+    )
+}
+
+pub fn extract_registered_user_id(
+    auth_header: str,
+    x_supremeai_key: str,
+    guest_cookie: str,
+    env: Vec<keygen.EnvPair>,
+    now_s: i64,
+    server_state: keygen.ServerState,
+) -> auth_identity.ResolveResult {
+    let auth = std.text.trim(auth_header)
+    if !std.text.ascii_lower_str(auth).starts_with("bearer ")
+        || std.text.trim(slice_bytes(auth, 7, std.text.len(auth))).is_empty()
+    {
+        return auth_identity.ResolveResult {
+            ok: false,
+            user_id: "",
+            status: 401,
+            detail: "Registered bearer authentication required",
+        }
+    }
+    let res = auth_identity.resolve_user_id(
+        auth_header,
+        x_supremeai_key,
+        guest_cookie,
+        true,
+        env,
+        now_s,
+        server_state,
+    )
+    if !res.ok {
+        return move res
+    }
+    if res.user_id == "usr-admin-primary" {
+        return auth_identity.ResolveResult {
+            ok: false,
+            user_id: "",
+            status: 401,
+            detail: "An individual registered account is required",
+        }
+    }
+    move res
+}

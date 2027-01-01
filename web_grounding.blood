@@ -1,0 +1,438 @@
+/// Port of `apps/gateway/service/web_grounding.py` (supremeai @ 9d5065c):
+/// - `classify_query(text)` (`"fresh"` | `"factual"` | `None`)
+/// - `route_sources(text)` (`SOURCE_ROUTING_TABLE`)
+/// - `rank_results(results)` (stable trusted-domain-first partition via `_TRUST_MARKERS`)
+/// - `detect_web_need(messages)` & `last_user_query(messages)`
+/// - `format_web_results(results)` (1-based numbered `TITLE / URL / SNIPPET` block, max 5 rows)
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-153 (`web_grounding.py:45-189`):
+///   (a) `_PATTERNS` and `_FACTUAL_PATTERNS` match as unanchored substrings, so `"score"` inside
+///       `"underscore"` classifies as `"fresh"` and `"how "` inside `"somehow it works"` classifies
+///       as `"factual"`.
+///   (b) `_CREATIVE_RE` preempts `_PATTERN_RE`, so fresh-data requests containing `"poem"` / `"story"`
+///       (e.g. `"Write a short poem about today's weather"`) return `None`.
+///   (c) `detect_web_need()` returns `False` immediately on an empty/non-string latest user turn,
+///       whereas `_last_user_query()` skips it and falls back to an earlier user turn!
+namespace web_grounding
+
+pub const MAX_RESULTS: u64 = 5
+
+pub struct RoutePlan {
+    pub has_class: bool,
+    pub query_class: str,
+    pub sources: Vec<str>,
+    pub note: str,
+}
+
+pub struct WebGrounder {
+    priv greeting_re: regex.PcreMatcher,
+    priv creative_re: regex.PcreMatcher,
+    priv factual_short_re: regex.PcreMatcher,
+}
+
+pub fn WebGrounder.new() -> WebGrounder fails { regex.Refused } {
+    let greeting_re = regex.compile_pcre_with(
+        r#"(ki khobor|khobor ki obostha|ki obostha|ki chalche|kemon (acho|aso)|valo (acho|asi)|bhalo acho|how are you|what'?s up|whats up|hello|hey|how (r|are) (u|you|ya|are)\b|what (r|are) (u|you|ya) (doing|up to)\b|how'?s it going|how is it going|how'?s (your|ur) day|thanks|thank you|ধন্যবাদ|কেমন আছ|কি খবর|কি অবস্থা|ভালো আছ)"#,
+        regex.PcreOptions { case_insensitive: true },
+    )?
+    let creative_re = regex.compile_pcre_with(
+        r#"(\b(stor(y|ies)|golpo|poems?|kobita|lyrics|songs?|jokes?|haikus?|captions?)\b|গল্প|কবিতা|গান|ছড়া)"#,
+        regex.PcreOptions { case_insensitive: true },
+    )?
+    let factual_short_re = regex.compile_pcre_with(
+        r#"\b(ki|ke|koi|keno|kivabe|kothay|kobe|kemon|artho|byakhya|itihas|tothyo|jankari)\b"#,
+        regex.PcreOptions { case_insensitive: true },
+    )?
+    WebGrounder {
+        greeting_re: move greeting_re,
+        creative_re: move creative_re,
+        factual_short_re: move factual_short_re,
+    }
+}
+
+priv fn safe_is_match(re: regex.PcreMatcher, text: str) -> bool {
+    let hay: [u8] = text
+    try {
+        re.try_is_match(hay)?
+    } catch {
+        regex.MatchLimitExceeded { .. } => false,
+    }
+}
+
+priv fn sub_all_space(re: regex.PcreMatcher, text: str) -> str {
+    let hay: [u8] = text
+    let n = hay.len()
+    let out = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    let at: u64 = 0
+    let found = false
+    while at <= n {
+        let m_opt: Option<regex.Span> = try {
+            re.try_find_at(hay, at)?
+        } catch {
+            regex.MatchLimitExceeded { .. } => Option.None,
+        }
+        match m_opt {
+            .None => break,
+            .Some(sp) => {
+                found = true
+                let i = pos
+                while i < sp.lo {
+                    out.push_byte(hay[i])
+                    i = i + 1
+                }
+                out.push_byte(' ')
+                pos = sp.hi
+                at = if sp.hi > sp.lo { sp.hi } else { sp.hi + 1 }
+            },
+        }
+    }
+    if !found {
+        return text.clone()
+    }
+    let k = pos
+    while k < n {
+        out.push_byte(hay[k])
+        k = k + 1
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => text.clone(),
+    }
+}
+
+priv fn strip_greeting_punct(s: str) -> str {
+    let sb: [u8] = s
+    let lo: u64 = 0
+    let hi = sb.len()
+    while lo < hi {
+        let b = sb[lo]
+        if b == ' ' || b == '?' || b == '!' || b == ',' || b == '.' {
+            lo = lo + 1
+        } else {
+            break
+        }
+    }
+    while hi > lo {
+        let b = sb[hi - 1]
+        if b == ' ' || b == '?' || b == '!' || b == ',' || b == '.' {
+            hi = hi - 1
+        } else {
+            break
+        }
+    }
+    let out: Vec<u8> = []
+    for i in lo..hi {
+        out.push(sb[i])
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn matches_fresh_pattern(t: str) -> bool {
+    let pats: [str; 41] = [
+        "news", "headline", "today's", "todays", "latest", "current", "right now",
+        "what happened", "who won", "score", "weather", "price of", "stock",
+        "update on", "this week", "breaking",
+        "খবর", "সংবাদ", "আজকের", "আজ", "সর্বশেষ", "বর্তমান", "এখন কী", "কী ঘটছে",
+        "আপডেট", "মূল্য", "দাম", "আবহাওয়া", "ভাইরাল",
+        "khubor", "khobor", "sombad", "ajker", "ajke", "sorbeshesh", "bortoman",
+        "dam koto", "price koto", "rate koto", "notun khobor", "khyber",
+    ]
+    for i in 0u64..41 {
+        if std.text.contains(t, pats[i]) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn matches_factual_pattern(t: str) -> bool {
+    let pats: [str; 39] = [
+        "who ", "what ", "why ", "how ", "when ", "where ", "which ",
+        "who's", "what's", "why's", "how's",
+        "explain", "describe", "define", "meaning", "meaning of",
+        "tell me about", "tell me who", "tell me what", "tell me why", "tell me how",
+        "history of", "biography", "compare", "difference between", " vs ", "versus",
+        "about ", "facts about", "information about",
+        "মানে কী", "পার্থক্য", "ব্যাখ্যা", "সম্পর্কে", "কী হয়", "কী জানো",
+        "কেন হয়", "কোনটি", "কাকে",
+    ]
+    for i in 0u64..39 {
+        if std.text.contains(t, pats[i]) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn matches_factual_bn(t: str) -> bool {
+    let pats: [str; 12] = [
+        "কী", "কেন", "কীভাবে", "কে ", "কোথায়", "কবে",
+        "কারা", "অর্থ", "ইতিহাস", "তথ্য", "জানকারি", "ব্যাখ্যা",
+    ]
+    for i in 0u64..12 {
+        if std.text.contains(t, pats[i]) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn WebGrounder.classify_query(g: WebGrounder, text: str) -> Option<str> {
+    let t = std.text.lower(std.text.trim(text))
+    if t.is_empty() {
+        return Option.None
+    }
+    if safe_is_match(g.greeting_re, t) {
+        let remainder = strip_greeting_punct(sub_all_space(g.greeting_re, t))
+        if std.text.split_whitespace(remainder).len() <= 2 {
+            return Option.None
+        }
+    }
+    if safe_is_match(g.creative_re, t) {
+        return Option.None
+    }
+    if matches_fresh_pattern(t) {
+        return Option.Some("fresh")
+    }
+    if matches_factual_pattern(t) || safe_is_match(g.factual_short_re, t) || matches_factual_bn(t) {
+        return Option.Some("factual")
+    }
+    Option.None
+}
+
+pub fn WebGrounder.route_sources(g: WebGrounder, text: str) -> RoutePlan {
+    match g.classify_query(text) {
+        .None => RoutePlan {
+            has_class: false,
+            query_class: "",
+            sources: [],
+            note: "no web source needed",
+        },
+        .Some(qc) => {
+            if qc == "fresh" {
+                return RoutePlan {
+                    has_class: true,
+                    query_class: "fresh",
+                    sources: ["web_search"],
+                    note: "current events/prices/weather — live search now; cite the returned URLs only",
+                }
+            }
+            RoutePlan {
+                has_class: true,
+                query_class: "factual",
+                sources: ["web_search", "open_url"],
+                note: "general knowledge — search first; open the best result page when snippets are thin",
+            }
+        },
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn py_str_or_empty(v_opt: Option<std.json.Value>) -> str {
+    match v_opt {
+        .None => "",
+        .Some(v) => match v {
+            .Null => "",
+            .Bool { value } => if value { "True" } else { "" },
+            .Number { value } => {
+                let nz = try { std.num.parse_f64(value.text)? != 0.0 } catch { std.Malformed { .. } => true }
+                if nz { value.text.clone() } else { "" }
+            },
+            .Str { value } => value.clone(),
+            .List { items } => if items.len() > 0 { "[...]" } else { "" },
+            .Object { keys, .. } => if keys.len() > 0 { "{...}" } else { "" },
+        },
+    }
+}
+
+priv fn row_url(row: std.json.Value) -> str {
+    let h = py_str_or_empty(obj_get(row, "href"))
+    if !h.is_empty() {
+        return move h
+    }
+    py_str_or_empty(obj_get(row, "url"))
+}
+
+priv fn is_trusted_url(url_raw: str) -> bool {
+    let url = std.text.lower(url_raw)
+    let markers: [str; 13] = [
+        "wikipedia.org", ".gov", ".edu", "who.int", "github.com", "developer.",
+        "docs.", "mdn", "w3.org", "arxiv.org", "nature.com", "bbc.", "reuters.",
+    ]
+    for i in 0u64..13 {
+        if std.text.contains(url, markers[i]) {
+            return true
+        }
+    }
+    false
+}
+
+/// Stable trusted-source-first partition matching Python `sorted(results, key=trust_key)`.
+/// Returns the reordered 0-based indices so callers avoid cloning `std.json.Value` in loops.
+pub fn rank_result_indices(results: std.json.Value) -> Vec<u64> {
+    let trusted: Vec<u64> = []
+    let other: Vec<u64> = []
+    match results {
+        .List { items } => {
+            let i: u64 = 0
+            while i < items.len() {
+                if is_trusted_url(row_url(items.get(i))) {
+                    trusted.push(i)
+                } else {
+                    other.push(i)
+                }
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    for j in 0u64..other.len() {
+        trusted.push(other[j])
+    }
+    move trusted
+}
+
+priv fn slice_chars(s: str, max_chars: u64) -> str {
+    let out = ""
+    let count: u64 = 0
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        if count >= max_chars {
+            break
+        }
+        std.text.push_char(mut out, ch)
+        count = count + 1
+    }
+    move out
+}
+
+priv fn replace_newlines_space(s: str) -> str {
+    let out = ""
+    let iter = std.text.chars(s)
+    while iter.next() is .Some(ch) {
+        if ch == '\n' {
+            std.text.push_char(mut out, ' ')
+        } else {
+            std.text.push_char(mut out, ch)
+        }
+    }
+    move out
+}
+
+priv fn is_user_msg(msg: std.json.Value) -> bool {
+    if !msg.is_object() {
+        return false
+    }
+    match obj_get(msg, "role") {
+        .Some(rv) => match rv {
+            .Str { value } => value == "user",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn msg_str_content(msg: std.json.Value) -> Option<str> {
+    match obj_get(msg, "content") {
+        .Some(cv) => match cv {
+            .Str { value } => Option.Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+pub fn WebGrounder.detect_web_need(g: WebGrounder, messages: std.json.Value) -> bool {
+    match messages {
+        .List { items } => {
+            let i = items.len()
+            while i > 0 {
+                i = i - 1
+                if is_user_msg(items.get(i)) {
+                    let c_opt = msg_str_content(items.get(i))
+                    return match move c_opt {
+                        .Some(c) => {
+                            if std.text.trim(c).is_empty() {
+                                false
+                            } else {
+                                g.classify_query(c) is .Some(_)
+                            }
+                        },
+                        .None => false,
+                    }
+                }
+            }
+            false
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+    }
+}
+
+pub fn last_user_query(messages: std.json.Value) -> str {
+    match messages {
+        .List { items } => {
+            let i = items.len()
+            while i > 0 {
+                i = i - 1
+                if is_user_msg(items.get(i)) {
+                    let c_opt = msg_str_content(items.get(i))
+                    match move c_opt {
+                        .Some(c) => {
+                            let tr = std.text.trim(c)
+                            if !tr.is_empty() {
+                                return slice_chars(tr, 400)
+                            }
+                        },
+                        .None => {},
+                    }
+                }
+            }
+            ""
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "",
+    }
+}
+
+pub fn format_web_results(results: std.json.Value) -> str {
+    let out = ""
+    match results {
+        .List { items } => {
+            let limit = if items.len() < MAX_RESULTS { items.len() } else { MAX_RESULTS }
+            let i: u64 = 0
+            while i < limit {
+                let title = replace_newlines_space(slice_chars(py_str_or_empty(obj_get(items.get(i), "title")), 120))
+                let url = std.text.trim(row_url(items.get(i)))
+                let body_s = py_str_or_empty(obj_get(items.get(i), "body"))
+                let raw_snip = if !body_s.is_empty() { move body_s } else { py_str_or_empty(obj_get(items.get(i), "snippet")) }
+                let snip = replace_newlines_space(slice_chars(raw_snip, 220))
+                if i > 0 {
+                    out.push("\n")
+                }
+                let idx = (i + 1).to_i64()
+                out.push("${idx}. ${title}\n   URL: ${url}\n   ${snip}")
+                i = i + 1
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    move out
+}

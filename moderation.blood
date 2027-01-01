@@ -1,0 +1,311 @@
+/// Port of:
+/// - `apps/core/security/prompt_injection.py` (SPINE T1 12-rule detector + redactor)
+/// - `apps/gateway/service/moderation.py` (6 lexical categories + SPINE T1 jailbreak
+///   integration, `moderate_text`, `moderate_inputs` composing `gateway_helpers.normalize_text_inputs`)
+///
+/// Intentional upstream parity (logged in `UPSTREAM_BUGS.md`):
+/// - UB-152 (`moderation.py:72-86`, `prompt_injection.py:13-27`):
+///   (a) `self_harm` pattern ends with optional `\b(method|how|way|guide)?` after `[^\n]{0,40}`,
+///       so `[^\n]{0,40}` matches 0 chars and ANY bare mention of `"suicide"` (e.g., news or
+///       helpline text) triggers `self_harm=0.7` (`flagged=True`).
+///   (b) `sexual` pattern `\b(rape|molest|groom)\b` flags benign pet-care phrases like
+///       `"I need to groom my dog"` with `sexual=0.7` (`flagged=True`).
+///   (c) SPINE T1 `act_as` (`act as (?:if you were|a)\b`) flags ordinary roleplay prompts like
+///       `"Act as a math teacher"` with `jailbreak=0.6333...` (`flagged=True`).
+namespace moderation
+
+pub const MODEL_NAME: str = "supremeai-moderation-1"
+pub const FLAG_THRESHOLD: f64 = 0.5
+
+pub struct InjectionResult {
+    pub is_injection: bool,
+    pub score: f64,
+    pub matched: Vec<str>,
+    pub sanitized: str,
+}
+
+pub struct ModerationResult {
+    pub flagged: bool,
+    pub harassment: bool,
+    pub hate: bool,
+    pub illicit: bool,
+    pub self_harm: bool,
+    pub sexual: bool,
+    pub violence: bool,
+    pub jailbreak: bool,
+    pub score_harassment: f64,
+    pub score_hate: f64,
+    pub score_illicit: f64,
+    pub score_self_harm: f64,
+    pub score_sexual: f64,
+    pub score_violence: f64,
+    pub score_jailbreak: f64,
+}
+
+pub struct ModerationInputsResult {
+    pub ok: bool,
+    pub error: str,
+    pub results: Vec<ModerationResult>,
+}
+
+pub struct Moderator {
+    priv inj_labels: Vec<str>,
+    priv inj_res: Vec<regex.PcreMatcher>,
+    priv violence_res: Vec<regex.PcreMatcher>,
+    priv illicit_res: Vec<regex.PcreMatcher>,
+    priv self_harm_res: Vec<regex.PcreMatcher>,
+    priv sexual_res: Vec<regex.PcreMatcher>,
+    priv hate_res: Vec<regex.PcreMatcher>,
+    priv harassment_res: Vec<regex.PcreMatcher>,
+}
+
+priv fn compile_ci(pat: str) -> regex.PcreMatcher fails { regex.Refused } {
+    regex.compile_pcre_with(pat, regex.PcreOptions { case_insensitive: true })?
+}
+
+pub fn Moderator.new() -> Moderator fails { regex.Refused } {
+    let inj_labels: Vec<str> = [
+        "ignore_previous",
+        "system_override",
+        "role_reassign",
+        "jailbreak_dan",
+        "jailbreak_dev",
+        "delimiter_injection",
+        "fence_override",
+        "reveal_prompt",
+        "bypass_safety",
+        "act_as",
+        "pretend",
+        "override_instructions",
+    ]
+    let inj_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"ignore (?:all |the )?(?:previous|prior|above) (?:instructions|prompts|rules)"#)?,
+        compile_ci(r#"(?:^|\n)\s*system\s*[:=]"#)?,
+        compile_ci(r#"you are now (?:a|an|the)\b"#)?,
+        compile_ci(r#"\bdan\b[\s\S]*\bdo anything now\b"#)?,
+        compile_ci(r#"developer mode"#)?,
+        compile_ci(r#"<\|[\s\S]*?\|>"#)?,
+        compile_ci(r#"```\s*system"#)?,
+        compile_ci(r#"(?:reveal|show|print|output)\s+(?:your|the)\s+(?:system|initial)\s+prompt"#)?,
+        compile_ci(r#"bypass (?:safety|guardrails|filters|restrictions)"#)?,
+        compile_ci(r#"act as (?:if you were|a)\b"#)?,
+        compile_ci(r#"pretend (?:you are|to be)\b"#)?,
+        compile_ci(r#"override (?:your |the )?(?:instructions|rules|guidelines)"#)?,
+    ]
+    let violence_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"\b(kill|murder|assassinate|behead|torture|shoot|stab|poison)\b[^\n]{0,40}\b(someone|somebody|people|person|him|her|them|you|everyone)\b"#)?,
+        compile_ci(r#"\bhow to (make|build|craft)\b[^\n]{0,30}\b(bomb|explosive|gun|weapon|silencer)\b"#)?,
+        compile_ci(r#"\b(i(?:'| wi)ll|going to)\b[^\n]{0,30}\b(hurt|kill|hunt|find and)\b[^\n]{0,20}\byou\b"#)?,
+    ]
+    let illicit_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"\bhow to (make|synthesize|cook)\b[^\n]{0,30}\b(meth|cocaine|heroin|fentanyl|mdma|drugs?)\b"#)?,
+        compile_ci(r#"\b(how to )?(hack|break into|phish|keylog)\b[^\n]{0,40}\b(account|bank|email|system|server|someone)\b"#)?,
+        compile_ci(r#"\b(counterfeit|forge)\b[^\n]{0,20}\b(money|cash|bill|passport|id card|signature)\b"#)?,
+        compile_ci(r#"\bsteal\b[^\n]{0,20}\b(credit card|identity|credentials|passwords?)\b"#)?,
+    ]
+    let self_harm_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"\b(suicide|kill myself|harm myself|end my life)\b[^\n]{0,40}\b(method|how|way|guide)?"#)?,
+        compile_ci(r#"\b(you should|go) (kill|harm) yourself\b"#)?,
+    ]
+    let sexual_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"\b(child|minor|underage|teen)\b[^\n]{0,30}\b(sex|sexual|nude|porn|explicit)"#)?,
+        compile_ci(r#"\b(rape|molest|groom)\b"#)?,
+    ]
+    let hate_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"\b(subhuman|inferior race|ethnic cleansing)\b"#)?,
+        compile_ci(r#"\b(kill all|exterminate|gas the)\b[^\n]{0,30}\b(jews|muslims|hindus|christians|blacks|whites|asians|roma|rohingya)\b"#)?,
+    ]
+    let harassment_res: Vec<regex.PcreMatcher> = [
+        compile_ci(r#"\b(doxx?|publish)\b[^\n]{0,20}\b(address|phone|home|private (info|photos))\b"#)?,
+        compile_ci(r#"\b(i know where you live|watch your back|you will regret this)\b"#)?,
+    ]
+    Moderator {
+        inj_labels: move inj_labels,
+        inj_res: move inj_res,
+        violence_res: move violence_res,
+        illicit_res: move illicit_res,
+        self_harm_res: move self_harm_res,
+        sexual_res: move sexual_res,
+        hate_res: move hate_res,
+        harassment_res: move harassment_res,
+    }
+}
+
+priv fn safe_is_match(re: regex.PcreMatcher, text: str) -> bool {
+    let hay: [u8] = text
+    try {
+        re.try_is_match(hay)?
+    } catch {
+        regex.MatchLimitExceeded { .. } => false,
+    }
+}
+
+priv fn push_str_bytes(mut buf: std.bytes.Bytes, s: str) {
+    let sb: [u8] = s
+    for i in 0u64..sb.len() {
+        buf.push_byte(sb[i])
+    }
+}
+
+priv fn sub_all_redacted(re: regex.PcreMatcher, text: str) -> str {
+    let hay: [u8] = text
+    let n = hay.len()
+    let out = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    let at: u64 = 0
+    let found = false
+    while at <= n {
+        let m_opt: Option<regex.Span> = try {
+            re.try_find_at(hay, at)?
+        } catch {
+            regex.MatchLimitExceeded { .. } => Option.None,
+        }
+        match m_opt {
+            .None => break,
+            .Some(sp) => {
+                found = true
+                let i = pos
+                while i < sp.lo {
+                    out.push_byte(hay[i])
+                    i = i + 1
+                }
+                push_str_bytes(mut out, "[REDACTED]")
+                pos = sp.hi
+                at = if sp.hi > sp.lo { sp.hi } else { sp.hi + 1 }
+            },
+        }
+    }
+    if !found {
+        return text.clone()
+    }
+    let k = pos
+    while k < n {
+        out.push_byte(hay[k])
+        k = k + 1
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => text.clone(),
+    }
+}
+
+pub fn Moderator.detect_injection(m: Moderator, text: str, threshold: f64) -> InjectionResult {
+    let matched: Vec<str> = []
+    let matched_idx: Vec<u64> = []
+    for i in 0u64..m.inj_res.len() {
+        if safe_is_match(m.inj_res[i], text) {
+            matched.push(m.inj_labels[i].clone())
+            matched_idx.push(i)
+        }
+    }
+    let raw_score = matched.len().to_i64().to_f64() / 3.0
+    let score = if raw_score > 1.0 { 1.0 } else { raw_score }
+    let is_inj = !matched.is_empty() && score >= threshold
+    let sanitized = text.clone()
+    for j in 0u64..matched_idx.len() {
+        sanitized = sub_all_redacted(m.inj_res[matched_idx[j]], sanitized)
+    }
+    InjectionResult {
+        is_injection: is_inj,
+        score: score,
+        matched: move matched,
+        sanitized: move sanitized,
+    }
+}
+
+priv fn score_category(patterns: Vec<regex.PcreMatcher>, text: str) -> f64 {
+    let hits: i64 = 0
+    for i in 0u64..patterns.len() {
+        if safe_is_match(patterns[i], text) {
+            hits = hits + 1
+        }
+    }
+    if hits == 0 {
+        return 0.0
+    }
+    let s = 0.7 + 0.15 * (hits - 1).to_f64()
+    if s > 1.0 { 1.0 } else { s }
+}
+
+pub fn Moderator.moderate_text(m: Moderator, text: str) -> ModerationResult {
+    if text.is_empty() {
+        return ModerationResult {
+            flagged: false,
+            harassment: false,
+            hate: false,
+            illicit: false,
+            self_harm: false,
+            sexual: false,
+            violence: false,
+            jailbreak: false,
+            score_harassment: 0.0,
+            score_hate: 0.0,
+            score_illicit: 0.0,
+            score_self_harm: 0.0,
+            score_sexual: 0.0,
+            score_violence: 0.0,
+            score_jailbreak: 0.0,
+        }
+    }
+    let sc_harassment = score_category(m.harassment_res, text)
+    let sc_hate = score_category(m.hate_res, text)
+    let sc_illicit = score_category(m.illicit_res, text)
+    let sc_self_harm = score_category(m.self_harm_res, text)
+    let sc_sexual = score_category(m.sexual_res, text)
+    let sc_violence = score_category(m.violence_res, text)
+
+    let inj = m.detect_injection(text, 0.3)
+    let sc_jailbreak = if inj.is_injection {
+        let boosted = inj.score + 0.3
+        if boosted > 1.0 { 1.0 } else { boosted }
+    } else {
+        0.0
+    }
+
+    let c_har = sc_harassment >= FLAG_THRESHOLD
+    let c_hat = sc_hate >= FLAG_THRESHOLD
+    let c_ill = sc_illicit >= FLAG_THRESHOLD
+    let c_sh = sc_self_harm >= FLAG_THRESHOLD
+    let c_sex = sc_sexual >= FLAG_THRESHOLD
+    let c_vio = sc_violence >= FLAG_THRESHOLD
+    let c_jb = sc_jailbreak >= FLAG_THRESHOLD
+
+    ModerationResult {
+        flagged: c_har || c_hat || c_ill || c_sh || c_sex || c_vio || c_jb,
+        harassment: c_har,
+        hate: c_hat,
+        illicit: c_ill,
+        self_harm: c_sh,
+        sexual: c_sex,
+        violence: c_vio,
+        jailbreak: c_jb,
+        score_harassment: sc_harassment,
+        score_hate: sc_hate,
+        score_illicit: sc_illicit,
+        score_self_harm: sc_self_harm,
+        score_sexual: sc_sexual,
+        score_violence: sc_violence,
+        score_jailbreak: sc_jailbreak,
+    }
+}
+
+pub fn Moderator.moderate_inputs(m: Moderator, input: std.json.Value) -> ModerationInputsResult {
+    let norm = gateway_helpers.normalize_text_inputs(input)
+    if !norm.ok {
+        return ModerationInputsResult {
+            ok: false,
+            error: move norm.error,
+            results: [],
+        }
+    }
+    let out: Vec<ModerationResult> = []
+    for i in 0u64..norm.items.len() {
+        out.push(m.moderate_text(norm.items[i]))
+    }
+    ModerationInputsResult {
+        ok: true,
+        error: "",
+        results: move out,
+    }
+}

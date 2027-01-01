@@ -1,0 +1,49 @@
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"Hello world"}],"language_pref":"bn-BD"}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"Hello world"}],"language_pref":"en-US"}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"আমি বাংলায় গান গাই"}],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"Fix বাংলা bug in python function right now please"}],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"বাংলা"}],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"more akkana golpo hunao"}],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"What is the GDP of Bangladesh?"}],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"Explain Python list comprehensions"}],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[],"language_pref":null}
+{"op":"spark_prefers_gemini","messages":[{"role":"user","content":"আমি বাংলায় গান গাই"},{"role":"user","content":[{"type":"text"}]}],"language_pref":null}
+{"op":"api_fallback_enabled","env":{}}
+{"op":"api_fallback_enabled","env":{"ENABLE_API_FALLBACK":"false"}}
+{"op":"api_fallback_enabled","env":{"ENABLE_API_FALLBACK":"TRUE"}}
+{"op":"api_fallback_enabled","env":{"ENABLE_API_FALLBACK":"1"}}
+{"op":"api_fallback_enabled","env":{"ENABLE_API_FALLBACK":"yes"}}
+{"op":"api_fallback_enabled","env":{"ENABLE_API_FALLBACK":"on"}}
+{"op":"api_fallback_enabled","env":{"ENABLE_API_FALLBACK":"no"}}
+{"op":"deadlines","model":"supreme-spark","env":{},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-core","env":{},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-reason","env":{},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-deep","env":{},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"unknown-model","env":{},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-spark","env":{"CHAT_ROUTE_DEADLINE_S":"0.5"},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-spark","env":{"CHAT_ROUTE_DEADLINE_S":"12.0"},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-spark","env":{},"seam_route_deadline_s":0.8,"seam_first_token_s":0.1,"seam_connect_s":0.5}
+{"op":"deadlines","model":"supreme-deep","env":{},"seam_route_deadline_s":15.0,"seam_first_token_s":2.0,"seam_connect_s":1.0}
+{"op":"deadlines","model":"supreme-spark","env":{"VISION_ROUTE_DEADLINE_S":"20","VISION_FIRST_TOKEN_TIMEOUT_S":"45"},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"deadlines","model":"supreme-spark","env":{"VISION_ROUTE_DEADLINE_S":"5","VISION_FIRST_TOKEN_TIMEOUT_S":"4"},"seam_route_deadline_s":15.0,"seam_first_token_s":8.0,"seam_connect_s":8.0}
+{"op":"optional_int_env","env":{},"names":["TEST_A","TEST_B"]}
+{"op":"optional_int_env","env":{"TEST_A":"42"},"names":["TEST_A","TEST_B"]}
+{"op":"optional_int_env","env":{"TEST_A":"-7"},"names":["TEST_A"]}
+{"op":"optional_int_env","env":{"TEST_A":"not-an-int","TEST_B":"19"},"names":["TEST_A","TEST_B"]}
+{"op":"optional_int_env","env":{"TEST_A":"   ","TEST_B":"0"},"names":["TEST_A","TEST_B"]}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-studio-admin.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-492d20d9fc7eebdae06a9319132bf232aaea81e1f2cab05e5d3a7d9c6d45c0e8","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-guest.guest.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.1700003600-55ac626af78a1242e83c610489aaa198f1e11a764e49f8c7d813ea89add66474","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"","x_supremeai_key":"sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032","guest_cookie":""}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"","x_supremeai_key":"","guest_cookie":"sk-supreme-guest.guest.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.1700003600-55ac626af78a1242e83c610489aaa198f1e11a764e49f8c7d813ea89add66474"}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"","x_supremeai_key":"","guest_cookie":"sk-supreme-guest.guest.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.1699999990-814361236142c88aaf4f5bdeb2853b574924eda5af54c117f3cde8c63a51146f"}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-demoapp.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-d697b718737e03d609c26183d06959f420b95244c04749dc80d498d6122cd019","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer   ","x_supremeai_key":"sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032","guest_cookie":""}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-studio-admin.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-492d20d9fc7eebdae06a9319132bf232aaea81e1f2cab05e5d3a7d9c6d45c0e8","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-guest.guest.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.1700003600-55ac626af78a1242e83c610489aaa198f1e11a764e49f8c7d813ea89add66474","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"","x_supremeai_key":"sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032","guest_cookie":""}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"","x_supremeai_key":"","guest_cookie":"sk-supreme-guest.guest.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.1700003600-55ac626af78a1242e83c610489aaa198f1e11a764e49f8c7d813ea89add66474"}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"","x_supremeai_key":"","guest_cookie":"sk-supreme-guest.guest.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.1699999990-814361236142c88aaf4f5bdeb2853b574924eda5af54c117f3cde8c63a51146f"}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer sk-supreme-demoapp.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-d697b718737e03d609c26183d06959f420b95244c04749dc80d498d6122cd019","x_supremeai_key":"","guest_cookie":""}
+{"op":"extract_registered_user_id","env":{"SUPREMEAI_MASTER_KEY":"test-secret-key-32-bytes-minimum!"},"now_s":1700000000,"authorization":"Bearer   ","x_supremeai_key":"sk-supreme-usr-usr-0123456789ab.standard.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-67757fd1f45cfa121c12fb9d43c4dab4ae9da4f19fcead07b10401046b8a6032","guest_cookie":""}

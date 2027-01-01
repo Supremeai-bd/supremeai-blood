@@ -8,7 +8,9 @@
 # gateway_middleware, auth_rate_limit, relay_health, request_trace,
 # web_engines, web_engine_health,
 # keygen, auth_identity, key_type_policy, webauthn_codec,
-# gateway_caches, gateway_helpers.
+# gateway_caches, gateway_helpers,
+# gateway_security_policies, url_open, moderation, web_grounding,
+# chat_routing, epistemic_context.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
@@ -44,6 +46,12 @@ suite key_type_policy compare/corpus/key_type_policy.txt compare/run_key_type_po
 suite webauthn_codec compare/corpus/webauthn_codec.txt compare/run_webauthn_codec_python.py webauthn_codec_harness.main
 suite gateway_caches compare/corpus/gateway_caches.txt compare/run_gateway_caches_python.py gateway_caches_harness.main
 suite gateway_helpers compare/corpus/gateway_helpers.txt compare/run_gateway_helpers_python.py gateway_helpers_harness.main
+suite gateway_security_policies compare/corpus/gateway_security_policies.txt compare/run_gateway_security_policies_python.py gateway_security_policies_harness.main
+suite url_open compare/corpus/url_open.txt compare/run_url_open_python.py url_open_harness.main
+suite moderation compare/corpus/moderation.txt compare/run_moderation_python.py moderation_harness.main
+suite web_grounding compare/corpus/web_grounding.txt compare/run_web_grounding_python.py web_grounding_harness.main
+suite chat_routing compare/corpus/chat_routing.txt compare/run_chat_routing_python.py chat_routing_harness.main
+suite epistemic_context compare/corpus/epistemic_context.txt compare/run_epistemic_context_python.py epistemic_context_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

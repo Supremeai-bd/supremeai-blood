@@ -1,0 +1,29 @@
+/// Unit tests for `epistemic_context.blood`.
+namespace epistemic_context_tests
+
+test "EpistemicTelemetry reproduces UB-155 uncapped pruning_rate_pct" {
+    let t = epistemic_context.EpistemicTelemetry.new(1000.0)
+    t.record_pruning(2, 5, 100, 120)
+    let snap = t.snapshot(1012.5)
+    assert snap.uptime_seconds == 12.5
+    assert t.total_tokens_saved == 0
+    assert snap.pruning_rate_pct == 250.0
+}
+
+test "resolve_sampling_knobs reproduces UB-156 substring triggers and chat mode override" {
+    let msgs = std.json.Value.parse("[{\"role\":\"user\",\"content\":\"Tell me the latest news about the capital city\"}]")?
+    let k1 = epistemic_context.resolve_sampling_knobs(Option.None, msgs, Option.None, 4096)
+    assert k1.temperature == 0.2
+    assert k1.frequency_penalty == 0.0
+
+    let k2 = epistemic_context.resolve_sampling_knobs(Option.Some("chat"), msgs, Option.None, 2048)
+    assert k2.temperature == 0.4
+    assert k2.frequency_penalty == 0.3
+    assert k2.max_tokens == 2048
+}
+
+test "build_ai_memory_block deduplicates sha and respects token cap" {
+    let rows = std.json.Value.parse("[{\"record_sha256\":\"abcdef123456\",\"task_family\":\"code\",\"decision\":\"use uv\"},{\"record_sha256\":\"abcdef123456\",\"task_family\":\"code\",\"decision\":\"dup\"}]")?
+    let blk = epistemic_context.build_ai_memory_block(rows, 400)
+    assert blk == "[code] use uv (sha:abcdef12)"
+}

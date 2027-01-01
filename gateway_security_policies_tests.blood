@@ -1,0 +1,36 @@
+/// Unit tests for `gateway_security_policies.blood`.
+namespace gateway_security_policies_tests
+
+test "rbac role_for and has_permission fail closed" {
+    assert gateway_security_policies.role_for("owner") == Option.Some("owner")
+    assert gateway_security_policies.role_for("ADMIN") is .None
+    assert gateway_security_policies.has_permission("owner", "manage_keys")
+    assert gateway_security_policies.has_permission("operator", "approve_hitl")
+    assert !gateway_security_policies.has_permission("operator", "delete")
+    assert gateway_security_policies.has_permission("viewer", "read")
+    assert !gateway_security_policies.has_permission("viewer", "write")
+    assert !gateway_security_policies.has_permission("ADMIN", "read")
+}
+
+test "api_key_contract and password_hashing reproduce UB-150" {
+    let ws = std.json.Value.parse("{\"secret\":\"   \"}")?
+    assert gateway_security_policies.reject_unsupported_byok_input(ws).ok
+    let bad = std.json.Value.parse("{\"rawSecret\":\"sk-openai-123\"}")?
+    assert gateway_security_policies.reject_unsupported_byok_input(bad).status == 501
+    let bad_t = std.json.Value.parse("{\"secret\":123}")?
+    assert gateway_security_policies.reject_unsupported_byok_input(bad_t).status == 422
+
+    // UB-150(a): signed/underscored n and spaced hex satisfy needs_rehash == false
+    let salt_spaced = "aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa"
+    let dig64 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let s1 = "scrypt$+16_384$8$1$"
+    s1.push(salt_spaced)
+    s1.push("$")
+    s1.push(dig64)
+    assert !gateway_security_policies.needs_rehash(s1)
+    let s2 = "scrypt$8192$8$1$"
+    s2.push(salt_spaced)
+    s2.push("$")
+    s2.push(dig64)
+    assert gateway_security_policies.needs_rehash(s2)
+}
