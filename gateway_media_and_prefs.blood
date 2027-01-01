@@ -710,7 +710,7 @@ pub struct ImageModelResult {
 /// Port of model resolution/validation in `image_generation.generate_images`.
 pub fn resolve_image_model(requested: str) -> ImageModelResult {
     let tr = trim_unicode_ws(requested)
-    let resolved = if tr.len() > 0 { tr } else { DEFAULT_MODEL }
+    let resolved = if tr.len() > 0 { tr } else { DEFAULT_IMAGE_MODEL }
     if char_len(resolved) > 200 || !resolved.contains("/") {
         return ImageModelResult {
             ok: false,
@@ -773,7 +773,7 @@ pub fn write_image_response(
         w.end_object()
     }
     w.end_array()
-    let out_model = if b64_items.len() > 0 { model.clone() } else { DEFAULT_MODEL }
+    let out_model = if b64_items.len() > 0 { model.clone() } else { DEFAULT_IMAGE_MODEL }
     w.field_str("model", out_model)
     w.end_object()
 }
