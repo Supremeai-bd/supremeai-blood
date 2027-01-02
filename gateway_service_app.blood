@@ -621,6 +621,7 @@ priv fn is_operator_only_field(k: str) -> bool {
         || k == "webhook_scout"
         || k == "telegram_webhook_configured"
         || k == "active_providers"
+        || k == "provider_detail"
         || k == "web_transport"
 }
 
@@ -652,9 +653,17 @@ pub fn build_public_root(chat_ready: bool, version_opt: Option<str>) -> PublicRo
     }
 }
 
+pub fn chat_capability_ready(total_keys: i64, total_healthy_keys: i64, stealth_webhook_url: str) -> bool {
+    if total_keys > 0 {
+        return total_healthy_keys > 0
+    }
+    !stealth_webhook_url.is_empty()
+}
+
 pub fn decide_readiness(
     upstash_ok: Option<bool>,
     has_squad_candidates: bool,
+    squad_total_keys: i64,
     stealth_configured: bool,
     stealth_dns_ok: Option<bool>,
     timestamp: str,
@@ -679,6 +688,15 @@ pub fn decide_readiness(
             chat_ready: true,
             timestamp: timestamp.clone(),
             reason: Option.None,
+        }
+    }
+    if squad_total_keys > 0 {
+        return ReadinessDecision {
+            http_status: 503,
+            status: "degraded",
+            chat_ready: false,
+            timestamp: timestamp.clone(),
+            reason: Option.Some("no eligible healthy provider key available"),
         }
     }
     if stealth_configured {
@@ -797,6 +815,43 @@ pub fn decide_guest_trial_policy(
     }
 }
 
+priv fn strip_brackets(s: str) -> str {
+    let bs: [u8] = s
+    let lo: u64 = 0
+    let hi: u64 = bs.len()
+    while lo < hi && (bs[lo] == '[' || bs[lo] == ']') {
+        lo = lo + 1
+    }
+    while hi > lo && (bs[hi - 1] == '[' || bs[hi - 1] == ']') {
+        hi = hi - 1
+    }
+    std.text.from_utf8_lossy(bs[lo..hi])
+}
+
+priv fn strip_brackets_and_quotes(s: str) -> str {
+    let bs: [u8] = s
+    let lo: u64 = 0
+    let hi: u64 = bs.len()
+    while lo < hi && (bs[lo] == '[' || bs[lo] == ']' || bs[lo] == '\'' || bs[lo] == '"') {
+        lo = lo + 1
+    }
+    while hi > lo && (bs[hi - 1] == '[' || bs[hi - 1] == ']' || bs[hi - 1] == '\'' || bs[hi - 1] == '"') {
+        hi = hi - 1
+    }
+    std.text.from_utf8_lossy(bs[lo..hi])
+}
+
+priv fn json_val_py_str(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .List { .. } => "[]",
+        .Object { .. } => "{}",
+    }
+}
+
 pub fn env_admin_emails(
     admin_login_email: str,
     admin_emails: str,
@@ -809,10 +864,45 @@ pub fn env_admin_emails(
         admin_email.clone(),
     ]
     for src in sources {
-        for part in src.split(",") {
-            let clean = std.text.lower(std.text.trim(part))
+        let raw = std.text.trim(src)
+        if raw.is_empty() {
+            continue
+        }
+        let candidates: Vec<str> = []
+        if raw.starts_with("[") && raw.ends_with("]") {
+            let parsed_opt: Option<std.json.Value> = try {
+                Option.Some(std.json.Value.parse(raw)?)
+            } catch {
+                std.json.Bad { .. } => Option.None,
+            }
+            let used_json = false
+            match parsed_opt {
+                .Some(jv) => match jv {
+                    .List { items } => {
+                        used_json = true
+                        for i in 0u64..items.len() {
+                            candidates.push(json_val_py_str(items.get(i)))
+                        }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                },
+                .None => {},
+            }
+            if !used_json {
+                let stripped = strip_brackets(raw)
+                for part in stripped.split(",") {
+                    candidates.push(part.clone())
+                }
+            }
+        } else {
+            for part in raw.split(",") {
+                candidates.push(part.clone())
+            }
+        }
+        for item in candidates {
+            let clean = std.text.lower(strip_brackets_and_quotes(std.text.trim(item)))
             if !clean.is_empty() && !has_str(out, clean) {
-                out.push(std.text.lower(std.text.trim(part)))
+                out.push(clean)
             }
         }
     }

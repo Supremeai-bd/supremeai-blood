@@ -8,6 +8,9 @@ Enforces:
    - supreme-reason: High reasoning. Gemini 2.5 Pro / Flash-thinking first, OpenRouter reasoning fallbacks, stealth session fallback.
    - supreme-deep: Deep research / wide context (<2.0s target). Large context OpenRouter / Gemini Flash 1.5/2.5.
    - supreme-core: Balanced sovereign engine. Adaptive squad rotation.
+   - supreme-tiny-brain: Compact efficient lane (plan 0.4) — spark-class cascade
+     for low-token/audit traffic; in key-type catalogs since #2596 E2, cascade
+     pinned here so the generic default sequence no longer decides silently.
    - supremeai-web: Dedicated to stealth webhook / web sessions.
    - supremeai-api: Dedicated to sovereign multi-key API pool.
 """
@@ -35,6 +38,7 @@ MODEL_LATENCY_THRESHOLDS_MS: Dict[str, float] = {
     "supreme-spark": 1500.0,
     "supremeai-spark": 1500.0,
     "supremeai-fast": 1500.0,
+    "supreme-tiny-brain": 1500.0,
     "supreme-core": 1800.0,
     "supreme-reason": 2000.0,
     "supremeai-reasoning": 2000.0,
@@ -45,14 +49,19 @@ MODEL_LATENCY_THRESHOLDS_MS: Dict[str, float] = {
 }
 
 # Per-model preferred provider cascades
+# বাংলা (V.6 2027-01-02): Groq free quota 100 RPD-এ নেমেছে — groq-first cascade
+# কোটা পুড়িয়ে 429 churn বাড়াচ্ছিল। Kilo/OpenRouter/SambaNova আগে, Groq
+# চতুর্থ (quota-score-সহ de-weight; pool-এর code-default free_limit=100ও দেখুন)।
+# plan 0.4-এর latency-ভিত্তিক groq-first পিন এই quota বাস্তবতায় superseded।
 MODEL_PROVIDER_CASCADES: Dict[str, List[str]] = {
-    "supreme-spark": ["groq", "kilo", "sambanova", "gemini", "openrouter"],
-    "supremeai-spark": ["groq", "kilo", "sambanova", "gemini", "openrouter"],
+    "supreme-spark": ["kilo", "sambanova", "openrouter", "groq", "gemini"],
+    "supreme-tiny-brain": ["kilo", "sambanova", "openrouter", "groq", "gemini"],
+    "supremeai-spark": ["kilo", "sambanova", "openrouter", "groq", "gemini"],
     "supreme-reason": ["gemini", "kilo", "openrouter", "groq", "mistral"],
     "supreme-deep": ["openrouter", "kilo", "gemini", "groq", "mistral"],
-    "supreme-core": ["groq", "kilo", "gemini", "openrouter", "sambanova", "mistral"],
+    "supreme-core": ["kilo", "openrouter", "sambanova", "groq", "gemini", "mistral"],
     "supremeai-web": ["ghost_gemini", "web_session", "stealth"],
-    "supremeai-api": ["groq", "kilo", "gemini", "openrouter", "sambanova", "mistral", "openai"],
+    "supremeai-api": ["kilo", "openrouter", "sambanova", "groq", "gemini", "mistral", "openai"],
 }
 
 
@@ -148,7 +157,8 @@ class DynamicRouteArbiter:
                         seen_slot_names.add(slot.name)
 
             # Secondary / Fallbacks: cascade across allowed_providers and full federation squad
-            provider_sequence = list(allowed_providers or ["groq", "gemini", "openrouter", "sambanova", "mistral", "kilo"])
+            # বাংলা (V.6): cascade-না-থাকা model-এর fallback-ও groq-deweighted।
+            provider_sequence = list(allowed_providers or ["kilo", "openrouter", "sambanova", "groq", "gemini", "mistral"])
             if has_image:
                 # Strictly isolate vision tasks to multimodal providers (never text-only models like Groq/Mistral/Kilo)
                 provider_sequence = [p for p in provider_sequence if p in VISION_PROVIDERS]

@@ -99,17 +99,17 @@ priv fn env_get(env: Vec<EnvPair>, name: str) -> str {
     ""
 }
 
-/// Port of `get_signing_secret()` — reproduces UB-120(a) (no `.strip()`).
+/// Port of `get_signing_secret()` (synced to 52f465297 / #3224: strips whitespace-only secrets).
 pub fn get_signing_secret(env: Vec<EnvPair>) -> Option<str> {
-    let s1 = env_get(env, "SUPREMEAI_MASTER_KEY")
+    let s1 = std.text.trim(env_get(env, "SUPREMEAI_MASTER_KEY"))
     if !s1.is_empty() {
         return Option.Some(move s1)
     }
-    let s2 = env_get(env, "API_KEY_SIGNING_SECRET")
+    let s2 = std.text.trim(env_get(env, "API_KEY_SIGNING_SECRET"))
     if !s2.is_empty() {
         return Option.Some(move s2)
     }
-    let s3 = env_get(env, "JWT_SECRET")
+    let s3 = std.text.trim(env_get(env, "JWT_SECRET"))
     if !s3.is_empty() {
         return Option.Some(move s3)
     }

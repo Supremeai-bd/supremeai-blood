@@ -10,10 +10,15 @@ test "purge_identity_bleed scrubs English phrases, brands, and Bengali corruptio
     assert g.purge_identity_bleed("আমি সুপার মাই আই এবং সুপারমাইআই") == "আমি সুপ্রিম এআই এবং সুপ্রিম এআই"
 }
 
-test "UB-103 is_stub_content rejects short stubs and marker substrings inside long responses" {
+test "UB-103 is_stub_content allows short words (#3261), rejects short punctuation & marker substrings" {
     assert response_guard.is_stub_content(Option.None)
-    assert response_guard.is_stub_content(Option.Some("  ok  "))
-    assert response_guard.is_stub_content(Option.Some("abc"))
+    assert !response_guard.is_stub_content(Option.Some("  ok  "))
+    assert !response_guard.is_stub_content(Option.Some("Yes"))
+    assert !response_guard.is_stub_content(Option.Some("না"))
+    assert !response_guard.is_stub_content(Option.Some("৪২"))
+    assert response_guard.is_stub_content(Option.Some("..."))
+    assert response_guard.is_stub_content(Option.Some("???"))
+    assert response_guard.is_stub_content(Option.Some("N/A"))
     assert !response_guard.is_stub_content(Option.Some("abcd"))
     assert !response_guard.is_stub_content(Option.Some("হ্যা"))
     assert response_guard.is_stub_content(Option.Some("Here is a long debugging guide: curl returns health=200 when ready."))
@@ -40,7 +45,7 @@ test "UB-105 sanitize_response tool_calls envelope and top-level fallback intera
     let bad_tc = "{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"  \",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}"
     assert response_guard.sanitize_response(bad_tc) is .None
 
-    // UB-105: top-level "content":"ok" overrides empty message content and rejects valid tool_calls as stub
-    let trap_tc = "{\"content\":\"ok\",\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}"
+    // UB-105: top-level "content":"..." overrides empty message content and rejects valid tool_calls as stub
+    let trap_tc = "{\"content\":\"...\",\"choices\":[{\"message\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{}\"}}]}}]}"
     assert response_guard.sanitize_response(trap_tc) is .None
 }

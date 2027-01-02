@@ -17,6 +17,14 @@ test "image_generation validates prompt pre-strip (UB-171a) and HF response (UB-
     // UB-171c: uppercase IMAGE/WEBP without magic bytes rejected
     let hf = gateway_media_and_prefs.classify_hf_response(200, "IMAGE/WEBP", b"not-riff")
     assert !hf.ok && hf.error == gateway_media_and_prefs.MSG_NON_IMAGE
+
+    // 52f465297: media_routes code_to_image validation
+    let c1 = gateway_media_and_prefs.validate_code_to_image("   ", Option.None)
+    assert !c1.ok && c1.status_code == 400 && c1.detail == "prompt is required."
+    let c2 = gateway_media_and_prefs.validate_code_to_image("diagram of DNS", Option.Some("16:9"))
+    assert c2.ok && c2.aspect_ratio == Option.Some("16:9")
+    let c3 = gateway_media_and_prefs.validate_code_to_image("diagram", Option.Some("4:3"))
+    assert c3.ok && c3.aspect_ratio is .None
 }
 
 test "telegram_webhook gate enforces constant-time secret and reproduces UB-171b case-sensitive strip" {

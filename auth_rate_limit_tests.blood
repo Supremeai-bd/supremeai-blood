@@ -9,7 +9,7 @@ test "email_bucket normalizes trim+lower and hashes with SHA-256 prefix 32" {
     assert std.text.len(a) == 38u64
 }
 
-test "check_login_attempt enforces sliding window, boundary < (UB-115b), and cross-bucket burn (UB-115a)" {
+test "check_login_attempt enforces sliding window, exact <= expiry and IP short-circuit (#3224)" {
     let lim = auth_rate_limit.AuthRateLimiter.new(100u64)
     let env: Vec<auth_rate_limit.EnvPair> = []
     env.push(auth_rate_limit.EnvPair { name: "LOGIN_RATE_WINDOW_SECONDS", value: "10" })
@@ -18,19 +18,17 @@ test "check_login_attempt enforces sliding window, boundary < (UB-115b), and cro
 
     assert lim.check_login_attempt("1.2.3.4", "victim@ex.com", 100.0, env).allowed
     assert lim.check_login_attempt("1.2.3.4", "victim@ex.com", 101.0, env).allowed
-    // 3rd attempt from same IP: IP blocked, YET UB-115(a) still consumes 3rd email slot!
+    // 3rd attempt from same IP: IP blocked, short-circuits BEFORE consuming 3rd email slot (#3224)
     let r3 = lim.check_login_attempt("1.2.3.4", "victim@ex.com", 102.0, env)
     assert !r3.allowed
     assert r3.retry_after_s == 8.0
-    // Legitimate different IP is NOW ALSO BLOCKED on victim@ex.com!
-    let r4 = lim.check_login_attempt("9.9.9.9", "victim@ex.com", 102.5, env)
+    // Legitimate different IP is STILL ALLOWED (consumes 3rd email slot)!
+    assert lim.check_login_attempt("9.9.9.9", "victim@ex.com", 102.5, env).allowed
+    // 4th attempt before window expires -> email bucket full
+    let r4 = lim.check_login_attempt("8.8.8.8", "victim@ex.com", 103.0, env)
     assert !r4.allowed
-    // Exact boundary now - oldest == window_s (110.0 - 100.0 == 10.0): NOT evicted (UB-115b) -> retry 1.0
-    let r5 = lim.check_login_attempt("8.8.8.8", "victim@ex.com", 110.0, env)
-    assert !r5.allowed
-    assert r5.retry_after_s == 1.0
-    // Strictly past window (110.001): oldest email hit (100.0) evicted -> allowed!
-    assert lim.check_login_attempt("7.7.7.7", "victim@ex.com", 110.001, env).allowed
+    // Exact boundary now - oldest == window_s (110.0 - 100.0 == 10.0): EVICTED (#3224) -> allowed!
+    assert lim.check_login_attempt("7.7.7.7", "victim@ex.com", 110.0, env).allowed
 }
 
 test "env_int clamps non-positive integers to 1 (UB-115c) and falls back on invalid" {

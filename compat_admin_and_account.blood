@@ -400,3 +400,30 @@ pub fn github_action_defaults(body: std.json.Value) -> GhDefaults {
     let mm_v = match obj_get(body, "merge_method") { .Some(v) => py_str_simple(v), .None => "squash" }
     GhDefaults { dispatch_ref: ref_v, approve_body: app_v, merge_method: mm_v }
 }
+
+/// Port of `control_plane._resolve_tower_approval` step-up header priority (52f465297 / #3124):
+/// reads `x-mcp-step-up` first, then `x-mcp-totp`, then `x-step-up-code`.
+pub fn resolve_tower_step_up_header(x_mcp_step_up: str, x_mcp_totp: str, x_step_up_code: str) -> str {
+    let s1 = x_mcp_step_up.trim()
+    if !s1.is_empty() { return s1 }
+    let s2 = x_mcp_totp.trim()
+    if !s2.is_empty() { return s2 }
+    x_step_up_code.trim()
+}
+
+/// Port of `admin_console._slot_state` (52f465297 / #3305).
+pub fn admin_console_slot_state(
+    cooldown_until: f64,
+    now: f64,
+    remaining_free: Option<i64>,
+    recovering: bool,
+) -> str {
+    if now < cooldown_until {
+        return "cooling_down"
+    }
+    match remaining_free {
+        .Some(rem) => if rem <= 0 { return "quota_exhausted" },
+        .None => {},
+    }
+    if recovering { "recovering" } else { "healthy" }
+}

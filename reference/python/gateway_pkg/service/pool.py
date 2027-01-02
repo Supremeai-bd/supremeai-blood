@@ -104,6 +104,13 @@ class KeySlot:
     # Consecutive injuries since the last success. Drives the cooldown backoff
     # and marks the slot as `recovering` until a request actually works again.
     injury_level: int = 0
+    # Injury forensics (#3246): the reason/status of the LAST bench, kept on the
+    # slot so the operator surface (/internal/status via squad.stats()) can
+    # answer "WHICH key is down and WHY" without grepping Render logs. Cleared
+    # by the only thing that ends probation: a request that worked.
+    last_injury_reason: Optional[str] = None
+    last_injury_status: Optional[int] = None
+    last_injury_at: float = 0.0
 
     @property
     def rank_latency_ms(self) -> float:
@@ -159,6 +166,16 @@ def _discover_env_keys(provider: str, prefixes: List[str]) -> List[Tuple[str, st
     return found
 
 
+# বাংলা (V.6 2027-01-02): env-এ explicit limit না থাকলে এই code-default-ই
+# quota truth — route_score quota-first, তাই সঠিক limit-ই Groq-কে স্বয়ংক্রিয়
+# deprioritize করে যখন তার 100/day শেষ হয়। Owner Infisical-এ
+# SUPREMEAI_FREE_LIMIT_<PROVIDER> দিলে সেটাই জিতবে (paid key হলে সেটা দিন)।
+PROVIDER_DEFAULT_FREE_LIMITS: dict[str, int] = {
+    "groq": 100,       # free tier 2026-12 থেকে 10 RPM / 100 RPD
+    "openrouter": 50,  # :free pool 50 RPD (credit যোগ হলে env দিয়ে বাড়ান)
+}
+
+
 class ProviderKeyPool:
     """Manages keys for one provider and their adaptive free-tier state."""
 
@@ -180,7 +197,8 @@ class ProviderKeyPool:
                     return max(0, int(raw))
                 except ValueError:
                     logger.warning("Ignoring invalid free-tier limit %s", env_name)
-        return None
+        # বাংলা (V.6): env নেই → provider code-default (উপরে); অজানা provider None (neutral)।
+        return PROVIDER_DEFAULT_FREE_LIMITS.get(self.provider.lower())
 
     def discover_keys(self) -> int:
         found = _discover_env_keys(self.provider, self.prefixes)
@@ -249,6 +267,11 @@ class ProviderKeyPool:
         slot.consecutive_failures = 0
         # The only thing that ends probation: a request that worked.
         slot.injury_level = 0
+        # A proven-successful slot has no live injury to report anymore — stale
+        # forensics would claim a bench that no longer exists (#3246).
+        slot.last_injury_reason = None
+        slot.last_injury_status = None
+        slot.last_injury_at = 0.0
         if slot.remaining_free is not None:
             slot.remaining_free = max(0, slot.remaining_free - 1)
 
@@ -294,6 +317,9 @@ class ProviderKeyPool:
         backoff = injury_backoff(slot.injury_level)
         benched = min(duration * backoff, INJURY_COOLDOWN_CEILING_S if ceiling_s is None else ceiling_s)
         slot.cooldown_until = time.time() + benched
+        slot.last_injury_reason = reason
+        slot.last_injury_status = int(status_code)
+        slot.last_injury_at = slot.cooldown_until - benched
         if status_code == 429 and slot.remaining_free is not None:
             slot.remaining_free = 0
         logger.warning(
@@ -362,6 +388,21 @@ class FederationSquad:
                     if any(slot.remaining_free is not None for slot in healthy)
                     else None
                 ),
+                # Per-slot bench forensics (#3246): the live incident showed a 502
+                # "all providers unavailable" with NO provider-level error line in
+                # Render logs, so nobody could tell WHICH key was benched or WHY
+                # (auth / rate_limit / payment / server_error). Only slots that are
+                # actually cooling down and carry a recorded injury appear here;
+                # quota-exhausted slots without an injury stay invisible.
+                "benched_detail": {
+                    slot.name: {
+                        "reason": slot.last_injury_reason,
+                        "status": slot.last_injury_status,
+                        "cooldown_remaining_s": max(0, round(slot.cooldown_until - time.time())),
+                    }
+                    for slot in pool.slots
+                    if not slot.is_healthy and slot.last_injury_reason
+                },
             }
             summary["total_keys"] += len(pool.slots)
             summary["total_healthy_keys"] += len(healthy)

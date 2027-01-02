@@ -169,6 +169,7 @@ test "status publication operator guard public root and readiness" {
     let r_upstash = gateway_service_app.decide_readiness(
         Option.Some(false),
         true,
+        2,
         true,
         Option.Some(true),
         "2026-12-30T00:00:00+00:00",
@@ -179,6 +180,7 @@ test "status publication operator guard public root and readiness" {
     let r_squad = gateway_service_app.decide_readiness(
         Option.None,
         true,
+        2,
         false,
         Option.None,
         "2026-12-30T00:00:00+00:00",
@@ -186,9 +188,22 @@ test "status publication operator guard public root and readiness" {
     assert r_squad.http_status == 200
     assert r_squad.status == "ready"
 
+    // 52f465297 (#3246): squad configured with keys but 0 healthy candidates -> 503 even if stealth is configured
+    let r_benched = gateway_service_app.decide_readiness(
+        Option.Some(true),
+        false,
+        3,
+        true,
+        Option.Some(true),
+        "2026-12-30T00:00:00+00:00",
+    )
+    assert r_benched.http_status == 503
+    assert r_benched.reason == Option.Some("no eligible healthy provider key available")
+
     let r_dns_fail = gateway_service_app.decide_readiness(
         Option.Some(true),
         false,
+        0,
         true,
         Option.Some(false),
         "2026-12-30T00:00:00+00:00",
@@ -237,7 +252,7 @@ test "guest trial policy env admin emails and agent tools flags" {
     }
     assert ttl3 == 60
 
-    let emails = gateway_service_app.env_admin_emails("Admin@Ex.com", "b@ex.com, admin@ex.com", "a@ex.com")
+    let emails = gateway_service_app.env_admin_emails("Admin@Ex.com", "[\"b@ex.com\", \"admin@ex.com\"]", "a@ex.com")
     assert emails.len() == 3
     assert emails[0] == "a@ex.com"
     assert emails[1] == "admin@ex.com"

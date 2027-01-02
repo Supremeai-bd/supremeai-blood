@@ -170,6 +170,7 @@ def main() -> None:
                         "recovering": pinfo["recovering"],
                         "avg_latency_ms": f"{pinfo['avg_latency_ms']:.2f}",
                         "remaining_free": pinfo["remaining_free"],
+                        "benched_detail": pinfo["benched_detail"],
                     }
             print(_dumps({
                 "total_providers": st["total_providers"],

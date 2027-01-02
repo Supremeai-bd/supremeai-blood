@@ -254,7 +254,48 @@ priv fn extract_word_tokens(s: str) -> Vec<str> {
 // 2. Stub content check
 // ---------------------------------------------------------------------------
 
-/// Port of `is_stub_content(text)` for string inputs (pass `Option.None` for Python `None`).
+priv fn is_stub_word_scalar(cp: u32) -> bool {
+    // Matches Python `ch.isspace() or unicodedata.category(ch)[0] in ("L", "N", "M")`
+    if cp < 128u32 {
+        return (cp >= 48u32 && cp <= 57u32)
+            || (cp >= 65u32 && cp <= 90u32)
+            || (cp >= 97u32 && cp <= 122u32)
+            || cp == 32u32
+            || (cp >= 9u32 && cp <= 13u32)
+            || (cp >= 28u32 && cp <= 31u32)
+    }
+    if cp == 0x0085u32 || cp == 0x00A0u32 || cp == 0x1680u32
+        || (cp >= 0x2000u32 && cp <= 0x200Au32)
+        || cp == 0x2028u32 || cp == 0x2029u32 || cp == 0x202Fu32 || cp == 0x205Fu32 || cp == 0x3000u32
+    {
+        return true
+    }
+    if cp >= 0x00C0u32 && cp <= 0x00FFu32 {
+        return cp != 0x00D7u32 && cp != 0x00F7u32
+    }
+    if cp == 0x00AAu32 || cp == 0x00B2u32 || cp == 0x00B3u32 || cp == 0x00B5u32
+        || cp == 0x00B9u32 || cp == 0x00BAu32 || (cp >= 0x00BCu32 && cp <= 0x00BEu32)
+    {
+        return true
+    }
+    // Bengali block U+0980..U+09FF: Letters (L), Numbers (N), and Marks (M: Mc/Mn)
+    if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+        if is_py_word_scalar(cp) {
+            return true
+        }
+        return (cp >= 0x0981u32 && cp <= 0x0983u32)
+            || cp == 0x09BCu32
+            || (cp >= 0x09BEu32 && cp <= 0x09C4u32)
+            || cp == 0x09C7u32 || cp == 0x09C8u32
+            || (cp >= 0x09CBu32 && cp <= 0x09CDu32)
+            || cp == 0x09D7u32
+            || cp == 0x09E2u32 || cp == 0x09E3u32
+            || cp == 0x09FEu32
+    }
+    false
+}
+
+/// Port of `is_stub_content(text)` (synced to 52f465297 / #3261).
 /// Preserves UB-103: substring match for `STUB_MARKERS` anywhere in long responses.
 pub fn is_stub_content(text: Option<str>) -> bool {
     let s = match text {
@@ -266,16 +307,6 @@ pub fn is_stub_content(text: Option<str>) -> bool {
         return true
     }
     let low = stripped.lower()
-    if low == "ok"
-        || low == "hello"
-        || low == "hi"
-        || low == "test"
-        || low == "..."
-        || low == "n/a"
-        || low == "none"
-    {
-        return true
-    }
     if low.contains("web session active")
         || low.contains("health=")
         || low.contains("authenticated via")
@@ -283,7 +314,20 @@ pub fn is_stub_content(text: Option<str>) -> bool {
     {
         return true
     }
-    scalar_len(stripped) < 4
+    if scalar_len(stripped) >= 4 {
+        return false
+    }
+    let sb: [u8] = stripped
+    let n = sb.len()
+    let i: u64 = 0
+    while i < n {
+        let (cp, w) = decode_utf8(sb, i)
+        if !is_stub_word_scalar(cp) {
+            return true
+        }
+        i = i + w
+    }
+    false
 }
 
 // ---------------------------------------------------------------------------

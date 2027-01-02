@@ -54,6 +54,11 @@ test "resolve_provider enforces local-first, opt-in gemini, and UB-165a substrin
 
     let r4 = embeddings.resolve_provider("gpt-4o", "gemini", "GEMINI_API_KEY")
     assert !r4.ok && r4.error.contains("unknown embeddings model")
+
+    let r5 = embeddings.resolve_provider("intfloat/multilingual-e5-small", "brain", "GEMINI_API_KEY")
+    assert r5.ok && r5.provider == "brain" && r5.model == "intfloat/multilingual-e5-small"
+    let r6 = embeddings.resolve_provider("", "brain", "GEMINI_API_KEY")
+    assert r6.ok && r6.provider == "brain" && r6.model == "brain"
 }
 
 test "encode_vector_base64 matches IEEE-754 little-endian float32" {

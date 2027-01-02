@@ -50,8 +50,9 @@ def main() -> None:
         },
     }
     _add(ops, base_schema, {"query": "hello", "limit": 10})
-    # Note: valid boolean `"strict": true/false` crashes upstream with TypeError (UB-109),
-    # so parity corpus omits valid bool args and exercises invalid `"strict": 1` below.
+    # Valid boolean args now succeed after #3224 fixed UB-109 (early return for declared == "boolean").
+    _add(ops, base_schema, {"query": "hello", "limit": 10, "strict": True})
+    _add(ops, base_schema, {"query": "hello", "limit": 10, "strict": False})
     _add(ops, base_schema, {"query": "বাংলা", "limit": 1, "score": 0, "tags": ["a", "b"], "meta": {"lang": "bn", "retries": 2}})
     _add(ops, base_schema, {"query": "x", "limit": 50, "score": 1.5, "tags": [], "meta": {}})
     _add(ops, base_schema, {})

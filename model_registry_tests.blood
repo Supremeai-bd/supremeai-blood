@@ -5,8 +5,8 @@ test "defaults resolve per category and unknown categories use default" {
     let rows = model_registry_data.defaults()
     assert resolve_model(rows, "openai", "fast")? == "gpt-4o-mini"
     assert resolve_model(rows, "openai", "bogus")? == "gpt-4o-mini"
-    assert resolve_model(rows, "groq", "coding")? == "llama-3.1-70b"
-    assert resolve_model(rows, "groq", "fallback")? == "llama-3.1-8b-instant"
+    assert resolve_model(rows, "groq", "coding")? == "openai/gpt-oss-120b"
+    assert resolve_model(rows, "groq", "fallback")? == "openai/gpt-oss-20b"
 }
 
 test "an empty fallback override fails the whole build (fail-closed)" {

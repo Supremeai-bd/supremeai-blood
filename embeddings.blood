@@ -337,7 +337,7 @@ pub fn validate_inputs(
     ValidateResult { ok: true, items: move norm.items, error: "" }
 }
 
-/// Port of `_resolve_provider(model)`.
+/// Port of `_resolve_provider(model)` (synced to 52f465297: supports `"brain"` provider).
 /// `env_provider_raw`: value of `SUPREMEAI_EMBEDDINGS_PROVIDER` (caller passes
 /// `"local"` when unset, matching `os.getenv(..., "local")`).
 /// `gemini_key_env`: value of `primary_key_env("gemini")` (default `"GEMINI_API_KEY"`).
@@ -351,6 +351,15 @@ pub fn resolve_provider(
     let req_lower = std.text.lower(requested)
 
     if req_lower == "" || req_lower == LOCAL_MODEL || req_lower == "local" || req_lower == "supremeai-embed" {
+        if env_provider == "brain" {
+            let brain_model = if requested.is_empty() { "brain" } else { requested }
+            return ProviderResult {
+                ok: true,
+                provider: "brain",
+                model: brain_model,
+                error: "",
+            }
+        }
         if env_provider == "gemini" {
             return ProviderResult {
                 ok: true,
@@ -367,12 +376,21 @@ pub fn resolve_provider(
         }
     }
 
-    if req_lower.contains("embed") {
+    if req_lower.contains("embed") || req_lower.contains("e5") || req_lower.contains("minilm") {
+        if env_provider == "brain" {
+            return ProviderResult {
+                ok: true,
+                provider: "brain",
+                model: requested,
+                error: "",
+            }
+        }
         if env_provider != "gemini" {
             let msg = "model '"
             msg.push(requested)
             msg.push("' requires the semantic embeddings provider; set SUPREMEAI_EMBEDDINGS_PROVIDER=gemini and ")
             msg.push(gemini_key_env)
+            msg.push(" (or =brain for the brain-service embedder)")
             return ProviderResult { ok: false, provider: "", model: "", error: msg }
         }
         return ProviderResult {
@@ -387,7 +405,7 @@ pub fn resolve_provider(
     msg.push(requested)
     msg.push("'; served models: '")
     msg.push(LOCAL_MODEL)
-    msg.push("' (local) or semantic models via SUPREMEAI_EMBEDDINGS_PROVIDER=gemini")
+    msg.push("' (local) or semantic models via SUPREMEAI_EMBEDDINGS_PROVIDER=gemini|brain")
     ProviderResult { ok: false, provider: "", model: "", error: msg }
 }
 
@@ -456,11 +474,11 @@ pub fn Embedder.embed_local_plan(
     for i in 0u64..val.items.len() {
         prompt_tokens = prompt_tokens + e.estimate_tokens(val.items[i])
     }
-    if resolved.provider == "gemini" {
+    if resolved.provider == "gemini" || resolved.provider == "brain" {
         return LocalEmbedResult {
             ok: true,
             error: "",
-            provider: "gemini",
+            provider: resolved.provider,
             model: resolved.model,
             prompt_tokens,
             degraded: false,
@@ -532,6 +550,14 @@ pub fn write_response(
         w.field_str("engine", "local-hash")
         w.field_i64("dimensions", EMBED_DIM.to_i64())
         w.field_bool("degraded", degraded)
+        w.end_object()
+    } else if provider == "brain" {
+        let dims: i64 = if vectors.len() > 0 { vectors[0].len().to_i64() } else { EMBED_DIM.to_i64() }
+        w.key("supremeai")
+        w.begin_object()
+        w.field_str("engine", "brain")
+        w.field_i64("dimensions", dims)
+        w.field_bool("degraded", false)
         w.end_object()
     }
     w.end_object()

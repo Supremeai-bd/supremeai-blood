@@ -1,17 +1,18 @@
 /// Unit tests for `gateway_caches.blood` (`cache.py`, `ttl_cache.py`, `image_cache.py`).
 namespace gateway_caches_tests
 
-test "response_is_cacheable and response_build_key reproduce UB-124" {
+test "response_is_cacheable (#3224 fixed UB-124a/b) and response_build_key (UB-124c)" {
     let b_false = std.json.Value.parse("{\"temperature\":false}")?
     let hdr_cap: Vec<gateway_caches.HeaderPair> = []
     hdr_cap.push(gateway_caches.HeaderPair { name: "Cache-Control", value: "no-store" })
-    // UB-124(a/b): float(False)==0.0 AND capitalized Cache-Control ignored!
-    let r1 = gateway_caches.response_is_cacheable(b_false, hdr_cap)
-    assert r1.ok && r1.cacheable
+    // #3224 fixed UB-124(a): bool temperature rejected cleanly
+    let r1 = gateway_caches.response_is_cacheable(b_false, [])
+    assert r1.ok && !r1.cacheable
 
-    let hdr_low: Vec<gateway_caches.HeaderPair> = []
-    hdr_low.push(gateway_caches.HeaderPair { name: "cache-control", value: "max-age=0, no-store" })
-    assert !gateway_caches.response_is_cacheable(b_false, hdr_low).cacheable
+    // #3224 fixed UB-124(b): capitalized Cache-Control: no-store respected
+    let b_zero = std.json.Value.parse("{\"temperature\":0}")?
+    assert !gateway_caches.response_is_cacheable(b_zero, hdr_cap).cacheable
+    assert gateway_caches.response_is_cacheable(b_zero, []).cacheable
 
     // UB-124(c): build_key ignores tools
     let b1 = std.json.Value.parse("{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"tools\":[\"a\"]}")?
@@ -19,16 +20,16 @@ test "response_is_cacheable and response_build_key reproduce UB-124" {
     assert gateway_caches.response_build_key(b1) == gateway_caches.response_build_key(b2)
 }
 
-test "ttl_cache and image_cache LRU + UB-125" {
+test "ttl_cache and image_cache LRU (#3224 fixed UB-125a/b)" {
     let ts = gateway_caches.TtlStore.new()
-    // UB-125(a): max_entries=0 on empty store fails (ValueError)
-    assert !ts.put(0, "k", "v", 1.0)
-    assert ts.put(2, "a", "va", 1.0)
-    assert ts.put(2, "b", "vb", 2.0)
-    // Updating existing key "b" at capacity 2 evicts "a"
-    assert ts.put(2, "b", "vb2", 3.0)
-    assert ts.entries.len() == 1 && ts.entries[0].key == "b"
+    // #3224 fixed UB-125(a): max_entries=0 is unbounded (no ValueError); refresh keeps existing entries
+    assert ts.put(0, "k", "v", 1.0)
+    let ts2 = gateway_caches.TtlStore.new()
+    assert ts2.put(2, "a", "va", 1.0)
+    assert ts2.put(2, "b", "vb", 2.0)
+    assert ts2.put(2, "b", "vb2", 3.0)
+    assert ts2.entries.len() == 2
 
-    // UB-125(b): unescaped '|' delimiter collision
-    assert gateway_caches.image_cache_key("2|x", "a", 1) == gateway_caches.image_cache_key("x", "a|1", 2)
+    // #3224 fixed UB-125(b): JSON-canonical key eliminates '|' delimiter collision
+    assert gateway_caches.image_cache_key("2|x", "a", 1) != gateway_caches.image_cache_key("x", "a|1", 2)
 }

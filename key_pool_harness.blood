@@ -307,6 +307,18 @@ priv fn dispatch(mut sq: key_pool.FederationSquad, line: str) -> str {
                 w.field_str("avg_latency_ms", std.text.fmt_f64_fixed_ties_even(ps.avg_latency_ms, 2))
                 w.key("remaining_free")
                 match ps.remaining_free { .Some(r) => w.i64(r), .None => w.null() }
+                w.key("benched_detail")
+                w.begin_object()
+                for bi in 0u64..ps.benched_detail.len() {
+                    let bd = ps.benched_detail[bi]
+                    w.key(bd.slot_name)
+                    w.begin_object()
+                    w.field_str("reason", bd.reason)
+                    w.field_i64("status", bd.status)
+                    w.field_i64("cooldown_remaining_s", bd.cooldown_remaining_s)
+                    w.end_object()
+                }
+                w.end_object()
                 w.end_object()
             }
         }

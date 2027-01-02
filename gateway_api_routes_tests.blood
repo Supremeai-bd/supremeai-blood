@@ -19,4 +19,13 @@ test "config layers allowlist and superadmin UI vs API gate" {
     assert !require_superadmin_exact("secret", "")
     assert model_bindings_ui_allowed("secret", "")
     assert !model_bindings_ui_allowed("secret", "wrong")
+
+    // 52f465297 updates: 10-model catalog with supreme-tiny-brain, PATCH validation, Turnstile gate
+    let cat = virtual_models_catalog(3)
+    assert cat.len() == 10 && cat[8].id == "supreme-tiny-brain" && cat[8].healthy_keys == 4
+    assert validate_patch_conversation(false, false, true).status_code == 422
+    assert validate_patch_conversation(true, false, true).ok
+    assert decide_turnstile_gate("true", "sec", "", false, false).status_code == 403
+    assert decide_turnstile_gate("true", "sec", "tok", true, false).status_code == 503
+    assert decide_turnstile_gate("true", "sec", "tok", false, true).ok
 }

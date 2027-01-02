@@ -21,13 +21,15 @@ test "fallback_errors and logging_ring reproduce UB-127" {
     let kept = gateway_helpers.sanitize_tried_providers(pv, -1)
     assert kept.len() == 2 && kept[0] == "groq" && kept[1] == "True"
 
-    // UB-127(b): get_logs(limit=0) returns ALL items; limit=-1 skips first!
+    // #3224 fixed UB-127(b): get_logs(limit<=0) returns []
     let ring = gateway_helpers.LogRing.new(3u64)
     ring.emit(1000, "INFO", "gw", "first", "0001")
     ring.emit(2000, "ERROR", "gw", "second", "0002")
     ring.emit(3000, "INFO", "auth", "third", "0003")
     let all0 = ring.get_logs(0, "", "")
-    assert all0.len() == 3
+    assert all0.len() == 0
     let neg1 = ring.get_logs(-1, "", "")
-    assert neg1.len() == 2 && neg1[0].message == "second"
+    assert neg1.len() == 0
+    let last2 = ring.get_logs(2, "", "")
+    assert last2.len() == 2 && last2[0].message == "second"
 }

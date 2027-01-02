@@ -34,6 +34,12 @@ test "probation hysteresis ranks recovering slot strictly behind healthy slots" 
     match sq.find_pool("groq") {
         .Some(pi) => {
             key_pool.report_injury(mut sq.pools[pi].slots[0], 500, 100.0, Option.None, 1000.0)
+            // 52f465297 V.6: groq default free limit is 100 and benched_detail tracks injury forensics
+            assert sq.pools[pi].slots[0].free_limit == Option.Some(100)
+            let st_mid = sq.stats(1010.0)
+            assert st_mid.providers[pi].benched_detail.len() == 1
+            assert st_mid.providers[pi].benched_detail[0].reason == "server_error"
+            assert st_mid.providers[pi].benched_detail[0].status == 500
             // After cooldown expires at t=1050, slot 0 is recovering, so slot 1 wins
             assert sq.pools[pi].slots[0].is_healthy(1050.0)
             assert sq.pools[pi].slots[0].recovering()

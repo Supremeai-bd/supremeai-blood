@@ -272,7 +272,7 @@ priv fn is_py_truthy(v: std.json.Value) -> bool {
     }
 }
 
-/// Port of `MultiTierResponseCache.is_cacheable(body, headers)` — reproduces UB-124(a/b).
+/// Port of `MultiTierResponseCache.is_cacheable(body, headers)` (synced to 52f465297 / #3224).
 pub fn response_is_cacheable(body: std.json.Value, headers: Vec<HeaderPair>) -> CacheableResult {
     match obj_get(body, "stream") {
         .Some(sv) => {
@@ -286,49 +286,30 @@ pub fn response_is_cacheable(body: std.json.Value, headers: Vec<HeaderPair>) -> 
     match move temp_opt {
         .None => return CacheableResult { ok: true, exc: "", cacheable: false },
         .Some(tv) => match tv {
-            .Null => return CacheableResult { ok: true, exc: "", cacheable: false },
-            // UB-124(a): float(False) == 0.0 -> cacheable!
-            .Bool { value } => {
-                if value {
-                    return CacheableResult { ok: true, exc: "", cacheable: false }
-                }
+            // #3224 fixed UB-124(a): reject None, bool, and non-numeric temperature cleanly
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                return CacheableResult { ok: true, exc: "", cacheable: false }
             },
             .Number { value } => {
                 let f = try {
                     std.num.parse_f64(value.text)?
                 } catch {
-                    std.Malformed { .. } => return CacheableResult { ok: false, exc: "ValueError", cacheable: false },
+                    std.Malformed { .. } => return CacheableResult { ok: true, exc: "", cacheable: false },
                 }
                 if f != 0.0 {
                     return CacheableResult { ok: true, exc: "", cacheable: false }
                 }
-            },
-            .Str { value } => {
-                let t = std.text.trim(value)
-                if t.is_empty() {
-                    return CacheableResult { ok: false, exc: "ValueError", cacheable: false }
-                }
-                let f = try {
-                    std.num.parse_f64(t)?
-                } catch {
-                    std.Malformed { .. } => return CacheableResult { ok: false, exc: "ValueError", cacheable: false },
-                }
-                if f != 0.0 {
-                    return CacheableResult { ok: true, exc: "", cacheable: false }
-                }
-            },
-            .List { .. } | .Object { .. } => {
-                return CacheableResult { ok: false, exc: "TypeError", cacheable: false }
             },
         },
     }
-    // UB-124(b): exact case-sensitive lookup for `"cache-control"`!
+    // #3224 fixed UB-124(b): case-insensitive first-match lookup (`next((v for k, v if k.lower() == "cache-control"), "")`)
     for h in headers {
-        if h.name == "cache-control" {
+        if std.text.ascii_lower_str(h.name) == "cache-control" {
             let low = std.text.ascii_lower_str(h.value)
             if std.text.contains(low, "no-cache") || std.text.contains(low, "no-store") {
                 return CacheableResult { ok: true, exc: "", cacheable: false }
             }
+            break
         }
     }
     CacheableResult { ok: true, exc: "", cacheable: true }
@@ -510,22 +491,8 @@ pub fn TtlStore.get(mut ts: TtlStore, ttl_seconds: f64, key: str, now: f64) -> O
     }
 }
 
-/// Port of `ttl_cache.cache_put()` — reproduces UB-125(a): evicts BEFORE checking if `key`
-/// already exists, and signals `false` (`ValueError`) when `max_entries <= 0` on empty store.
+/// Port of `ttl_cache.cache_put()` (synced to 52f465297 / #3224: fixed UB-125a).
 pub fn TtlStore.put(mut ts: TtlStore, max_entries: i64, key: str, value: str, now: f64) -> bool {
-    let cap: u64 = if max_entries <= 0 { 0u64 } else { max_entries.to_u64() }
-    if max_entries <= 0 || ts.entries.len() >= cap {
-        if ts.entries.is_empty() {
-            return false
-        }
-        let oldest_idx: u64 = 0
-        for i in 1u64..ts.entries.len() {
-            if ts.entries[i].stored_at < ts.entries[oldest_idx].stored_at {
-                oldest_idx = i
-            }
-        }
-        remove_ttl_at(mut ts, oldest_idx)
-    }
     let found: Option<u64> = Option.None
     for i in 0u64..ts.entries.len() {
         if ts.entries[i].key == key {
@@ -539,6 +506,15 @@ pub fn TtlStore.put(mut ts: TtlStore, max_entries: i64, key: str, value: str, no
             ts.entries[idx].value = value.clone()
         },
         .None => {
+            if max_entries > 0 && ts.entries.len() >= max_entries.to_u64() {
+                let oldest_idx: u64 = 0
+                for i in 1u64..ts.entries.len() {
+                    if ts.entries[i].stored_at < ts.entries[oldest_idx].stored_at {
+                        oldest_idx = i
+                    }
+                }
+                remove_ttl_at(mut ts, oldest_idx)
+            }
             ts.entries.push(TtlEntry { key: key.clone(), stored_at: now, value: value.clone() })
         },
     }
@@ -554,9 +530,11 @@ pub fn image_cache_enabled(env: Vec<EnvPair>) -> bool {
     v == "1" || v == "true" || v == "yes" || v == "on"
 }
 
-/// Port of `image_cache.cache_key(prompt, model, count)` — reproduces UB-125(b).
+/// Port of `image_cache.cache_key(prompt, model, count)` (synced to 52f465297 / #3224: JSON-canonical).
 pub fn image_cache_key(prompt: str, model: str, count: i64) -> str {
-    sha256_hex("${model}|${count}|${prompt}")
+    let jm = py_json_str(model)
+    let jp = py_json_str(prompt)
+    sha256_hex("[${jm},${count},${jp}]")
 }
 
 pub fn PromptImageCache.new(max_entries: i64) -> PromptImageCache {

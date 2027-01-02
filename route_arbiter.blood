@@ -62,7 +62,11 @@ priv fn is_vision_provider(p: str) -> bool {
 }
 
 pub fn model_latency_threshold_ms(model_clean: str) -> f64 {
-    if model_clean == "supreme-spark" || model_clean == "supremeai-spark" || model_clean == "supremeai-fast" {
+    if model_clean == "supreme-spark"
+        || model_clean == "supremeai-spark"
+        || model_clean == "supremeai-fast"
+        || model_clean == "supreme-tiny-brain"
+    {
         1500.0
     } else if model_clean == "supreme-core" || model_clean == "supremeai-api" {
         1800.0
@@ -77,12 +81,12 @@ pub fn model_latency_threshold_ms(model_clean: str) -> f64 {
 
 priv fn model_provider_cascade(model_clean: str) -> Vec<str> {
     let out: Vec<str> = []
-    if model_clean == "supreme-spark" || model_clean == "supremeai-spark" {
-        out.push("groq")
+    if model_clean == "supreme-spark" || model_clean == "supreme-tiny-brain" || model_clean == "supremeai-spark" {
         out.push("kilo")
         out.push("sambanova")
-        out.push("gemini")
         out.push("openrouter")
+        out.push("groq")
+        out.push("gemini")
     } else if model_clean == "supreme-reason" {
         out.push("gemini")
         out.push("kilo")
@@ -96,32 +100,32 @@ priv fn model_provider_cascade(model_clean: str) -> Vec<str> {
         out.push("groq")
         out.push("mistral")
     } else if model_clean == "supreme-core" {
-        out.push("groq")
         out.push("kilo")
-        out.push("gemini")
         out.push("openrouter")
         out.push("sambanova")
+        out.push("groq")
+        out.push("gemini")
         out.push("mistral")
     } else if model_clean == "supremeai-web" {
         out.push("ghost_gemini")
         out.push("web_session")
         out.push("stealth")
     } else if model_clean == "supremeai-api" {
-        out.push("groq")
         out.push("kilo")
-        out.push("gemini")
         out.push("openrouter")
         out.push("sambanova")
+        out.push("groq")
+        out.push("gemini")
         out.push("mistral")
         out.push("openai")
     } else {
-        // Default cascade (UB-112(b): supremeai-fast/reasoning/deep-research fall through here)
-        out.push("groq")
-        out.push("gemini")
+        // Default cascade (52f465297 V.6 groq-deweighted; UB-112b: supremeai-fast/reasoning/deep-research fall through here)
+        out.push("kilo")
         out.push("openrouter")
         out.push("sambanova")
+        out.push("groq")
+        out.push("gemini")
         out.push("mistral")
-        out.push("kilo")
     }
     out
 }

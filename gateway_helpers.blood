@@ -433,8 +433,8 @@ pub fn LogRing.emit(mut ring: LogRing, created_ms: i64, level: str, name: str, m
     })
 }
 
-/// Port of `RingBufferLogHandler.get_logs(limit, level, search)` — reproduces UB-127(b)
-/// (`items[-limit:]`: `limit == 0` returns ALL items; `limit < 0` skips first `-limit` items!).
+/// Port of `RingBufferLogHandler.get_logs(limit, level, search)` (synced to 52f465297 / #3224:
+/// `safe_limit = max(0, int(limit)); return items[-safe_limit:] if safe_limit else []`).
 pub fn LogRing.get_logs(ring: LogRing, limit: i64, level_filter: str, search_filter: str) -> Vec<LogEntry> {
     let low_lvl = std.text.lower(level_filter)
     let low_search = std.text.lower(search_filter)
@@ -457,14 +457,12 @@ pub fn LogRing.get_logs(ring: LogRing, limit: i64, level_filter: str, search_fil
             message: e.message.clone(),
         })
     }
-    let n = filtered.len().to_i64()
-    let start_rel = 0 - limit
-    let start_i64 = if start_rel < 0 {
-        let s = n + start_rel
-        if s < 0 { 0 } else { s }
-    } else {
-        if start_rel > n { n } else { start_rel }
+    if limit <= 0 {
+        let empty: Vec<LogEntry> = []
+        return move empty
     }
+    let n = filtered.len().to_i64()
+    let start_i64 = if limit >= n { 0 } else { n - limit }
     let out: Vec<LogEntry> = []
     let start = start_i64.to_u64()
     for i in start..filtered.len() {

@@ -49,6 +49,16 @@ pub struct KeySlot {
     pub unsupported_models: Vec<str>,
     pub preferred_model: Option<str>,
     pub injury_level: i64,
+    pub last_injury_reason: Option<str>,
+    pub last_injury_status: Option<i64>,
+    pub last_injury_at: f64,
+}
+
+pub struct BenchedDetail {
+    pub slot_name: str,
+    pub reason: str,
+    pub status: i64,
+    pub cooldown_remaining_s: i64,
 }
 
 pub struct ProviderKeyPool {
@@ -65,6 +75,7 @@ pub struct ProviderStats {
     pub recovering: i64,
     pub avg_latency_ms: f64,
     pub remaining_free: Option<i64>,
+    pub benched_detail: Vec<BenchedDetail>,
 }
 
 pub struct SquadStats {
@@ -454,6 +465,13 @@ priv fn configured_free_limit(provider: str, env: [EnvEntry]) -> Option<i64> {
             }
         }
     }
+    let low = std.text.lower(provider)
+    if low == "groq" {
+        return Option.Some(100)
+    }
+    if low == "openrouter" {
+        return Option.Some(50)
+    }
     Option.None
 }
 
@@ -479,6 +497,9 @@ pub fn ProviderKeyPool.new(provider: str, prefixes: Vec<str>, env: [EnvEntry]) -
             unsupported_models: [],
             preferred_model: Option.None,
             injury_level: 0,
+            last_injury_reason: Option.None,
+            last_injury_status: Option.None,
+            last_injury_at: 0.0,
         })
     }
     ProviderKeyPool {
@@ -568,6 +589,9 @@ pub fn report_success(
     }
     slot.consecutive_failures = 0
     slot.injury_level = 0
+    slot.last_injury_reason = Option.None
+    slot.last_injury_status = Option.None
+    slot.last_injury_at = 0.0
     match slot.remaining_free {
         .Some(rem) => {
             slot.remaining_free = Option.Some(if rem - 1 > 0 { rem - 1 } else { 0 })
@@ -608,6 +632,15 @@ pub fn report_injury(
     } else {
         COOLDOWN_SERVER_ERROR
     }
+    let reason: str = if status_code == 429 {
+        "rate_limit"
+    } else if status_code == 401 || status_code == 403 {
+        "auth_exhausted"
+    } else if status_code == 402 {
+        "payment_required"
+    } else {
+        "server_error"
+    }
     let next_lvl = slot.injury_level + 1
     slot.injury_level = if next_lvl < MAX_INJURY_LEVEL { next_lvl } else { MAX_INJURY_LEVEL }
     let backoff = injury_backoff(slot.injury_level)
@@ -615,6 +648,9 @@ pub fn report_injury(
     let raw_bench = duration * backoff.to_f64()
     let benched = if raw_bench < ceil { raw_bench } else { ceil }
     slot.cooldown_until = now + benched
+    slot.last_injury_reason = Option.Some(reason)
+    slot.last_injury_status = Option.Some(status_code)
+    slot.last_injury_at = slot.cooldown_until - benched
     if status_code == 429 {
         match slot.remaining_free {
             .Some(_) => { slot.remaining_free = Option.Some(0) },
@@ -651,6 +687,11 @@ priv fn round_ties_even_2(x: f64) -> f64 {
     try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => x }
 }
 
+priv fn round_ties_even_int(x: f64) -> i64 {
+    let s = std.text.fmt_f64_fixed_ties_even(x, 0)
+    try { std.num.parse_i64(s)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
 /// Port of `FederationSquad.stats()`.
 pub fn FederationSquad.stats(sq: FederationSquad, now: f64) -> SquadStats {
     let pstats: Vec<ProviderStats> = []
@@ -666,6 +707,7 @@ pub fn FederationSquad.stats(sq: FederationSquad, now: f64) -> SquadStats {
         let lat_cnt: i64 = 0
         let has_rem = false
         let rem_sum: i64 = 0
+        let benched: Vec<BenchedDetail> = []
 
         for j in 0u64..pool.slots.len() {
             let sl = pool.slots[j]
@@ -685,6 +727,22 @@ pub fn FederationSquad.stats(sq: FederationSquad, now: f64) -> SquadStats {
                     },
                     .None => {},
                 }
+            } else {
+                match sl.last_injury_reason {
+                    .Some(reason) => {
+                        if !reason.is_empty() {
+                            let rem_s = round_ties_even_int(sl.cooldown_until - now)
+                            let st_code = match sl.last_injury_status { .Some(c) => c, .None => 0 }
+                            benched.push(BenchedDetail {
+                                slot_name: sl.name.clone(),
+                                reason: reason.clone(),
+                                status: st_code,
+                                cooldown_remaining_s: if rem_s > 0 { rem_s } else { 0 },
+                            })
+                        }
+                    },
+                    .None => {},
+                }
             }
         }
         let avg = if lat_cnt > 0 { round_ties_even_2(lat_sum / lat_cnt.to_f64()) } else { 0.0 }
@@ -696,6 +754,7 @@ pub fn FederationSquad.stats(sq: FederationSquad, now: f64) -> SquadStats {
             recovering: recov_cnt,
             avg_latency_ms: avg,
             remaining_free: if has_rem { Option.Some(rem_sum) } else { Option.None },
+            benched_detail: benched,
         })
         total_keys = total_keys + tot
         total_healthy = total_healthy + healthy_cnt

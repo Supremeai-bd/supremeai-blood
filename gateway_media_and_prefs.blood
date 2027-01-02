@@ -44,6 +44,8 @@ pub const MSG_NOT_CONFIGURED: str = "image generation is not configured on this 
 pub const MSG_KEY_REJECTED: str = "HUGGINGFACE_API_KEY was rejected by HuggingFace (401)"
 pub const MSG_MODEL_LOADING: str = "HuggingFace model is still loading (503)"
 pub const MSG_NON_IMAGE: str = "HuggingFace returned a non-image payload"
+pub const MSG_UPSTREAM_UNREACHABLE: str = "HuggingFace is unreachable right now (network error); please retry shortly"
+pub const CODE_TO_IMAGE_MAX_PROMPT_CHARS: u64 = 1000
 
 // ========================================================================= //
 // Helpers
@@ -733,6 +735,38 @@ pub fn resolve_image_model(requested: str) -> ImageModelResult {
 pub struct HfResponseResult {
     pub ok: bool,
     pub error: str,
+}
+
+pub struct CodeToImageRequestCheck {
+    pub ok: bool,
+    pub status_code: i64,
+    pub prompt: str,
+    pub aspect_ratio: Option<str>,
+    pub detail: str,
+}
+
+/// Port of `media_routes.code_to_image` request validation (52f465297).
+pub fn validate_code_to_image(prompt_raw: str, aspect_raw: Option<str>) -> CodeToImageRequestCheck {
+    let prompt = trim_unicode_ws(prompt_raw)
+    if prompt.is_empty() {
+        return CodeToImageRequestCheck {
+            ok: false, status_code: 400, prompt: "", aspect_ratio: Option.None,
+            detail: "prompt is required.",
+        }
+    }
+    if char_len(prompt) > CODE_TO_IMAGE_MAX_PROMPT_CHARS {
+        return CodeToImageRequestCheck {
+            ok: false, status_code: 400, prompt: "", aspect_ratio: Option.None,
+            detail: "prompt is too long.",
+        }
+    }
+    let aspect = match aspect_raw {
+        .Some(a) => if a == "1:1" || a == "16:9" || a == "9:16" { Option.Some(a.clone()) } else { Option.None },
+        .None => Option.None,
+    }
+    CodeToImageRequestCheck {
+        ok: true, status_code: 200, prompt: prompt, aspect_ratio: aspect, detail: "",
+    }
 }
 
 priv fn starts_with_bytes(data: [u8], prefix: [u8]) -> bool {

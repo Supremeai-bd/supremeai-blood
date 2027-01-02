@@ -382,12 +382,14 @@ priv fn dispatch(line: str) -> str {
     if op == "decide_readiness" {
         let upstash_ok = get_opt_bool(req, "upstash_ok")
         let has_squad = get_bool(req, "has_squad_candidates", false)
+        let squad_total_keys = get_i64(req, "squad_total_keys", 0)
         let stealth_cfg = get_bool(req, "stealth_configured", false)
         let stealth_dns = get_opt_bool(req, "stealth_dns_ok")
         let ts = get_str(req, "timestamp", "2026-12-30T00:00:00+00:00")
         let res = gateway_service_app.decide_readiness(
             upstash_ok,
             has_squad,
+            squad_total_keys,
             stealth_cfg,
             stealth_dns,
             ts,

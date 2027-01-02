@@ -240,11 +240,11 @@ priv fn consume_bucket(
             new_idx
         },
     }
-    // Drop leading hits strictly older than `now - window_s` (UB-115(b))
+    // Drop leading hits expired at or before `now - window_s` (#3224 fixed UB-115b)
     let kept_hits: Vec<f64> = []
     let dropping = true
     for ts in lim.buckets[idx].hits {
-        if dropping && ts < cutoff {
+        if dropping && ts <= cutoff {
             // drop
         } else {
             dropping = false
@@ -263,7 +263,7 @@ priv fn consume_bucket(
     AttemptResult { allowed: true, retry_after_s: 0.0 }
 }
 
-/// Consumes one attempt from BOTH IP and email buckets (reproducing UB-115(a)).
+/// Checks IP bucket first and short-circuits before consuming email bucket (#3224 fixed UB-115a).
 pub fn AuthRateLimiter.check_login_attempt(
     mut lim: AuthRateLimiter,
     client_ip: str,
@@ -273,14 +273,14 @@ pub fn AuthRateLimiter.check_login_attempt(
 ) -> AttemptResult {
     let cfg = resolve_limits(env)
     let ik = ip_bucket(client_ip)
-    let ek = email_bucket(email)
     let ip_res = consume_bucket(mut lim, ik, cfg.max_per_ip, cfg.window_s, now)
+    if !ip_res.allowed {
+        return ip_res
+    }
+    let ek = email_bucket(email)
     let em_res = consume_bucket(mut lim, ek, cfg.max_per_email, cfg.window_s, now)
-    if !ip_res.allowed || !em_res.allowed {
-        return AttemptResult {
-            allowed: false,
-            retry_after_s: std.f64.max(ip_res.retry_after_s, em_res.retry_after_s),
-        }
+    if !em_res.allowed {
+        return em_res
     }
     AttemptResult { allowed: true, retry_after_s: 0.0 }
 }

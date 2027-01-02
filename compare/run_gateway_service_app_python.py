@@ -159,6 +159,9 @@ class _FastAPI:
     def head(self, *_args: Any, **_kwargs: Any):
         return lambda fn: fn
 
+    def api_route(self, *_args: Any, **_kwargs: Any):
+        return lambda fn: fn
+
     def options(self, *_args: Any, **_kwargs: Any):
         return lambda fn: fn
 
@@ -262,6 +265,7 @@ def _install_shims() -> None:
         "openai_parity_routes", "admin_squad_routes", "model_binding_routes",
         "agent_proxy_routes", "conversation_routes", "workspace_log_routes",
         "preference_routes", "auth_identity", "user_store_security",
+        "media_routes",
     ]
     for name in sibling_names:
         m = _DynamicStubModule(f"gateway.service.{name}")
@@ -535,9 +539,12 @@ def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
         saved_dns = mod_app._stealth_dns_snapshot
         saved_dt = mod_app.datetime
 
+        squad_total_keys = int(req.get("squad_total_keys", 0))
         class _FakeSquad:
             def get_candidate_slots(self):
                 return [("p", "s")] if has_squad else []
+            def stats(self):
+                return {"total_keys": squad_total_keys}
 
         class _FakeDT:
             @staticmethod

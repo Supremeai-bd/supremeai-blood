@@ -422,8 +422,47 @@ pub fn virtual_models_catalog(healthy_total: i64) -> Vec<VirtualModelInfo> {
     out.push(VirtualModelInfo { id: "supremeai-api", healthy_keys: healthy_total })
     out.push(VirtualModelInfo { id: "supremeai-webhook", healthy_keys: 1 })
     out.push(VirtualModelInfo { id: "supremeai-turbo", healthy_keys: 1 })
+    out.push(VirtualModelInfo { id: "supreme-tiny-brain", healthy_keys: healthy_total + 1 })
     out.push(VirtualModelInfo { id: "auto", healthy_keys: healthy_total + 1 })
     out
+}
+
+/// Port of `conversation_routes.update_conversation` (52f465297): PATCH requires at least title or metadata.
+pub fn validate_patch_conversation(has_title: bool, has_metadata: bool, storage_ready: bool) -> SseGateOutcome {
+    if !storage_ready {
+        return SseGateOutcome { ok: false, status_code: 503, detail: "Conversation storage unavailable" }
+    }
+    if !has_title && !has_metadata {
+        return SseGateOutcome { ok: false, status_code: 422, detail: "At least one of title or metadata must be provided" }
+    }
+    SseGateOutcome { ok: true, status_code: 200, detail: "" }
+}
+
+/// Port of `auth_routes._verify_turnstile_if_enforced` (52f465297): Turnstile captcha gate.
+pub fn decide_turnstile_gate(
+    enforce_env: str,
+    secret_env: str,
+    token: str,
+    siteverify_transport_error: bool,
+    siteverify_success: bool,
+) -> SseGateOutcome {
+    let en = std.text.lower(std.text.trim(enforce_env))
+    if en != "1" && en != "true" && en != "yes" {
+        return SseGateOutcome { ok: true, status_code: 200, detail: "" }
+    }
+    if std.text.trim(secret_env).is_empty() {
+        return SseGateOutcome { ok: true, status_code: 200, detail: "" }
+    }
+    if std.text.trim(token).is_empty() {
+        return SseGateOutcome { ok: false, status_code: 403, detail: "Captcha verification required" }
+    }
+    if siteverify_transport_error {
+        return SseGateOutcome { ok: false, status_code: 503, detail: "Captcha verification temporarily unavailable" }
+    }
+    if !siteverify_success {
+        return SseGateOutcome { ok: false, status_code: 403, detail: "Captcha verification failed" }
+    }
+    SseGateOutcome { ok: true, status_code: 200, detail: "" }
 }
 
 pub struct StreamAliasPlan {
