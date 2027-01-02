@@ -62,7 +62,7 @@ priv fn parse_env(v: std.json.Value) -> Vec<core_limits_and_finops.EnvPair> {
         .Object { keys, values } => {
             let n = if keys.len() < values.len() { keys.len() } else { values.len() }
             for i in 0u64..n {
-                let sv = match values.get(i) { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" }
+                let sv = match values.get(i) { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" }
                 out.push(core_limits_and_finops.EnvPair { name: keys.get(i).clone(), value: move sv })
             }
         },
