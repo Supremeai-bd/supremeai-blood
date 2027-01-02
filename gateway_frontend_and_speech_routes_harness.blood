@@ -1,0 +1,230 @@
+/// Parity harness for `gateway_frontend_and_speech_routes` (M57).
+namespace gateway_frontend_and_speech_routes_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_u64(v: std.json.Value, key: str, def: u64) -> u64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                let i = try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def.to_i64(), std.Overflow { .. } => def.to_i64() }
+                if i < 0 { 0u64 } else { i.to_u64() }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn handle_line(mut tc: gateway_frontend_and_speech_routes.TranslationCache, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "extract_bearer" {
+        w.begin_object()
+        w.key("token")
+        w.str(gateway_frontend_and_speech_routes.extract_bearer(
+            get_str(req, "auth", ""), get_str(req, "x_key", ""),
+        ))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "require_gh_admin" {
+        w.begin_object()
+        w.key("ok")
+        w.bool(gateway_frontend_and_speech_routes.require_github_admin(
+            get_str(req, "superadmin_key", ""),
+            get_str(req, "x_superadmin_key", ""),
+            get_bool(req, "admin_token_ok", false),
+        ))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "tts_voice" {
+        let p = gateway_frontend_and_speech_routes.select_tts_voice(
+            get_str(req, "text", ""), get_str(req, "voice", ""),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(p.detail)
+        w.key("ok")
+        w.bool(p.ok)
+        w.key("status_code")
+        w.i64(p.status_code)
+        w.key("voice")
+        w.str(p.voice)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "collect_stt_keys" {
+        let prefixes: Vec<str> = []
+        match obj_get(req, "prefixes") {
+            .Some(pv) => match pv {
+                .List { items } => {
+                    for i in 0u64..items.len() {
+                        match items.get(i) { .Str { value } => prefixes.push(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {} }
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let env: Vec<gateway_frontend_and_speech_routes.KV> = []
+        match obj_get(req, "env") {
+            .Some(ev) => match ev {
+                .Object { keys, values } => {
+                    let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+                    for i in 0u64..n {
+                        let vs = match values.get(i) { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" }
+                        env.push(gateway_frontend_and_speech_routes.KV { k: keys.get(i).clone(), v: vs })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        let ks = gateway_frontend_and_speech_routes.collect_gateway_stt_keys(prefixes, env)
+        w.begin_object()
+        w.key("keys")
+        w.begin_array()
+        for i in 0u64..ks.len() { w.str(ks[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "plan_transcribe" {
+        let p = gateway_frontend_and_speech_routes.plan_transcribe(
+            get_str(req, "audioData", ""),
+            get_str(req, "mimeType", ""),
+            get_str(req, "language", ""),
+            get_str(req, "raw_groq_env", ""),
+            get_str(req, "raw_openai_env", ""),
+            get_bool(req, "has_any_stt_keys", false),
+        )
+        w.begin_object()
+        w.key("clean_b64")
+        w.str(p.clean_b64)
+        w.key("clean_mime")
+        w.str(p.clean_mime)
+        w.key("detail")
+        w.str(p.detail)
+        w.key("ext")
+        w.str(p.ext)
+        w.key("iso_lang")
+        w.str(p.iso_lang)
+        w.key("ok")
+        w.bool(p.ok)
+        w.key("status_code")
+        w.i64(p.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "trans_reset" {
+        gateway_frontend_and_speech_routes.TranslationCache.reset(mut tc, get_u64(req, "max_entries", 4096u64))
+        return "{\"ok\":true}"
+    }
+    if op == "translate" {
+        let r = gateway_frontend_and_speech_routes.TranslationCache.translate(
+            mut tc,
+            get_str(req, "key", ""),
+            get_str(req, "target_lang", ""),
+            get_str(req, "llm_raw", ""),
+        )
+        w.begin_object()
+        w.key("cache_size")
+        w.i64(r.cache_size.to_i64())
+        w.key("cached")
+        w.bool(r.cached)
+        w.key("detail")
+        w.str(r.detail)
+        w.key("fallback")
+        w.bool(r.fallback)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("source")
+        w.str(r.source)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.key("target_lang")
+        w.str(r.target_lang)
+        w.key("translation")
+        w.str(r.translation)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let tc = gateway_frontend_and_speech_routes.TranslationCache.new(4096u64)
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut tc, t))
+            out.push("\n")
+        }
+    }
+    out
+}

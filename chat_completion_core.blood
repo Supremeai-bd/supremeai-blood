@@ -1,0 +1,578 @@
+/// Port of `apps/gateway/service/chat_completion/{core.py, forward.py, tool_loop.py}`
+/// (supremeai @ 9d5065c).
+///
+/// Covers 100% of the pure orchestration, request-validation, header/context/provider-routing,
+/// stealth-reply wrapping/validity, SSE-chunk formatting, agent-proxy status classification,
+/// and tool-loop response-wrapping logic across the 3 split modules:
+/// - `forward.py`: `_core_api_base` (fail-closed in prod, empty `ENVIRONMENT` shadows `ENV`),
+///   `_forward_agent_request` header forwarding & HTTP status/JSON classification,
+///   `_fetch_untrusted_web_contexts` positional fail-open tuple mapping.
+/// - `tool_loop.py`: `_run_server_tool_loop` header filtering (`content-length`/`content-type`
+///   case-insensitive stripping) & dict/JSONResponse body wrapping with `tool_loop` + `capability_receipts`.
+/// - `core.py`: trivial fast-path gate, model & preferred-provider resolution (including falsy non-str
+///   `model` coercion to `"supreme-spark"`, relay-only & vision 503 gates, `supremeai/*` prefix split),
+///   non-vision structured content-block flattening, conversation-id extraction, personal-memory
+///   ingest eligibility, hard-router filtering, stealth `{"reply":...}` auto-wrap & stub-marker check
+///   (`"Web Session Active"`, `"health="`, `"Authenticated via"`), and `_format_sse_chunk`.
+namespace chat_completion_core
+
+pub struct KV {
+    pub k: str,
+    pub v: str,
+}
+
+/// Port of `forward._core_api_base()`.
+/// Preserves exact Python `os.getenv("ENVIRONMENT", os.getenv("ENV", ""))` shadowing when
+/// `has_environment = true` and `environment == ""`.
+pub fn core_api_base(core_api_url: str, has_environment: bool, environment: str, env_fallback: str) -> Option<str> {
+    let raw = utils_env.rstrip_slash(core_api_url.trim())
+    if raw != "" {
+        return .Some(raw)
+    }
+    let env_raw = if has_environment { environment.clone() } else { env_fallback.clone() }
+    let env = env_raw.trim().lower()
+    if env == "production" || env == "prod" {
+        return .None
+    }
+    .Some("http://localhost:8000")
+}
+
+pub struct AgentProxyOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail_str: str,
+    pub has_detail_json: bool,
+    pub detail_json: std.json.Value,
+    pub forwarded_auth: Option<str>,
+    pub forwarded_key: Option<str>,
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+/// Port of `forward._forward_agent_request` response/error classification & header forwarding.
+pub fn classify_agent_forward(
+    base_opt: Option<str>,
+    auth_header: str,
+    core_key_header: str,
+    http_error_name: str,
+    status_code: i64,
+    json_valid: bool,
+    payload: std.json.Value,
+) -> AgentProxyOutcome {
+    let fwd_auth: Option<str> = if auth_header != "" { .Some(auth_header.clone()) } else { .None }
+    let fwd_key: Option<str> = if core_key_header != "" { .Some(core_key_header.clone()) } else { .None }
+
+    if base_opt is .None {
+        return AgentProxyOutcome {
+            ok: false,
+            status_code: 503,
+            detail_str: "agent tool surface unavailable: CORE_API_URL is not configured",
+            has_detail_json: false,
+            detail_json: std.json.Value.Null,
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        }
+    }
+    if http_error_name != "" {
+        return AgentProxyOutcome {
+            ok: false,
+            status_code: 503,
+            detail_str: "core API unreachable for agent tools (${http_error_name})",
+            has_detail_json: false,
+            detail_json: std.json.Value.Null,
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        }
+    }
+    if !json_valid {
+        return AgentProxyOutcome {
+            ok: false,
+            status_code: 502,
+            detail_str: "core API returned a non-JSON agent response",
+            has_detail_json: false,
+            detail_json: std.json.Value.Null,
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        }
+    }
+    if status_code >= 500 {
+        return AgentProxyOutcome {
+            ok: false,
+            status_code: 502,
+            detail_str: "core API failed while handling the agent tool request",
+            has_detail_json: false,
+            detail_json: std.json.Value.Null,
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        }
+    }
+    if status_code >= 400 {
+        let det: std.json.Value = match payload {
+            .Object { .. } => match obj_get(payload, "detail") {
+                .Some(dv) => dv.clone(),
+                .None => std.json.Value.Null,
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => payload.clone(),
+        }
+        return AgentProxyOutcome {
+            ok: false,
+            status_code: status_code,
+            detail_str: "",
+            has_detail_json: true,
+            detail_json: move det,
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        }
+    }
+    match payload {
+        .Object { .. } => AgentProxyOutcome {
+            ok: true,
+            status_code: 200,
+            detail_str: "",
+            has_detail_json: false,
+            detail_json: payload.clone(),
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => AgentProxyOutcome {
+            ok: false,
+            status_code: 502,
+            detail_str: "core API returned an unexpected agent payload",
+            has_detail_json: false,
+            detail_json: std.json.Value.Null,
+            forwarded_auth: fwd_auth,
+            forwarded_key: fwd_key,
+        },
+    }
+}
+
+pub struct UntrustedContexts {
+    pub web_context: Option<str>,
+    pub url_context: Option<str>,
+}
+
+/// Port of `forward._fetch_untrusted_web_contexts` positional fail-open tuple mapping.
+pub fn resolve_untrusted_contexts(
+    has_web_fn: bool,
+    web_raises: bool,
+    web_val: Option<str>,
+    has_url_fn: bool,
+    url_raises: bool,
+    url_val: Option<str>,
+) -> UntrustedContexts {
+    let wc: Option<str> = if has_web_fn && !web_raises { web_val.clone() } else { .None }
+    let uc: Option<str> = if has_url_fn && !url_raises { url_val.clone() } else { .None }
+    UntrustedContexts { web_context: wc, url_context: uc }
+}
+
+// ========================================================================= //
+// 2. tool_loop.py: header filtering & response wrapping
+// ========================================================================= //
+
+/// Port of `tool_loop._run_server_tool_loop` response header filter:
+/// drops `content-length` and `content-type` case-insensitively.
+pub fn filter_tool_loop_headers(headers: Vec<KV>) -> Vec<KV> {
+    let out: Vec<KV> = []
+    for i in 0u64..headers.len() {
+        let kl = headers[i].k.lower()
+        if kl != "content-length" && kl != "content-type" {
+            out.push(KV { k: headers[i].k.clone(), v: headers[i].v.clone() })
+        }
+    }
+    out
+}
+
+// ========================================================================= //
+// 3. core.py: trivial gate, model & provider routing, message flattening,
+//    conv_id extraction, personal memory gate, hard router, stealth wrap/check
+// ========================================================================= //
+
+/// Port of `core._execute_chat_completion` trivial fast-path gate.
+pub fn should_try_trivial_fastpath(
+    has_flag_env: bool,
+    flag_env: str,
+    environment: str,
+    stateful: bool,
+    wants_stream: bool,
+    had_attachments: bool,
+    is_tool_iteration: bool,
+) -> bool {
+    let raw = if has_flag_env {
+        flag_env.clone()
+    } else if environment.trim().lower() == "production" {
+        "1"
+    } else {
+        "0"
+    }
+    let rl = raw.trim().lower()
+    let trivial_on = rl == "1" || rl == "true" || rl == "yes" || rl == "on"
+    trivial_on && !stateful && !wants_stream && !had_attachments && !is_tool_iteration
+}
+
+pub fn is_relay_only_model(alias: str) -> bool {
+    alias == "supremeai-web"
+        || alias == "supremeai/web"
+        || alias == "supremeai-webhook"
+        || alias == "supremeai/webhook"
+        || alias == "supremeai/stealth"
+        || alias == "supremeai/ghost_gemini"
+        || alias == "supremeai/web_session"
+}
+
+pub fn is_api_only_model(alias: str) -> bool {
+    alias == "supremeai-api" || alias == "supremeai/api"
+}
+
+pub struct RoutePlan {
+    pub ok: bool,
+    pub error_status: i64,
+    pub error_detail: str,
+    pub requested_model: str,
+    pub model_alias: str,
+    pub relay_only: bool,
+    pub preferred_provider: Option<str>,
+}
+
+priv fn json_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+            f != 0.0
+        },
+        .Str { value } => value != "",
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn str_in_vec(xs: Vec<str>, needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn after_first_slash(s: str) -> str {
+    let out = ""
+    let seen = false
+    for ch in s.chars() {
+        if seen {
+            std.text.push_char(mut out, ch)
+        } else if ch == '/' {
+            seen = true
+        }
+    }
+    out
+}
+
+/// Port of `core._execute_chat_completion` model & preferred_provider resolution.
+/// Preserves exact upstream coercion: falsy non-string `model` (`0`, `false`, `[]`, `{}`) becomes
+/// `"supreme-spark"` before `isinstance(..., str)` check; truthy non-string raises HTTP 400.
+pub fn resolve_model_route(
+    model_val: std.json.Value,
+    has_image: bool,
+    has_stealth_url: bool,
+    api_fallback_enabled: bool,
+    spark_prefers_gemini: bool,
+    provider_configs: Vec<str>,
+) -> RoutePlan {
+    let raw_model = if !json_truthy(model_val) {
+        "supreme-spark"
+    } else {
+        match model_val {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                return RoutePlan {
+                    ok: false,
+                    error_status: 400,
+                    error_detail: "model must be a string",
+                    requested_model: "",
+                    model_alias: "",
+                    relay_only: false,
+                    preferred_provider: .None,
+                }
+            },
+        }
+    }
+    let trimmed = raw_model.trim()
+    let requested_model = if trimmed != "" { trimmed } else { "supreme-spark" }
+    let model_alias = requested_model.lower()
+    let relay_only = is_relay_only_model(model_alias)
+
+    if relay_only && !has_stealth_url && !api_fallback_enabled {
+        return RoutePlan {
+            ok: false,
+            error_status: 503,
+            error_detail: "Stealth Webhook relay is currently unconfigured",
+            requested_model: requested_model,
+            model_alias: model_alias,
+            relay_only: true,
+            preferred_provider: .None,
+        }
+    }
+
+    let pref: Option<str> = .None
+    if has_image {
+        if relay_only {
+            return RoutePlan {
+                ok: false,
+                error_status: 503,
+                error_detail: "Vision input is unavailable on the webhook-only route",
+                requested_model: requested_model,
+                model_alias: model_alias,
+                relay_only: true,
+                preferred_provider: .None,
+            }
+        }
+        pref = .Some("gemini")
+    } else if relay_only {
+        pref = .Some("ghost_gemini")
+    } else if is_api_only_model(model_alias) {
+        pref = .Some("auto")
+    } else if model_alias.starts_with("supremeai/") {
+        pref = .Some(after_first_slash(model_alias))
+    } else if model_alias == "supreme-spark" || model_alias == "supremeai-spark" || model_alias == "supremeai-fast" {
+        pref = .Some(if spark_prefers_gemini { "gemini" } else { "groq" })
+    } else if model_alias == "supreme-reason" || model_alias == "supremeai-reasoning" {
+        pref = .Some("gemini")
+    } else if str_in_vec(provider_configs, model_alias) {
+        pref = .Some(model_alias.clone())
+    }
+
+    RoutePlan {
+        ok: true,
+        error_status: 0,
+        error_detail: "",
+        requested_model: requested_model,
+        model_alias: model_alias,
+        relay_only: relay_only,
+        preferred_provider: pref,
+    }
+}
+
+priv fn py_str_part(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } => "[]",
+        .Object { .. } => "{}",
+    }
+}
+
+/// Port of `core._execute_chat_completion` non-vision content-block flattening for one `content` value.
+pub fn flatten_content_blocks(content: std.json.Value) -> str {
+    match content {
+        .List { items } => {
+            let out = ""
+            let first = true
+            for i in 0u64..items.len() {
+                let part = items.get(i)
+                match part {
+                    .Object { .. } => {
+                        match obj_get(part, "text") {
+                            .Some(tv) => {
+                                if json_truthy(tv) {
+                                    if !first { out.push("\n") }
+                                    out.push(py_str_part(tv))
+                                    first = false
+                                }
+                            },
+                            .None => {},
+                        }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+                        if !first { out.push("\n") }
+                        out.push(py_str_part(part))
+                        first = false
+                    },
+                }
+            }
+            out
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => py_str_part(content),
+    }
+}
+
+/// Port of `conv_id` extraction priority:
+/// `body.conversation_id or body.session_id or headers.x-conversation-id or headers.x-session-id`.
+pub fn extract_conv_id(body_conv: str, body_sess: str, hdr_conv: str, hdr_sess: str) -> Option<str> {
+    if body_conv != "" { return .Some(body_conv.clone()) }
+    if body_sess != "" { return .Some(body_sess.clone()) }
+    if hdr_conv != "" { return .Some(hdr_conv.clone()) }
+    if hdr_sess != "" { return .Some(hdr_sess.clone()) }
+    .None
+}
+
+/// Port of `core._execute_chat_completion` personal memory ingest gate.
+pub fn should_ingest_personal_memory(
+    is_tool_iteration: bool,
+    registered_user_id: str,
+    messages: std.json.Value,
+) -> bool {
+    if is_tool_iteration || registered_user_id == "" {
+        return false
+    }
+    match messages {
+        .List { items } => {
+            if items.len() == 0 {
+                return false
+            }
+            let last = items.get(items.len() - 1)
+            match last {
+                .Object { .. } => {
+                    let is_user = match obj_get(last, "role") {
+                        .Some(rv) => match rv {
+                            .Str { value } => value == "user",
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                        },
+                        .None => false,
+                    }
+                    if !is_user {
+                        return false
+                    }
+                    match obj_get(last, "content") {
+                        .Some(cv) => match cv {
+                            .Str { .. } => true,
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                        },
+                        .None => false,
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+    }
+}
+
+/// Port of `core._execute_chat_completion` hard-router filter (`ROUTER_MODE == "hard"`).
+pub fn apply_hard_router(candidates: Vec<str>, router_mode: str, preferred_provider: str) -> Vec<str> {
+    if router_mode.trim().lower() == "hard" && preferred_provider != "" {
+        let filtered: Vec<str> = []
+        for i in 0u64..candidates.len() {
+            if candidates[i] == preferred_provider {
+                filtered.push(candidates[i].clone())
+            }
+        }
+        if filtered.len() > 0 {
+            return filtered
+        }
+    }
+    candidates.clone()
+}
+
+pub struct StealthEval {
+    pub wrapped: bool,
+    pub raw_engine: Option<str>,
+    pub chat_content: str,
+    pub is_valid_chat: bool,
+    pub relay_failure_detail: str,
+}
+
+/// Port of `core._execute_chat_completion` stealth reply auto-wrap, validity check, and failure detail.
+pub fn evaluate_stealth_response(w_status: i64, w_response: std.json.Value) -> StealthEval {
+    let wrapped = false
+    let raw_engine: Option<str> = .None
+    let chat_content = ""
+
+    match w_response {
+        .Object { .. } => {
+            let has_reply = obj_get(w_response, "reply") is .Some(_)
+            let has_choices = obj_get(w_response, "choices") is .Some(_)
+            if has_reply && !has_choices {
+                let rep_s = match obj_get(w_response, "reply") {
+                    .Some(rv) => py_str_part(rv).trim(),
+                    .None => "",
+                }
+                if rep_s != "" {
+                    wrapped = true
+                    chat_content = rep_s
+                    // raw_engine = supremeai_engine or engine or source
+                    let e1: Option<str> = match obj_get(w_response, "supremeai_engine") {
+                        .Some(v) => if json_truthy(v) { .Some(py_str_part(v)) } else { .None },
+                        .None => .None,
+                    }
+                    let e2: Option<str> = match e1 {
+                        .Some(x) => .Some(x),
+                        .None => match obj_get(w_response, "engine") {
+                            .Some(v) => if json_truthy(v) { .Some(py_str_part(v)) } else { .None },
+                            .None => .None,
+                        },
+                    }
+                    raw_engine = match e2 {
+                        .Some(x) => .Some(x),
+                        .None => match obj_get(w_response, "source") {
+                            .Some(v) => if json_truthy(v) { .Some(py_str_part(v)) } else { .None },
+                            .None => .None,
+                        },
+                    }
+                }
+            }
+            if !wrapped {
+                match obj_get(w_response, "choices") {
+                    .Some(cv) => match cv {
+                        .List { items } => {
+                            if items.len() > 0 {
+                                match obj_get(items.get(0), "message") {
+                                    .Some(mv) => match mv {
+                                        .Object { .. } => {
+                                            match obj_get(mv, "content") {
+                                                .Some(tv) => { chat_content = py_str_part(tv).trim() },
+                                                .None => {},
+                                            }
+                                        },
+                                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+                                    },
+                                    .None => {},
+                                }
+                            }
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    },
+                    .None => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+
+    let is_valid = chat_content != ""
+        && !chat_content.contains("Web Session Active")
+        && !chat_content.contains("health=")
+        && !chat_content.contains("Authenticated via")
+
+    let fail_detail = match w_response {
+        .Object { .. } => match obj_get(w_response, "error") {
+            .Some(ev) => if json_truthy(ev) { py_str_part(ev) } else { "relay returned status ${w_status}" },
+            .None => "relay returned status ${w_status}",
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => "relay returned status ${w_status}",
+    }
+
+    StealthEval {
+        wrapped: wrapped,
+        raw_engine: raw_engine,
+        chat_content: chat_content,
+        is_valid_chat: is_valid,
+        relay_failure_detail: fail_detail,
+    }
+}

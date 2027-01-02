@@ -1,0 +1,285 @@
+/// Parity harness for `compat_workspace_and_hitl` (M55).
+namespace compat_workspace_and_hitl_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn empty_obj() -> std.json.Value {
+    try { std.json.Value.parse("{}")? } catch { std.json.Bad { .. } => std.json.Value.Null }
+}
+
+priv fn handle_line(mut hs: compat_workspace_and_hitl.HitlStore, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "mask_secret" {
+        w.begin_object()
+        w.key("masked")
+        w.str(compat_workspace_and_hitl.mask_api_secret(get_str(req, "raw", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "validate_api_key" {
+        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => empty_obj() }
+        let ex: std.json.Value = match obj_get(req, "existing") { .Some(v) => v, .None => empty_obj() }
+        let res = compat_workspace_and_hitl.validated_api_key_fields(body, ex)
+        w.begin_object()
+        w.key("detail")
+        w.str(res.detail)
+        w.key("name")
+        w.str(res.name)
+        w.key("ok")
+        w.bool(res.ok)
+        w.key("rate_limit")
+        w.i64(res.rate_limit)
+        w.key("scopes")
+        w.begin_array()
+        for i in 0u64..res.scopes.len() { w.str(res.scopes[i]) }
+        w.end_array()
+        w.key("status_code")
+        w.i64(res.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "api_key_status" {
+        let rec: std.json.Value = match obj_get(req, "record") { .Some(v) => v, .None => empty_obj() }
+        let st = compat_workspace_and_hitl.api_key_public_status(rec, get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("has_secret")
+        w.bool(st.has_secret)
+        w.key("health_status")
+        w.str(st.health_status)
+        w.key("managed")
+        w.bool(st.managed)
+        w.key("status")
+        w.str(st.status)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "browser_origin" {
+        let r = compat_workspace_and_hitl.browser_service_origin(get_str(req, "raw", ""))
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("origin")
+        w.str(r.origin)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "browser_proof" {
+        let r = compat_workspace_and_hitl.browser_owner_proof(
+            get_str(req, "owner", ""),
+            get_str(req, "browser_token", ""),
+            get_str(req, "stealth_secret", ""),
+            get_str(req, "master_key", ""),
+            get_str(req, "signing_secret", ""),
+            get_i64(req, "now", 1000),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("owner")
+        w.str(r.owner)
+        w.key("proof")
+        w.str(r.proof)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "hitl_reset" {
+        compat_workspace_and_hitl.HitlStore.reset(mut hs)
+        return "{\"ok\":true}"
+    }
+    if op == "hitl_register" {
+        let ctx: std.json.Value = match obj_get(req, "context") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = compat_workspace_and_hitl.HitlStore.register(mut hs, get_str(req, "id", ""), get_str(req, "action_name", "act"), ctx)
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("record_status")
+        w.str(r.record_status)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "hitl_pending" {
+        let ids = compat_workspace_and_hitl.HitlStore.pending_ids(hs)
+        w.begin_object()
+        w.key("ids")
+        w.begin_array()
+        for i in 0u64..ids.len() { w.str(ids[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "hitl_resolve" {
+        let pay: std.json.Value = match obj_get(req, "gh_get_payload") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = compat_workspace_and_hitl.HitlStore.resolve(
+            mut hs,
+            get_str(req, "id", ""),
+            get_str(req, "decision", ""),
+            get_str(req, "reason", "Rejected by administrator"),
+            get_i64(req, "gh_get_status", 200),
+            pay,
+            get_i64(req, "gh_post_status", 200),
+            get_bool(req, "gh_raises", false),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("gh_key")
+        w.str(r.gh_key)
+        w.key("message")
+        w.str(r.message)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("record_status")
+        w.str(r.record_status)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "hitl_issue_ticket" {
+        let cnt = compat_workspace_and_hitl.HitlStore.issue_sse_ticket(mut hs, get_str(req, "ticket", ""), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("active_count")
+        w.i64(cnt.to_i64())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "hitl_consume_ticket" {
+        let ok = compat_workspace_and_hitl.HitlStore.consume_sse_ticket(mut hs, get_str(req, "ticket", ""), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("ok")
+        w.bool(ok)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "mcp_claim" {
+        let r = compat_workspace_and_hitl.mcp_claim_slug(get_str(req, "auth_header", ""), get_str(req, "slug", ""))
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("gateway_url")
+        w.str(r.gateway_url)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("slug")
+        w.str(r.slug)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.key("user_id")
+        w.str(r.user_id)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let hs = compat_workspace_and_hitl.HitlStore.new()
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut hs, t))
+            out.push("\n")
+        }
+    }
+    out
+}

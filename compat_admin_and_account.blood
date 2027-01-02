@@ -1,0 +1,402 @@
+/// Port of `apps/gateway/service/compat/{account.py, admin_console.py, admin_platform.py,
+/// control_plane.py, customers.py, github.py, platform.py, chat.py}` (supremeai @ 9d5065c).
+///
+/// Covers:
+/// - `account.py`: `fe_verify_2fa` (TOTP verification via `admin_jwt_and_totp.check_totp`,
+///   biometric 501 vs unsupported 400 downgrade guard, 503 missing secret, 401 invalid code,
+///   7-day `trustedUntil` ms calculation).
+/// - `admin_console.py`: `fe_admin_auth_verify` (3-env key list, 503 when unconfigured,
+///   constant-time match returning 200 `{verified, status: "ok"}`).
+/// - `control_plane.py`: `_SAFETY_MODES`, `_get_safety_mode`/`_set_safety_mode`, `cp_overview`
+///   commit provenance (`sha[:7] or "unknown"`, `provenanceMissing`), `_tower_approval_config`,
+///   `_fetch_tower_approvals` row normalization, `cp_hitl_resolve` target routing (`REQ-` vs local).
+/// - `chat.py`: `fe_chat_title` (`str(content)[:40] or "New Chat"`).
+/// - `github.py`: `gh_runs` / `gh_pulls` projections & `gh_dispatch`/`gh_approve`/`gh_merge` payload defaults.
+namespace compat_admin_and_account
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn json_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+            f != 0.0
+        },
+        .Str { value } => value != "",
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_simple(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } => "[]",
+        .Object { .. } => "{}",
+    }
+}
+
+priv fn first_truthy_str(v: std.json.Value, k1: str, k2: str, k3: str, def: str) -> str {
+    match obj_get(v, k1) {
+        .Some(x) => if json_truthy(x) { return py_str_simple(x) },
+        .None => {},
+    }
+    if k2 != "" {
+        match obj_get(v, k2) {
+            .Some(x) => if json_truthy(x) { return py_str_simple(x) },
+            .None => {},
+        }
+    }
+    if k3 != "" {
+        match obj_get(v, k3) {
+            .Some(x) => if json_truthy(x) { return py_str_simple(x) },
+            .None => {},
+        }
+    }
+    def.clone()
+}
+
+priv fn take_chars(s: str, count: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for ch in s.chars() {
+        if i >= count { break }
+        std.text.push_char(mut out, ch)
+        i = i + 1
+    }
+    out
+}
+
+// ========================================================================= //
+// 1. account.py: fe_verify_2fa
+// ========================================================================= //
+
+pub struct Verify2faOutcome {
+    pub status_code: i64,
+    pub verified: bool,
+    pub error: str,
+    pub has_trusted_until: bool,
+    pub trusted_until: i64,
+}
+
+pub fn verify_2fa(
+    body: std.json.Value,
+    sup_totp_secret: str,
+    admin_totp_secret: str,
+    now_s: i64,
+) -> Verify2faOutcome {
+    let is_obj = match body { .Object { .. } => true, .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false }
+    if !is_obj {
+        return Verify2faOutcome { status_code: 400, verified: false, error: "Expected a JSON object", has_trusted_until: false, trusted_until: 0 }
+    }
+    let method_opt = obj_get(body, "method")
+    let is_totp = match method_opt {
+        .None => true,
+        .Some(mv) => match mv {
+            .Str { value } => value == "totp",
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+    }
+    if !is_totp {
+        let is_bio = match obj_get(body, "method") {
+            .Some(mv) => match mv {
+                .Str { value } => value == "biometric",
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+            },
+            .None => false,
+        }
+        return Verify2faOutcome {
+            status_code: if is_bio { 501 } else { 400 },
+            verified: false,
+            error: if is_bio {
+                "Biometric verification is not supported on this endpoint. Use the dedicated passkey flow."
+            } else {
+                "Unsupported verification method"
+            },
+            has_trusted_until: false,
+            trusted_until: 0,
+        }
+    }
+
+    let secret = if sup_totp_secret != "" { sup_totp_secret.clone() } else { admin_totp_secret.clone() }
+    if secret == "" {
+        return Verify2faOutcome {
+            status_code: 503, verified: false,
+            error: "Two-factor verification secret is not configured on gateway.",
+            has_trusted_until: false, trusted_until: 0,
+        }
+    }
+    let code = first_truthy_str(body, "token", "otp", "", "").trim()
+    if code == "" || !admin_jwt_and_totp.check_totp(code, secret, now_s) {
+        return Verify2faOutcome {
+            status_code: 401, verified: false,
+            error: "Invalid 2-Step Verification code. Please enter the current 6-digit Authenticator code.",
+            has_trusted_until: false, trusted_until: 0,
+        }
+    }
+    let trust = match obj_get(body, "trustFor7Days") {
+        .Some(v) => json_truthy(v),
+        .None => false,
+    }
+    let now_ms = now_s * 1000
+    Verify2faOutcome {
+        status_code: 200,
+        verified: true,
+        error: "",
+        has_trusted_until: trust,
+        trusted_until: if trust { now_ms + (7 * 86400 * 1000) } else { 0 },
+    }
+}
+
+// ========================================================================= //
+// 2. admin_console.py: fe_admin_auth_verify
+// ========================================================================= //
+
+pub struct AdminAuthVerifyOutcome {
+    pub status_code: i64,
+    pub verified: bool,
+    pub detail: str,
+}
+
+pub fn admin_auth_verify(
+    passkey_raw: str,
+    admin_passkey: str,
+    admin_login_password: str,
+    mcp_admin_key: str,
+) -> AdminAuthVerifyOutcome {
+    let keys: Vec<str> = []
+    let k1 = admin_passkey.trim()
+    let k2 = admin_login_password.trim()
+    let k3 = mcp_admin_key.trim()
+    if k1 != "" { keys.push(k1) }
+    if k2 != "" { keys.push(k2) }
+    if k3 != "" { keys.push(k3) }
+    if keys.len() == 0 {
+        return AdminAuthVerifyOutcome {
+            status_code: 503, verified: false,
+            detail: "Admin access is not configured on this service.",
+        }
+    }
+    let passkey = passkey_raw.trim()
+    if passkey == "" {
+        return AdminAuthVerifyOutcome { status_code: 200, verified: false, detail: "" }
+    }
+    let pb: [u8] = passkey
+    let matched = false
+    for i in 0u64..keys.len() {
+        let kb: [u8] = keys[i]
+        if std.crypto.ct_eq(pb, kb) {
+            matched = true
+            break
+        }
+    }
+    AdminAuthVerifyOutcome { status_code: 200, verified: matched, detail: "" }
+}
+
+// ========================================================================= //
+// 3. control_plane.py: safety modes, commit provenance, tower approvals, resolve routing
+// ========================================================================= //
+
+pub fn is_valid_safety_mode(mode: str) -> bool {
+    mode == "read-only" || mode == "dry-run-hitl" || mode == "operator-override"
+}
+
+pub fn get_safety_mode(stored: str) -> str {
+    if is_valid_safety_mode(stored) { stored.clone() } else { "dry-run-hitl" }
+}
+
+pub struct SafetyModeSetOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub mode: str,
+    pub detail: str,
+}
+
+pub fn set_safety_mode(requested: str) -> SafetyModeSetOutcome {
+    if !is_valid_safety_mode(requested) {
+        return SafetyModeSetOutcome {
+            ok: false, status_code: 400, mode: "",
+            detail: "Invalid safety mode. Allowed: read-only, dry-run-hitl, operator-override",
+        }
+    }
+    SafetyModeSetOutcome { ok: true, status_code: 200, mode: requested.clone(), detail: "" }
+}
+
+pub struct CommitProvenance {
+    pub sha: str,
+    pub provenance_missing: bool,
+}
+
+pub fn overview_commit_provenance(git_sha: str) -> CommitProvenance {
+    let short_sha = take_chars(git_sha, 7)
+    CommitProvenance {
+        sha: if short_sha != "" { short_sha } else { "unknown" },
+        provenance_missing: git_sha == "",
+    }
+}
+
+pub struct TowerConfig {
+    pub base: str,
+    pub token: str,
+}
+
+pub fn tower_approval_config(render_mcp: str, mcp_tower: str, mcp_admin_key: str, mcp_api_key: str) -> TowerConfig {
+    let raw_base = if render_mcp != "" { render_mcp.clone() } else { mcp_tower.clone() }
+    let base = utils_env.rstrip_slash(raw_base.trim())
+    let raw_tok = if mcp_admin_key != "" { mcp_admin_key.clone() } else { mcp_api_key.clone() }
+    TowerConfig { base: base, token: raw_tok.trim() }
+}
+
+pub struct TowerTicket {
+    pub id: str,
+    pub action_type: str,
+    pub reason: str,
+    pub requested_by: str,
+    pub status: str,
+    pub risk_level: str,
+    pub blast_radius: str,
+    pub dry_run_diff: str,
+    pub created_at: str,
+}
+
+priv fn empty_list() -> std.json.Value {
+    try { std.json.Value.parse("[]")? } catch { std.json.Bad { .. } => std.json.Value.Null }
+}
+
+pub fn normalize_tower_approvals(raw: std.json.Value) -> Vec<TowerTicket> {
+    let out: Vec<TowerTicket> = []
+    let rows_val: std.json.Value = match raw {
+        .Object { .. } => {
+            let p1 = obj_get(raw, "pending")
+            let p2 = obj_get(raw, "approvals")
+            let p3 = obj_get(raw, "items")
+            match p1 {
+                .Some(v) => if json_truthy(v) { v } else {
+                    match p2 {
+                        .Some(v2) => if json_truthy(v2) { v2 } else {
+                            match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() }
+                        },
+                        .None => match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() },
+                    }
+                },
+                .None => match p2 {
+                    .Some(v2) => if json_truthy(v2) { v2 } else {
+                        match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() }
+                    },
+                    .None => match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() },
+                },
+            }
+        },
+        .List { .. } => raw.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => empty_list(),
+    }
+    match rows_val {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                let it = items.get(i)
+                match it {
+                    .Object { .. } => {
+                        let rid = first_truthy_str(it, "id", "requestId", "", "").trim()
+                        if rid == "" { continue }
+                        let action_type = first_truthy_str(it, "tool", "action", "", "tower_approval")
+                        let reason = first_truthy_str(it, "reason", "summary", "description", rid)
+                        let req_by = first_truthy_str(it, "requestedBy", "actor", "clientId", "mcp-agent")
+                        let status = first_truthy_str(it, "status", "", "", "pending").lower()
+                        let risk = first_truthy_str(it, "riskLevel", "risk", "", "high").lower()
+                        let blast = first_truthy_str(it, "target", "path", "", "MCP Tower guarded action")
+                        let diff = first_truthy_str(it, "summary", "", "", "")
+                        let created = first_truthy_str(it, "createdAt", "timestamp", "", "")
+                        out.push(TowerTicket {
+                            id: rid, action_type: action_type, reason: reason,
+                            requested_by: req_by, status: status, risk_level: risk,
+                            blast_radius: blast, dry_run_diff: diff, created_at: created,
+                        })
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+pub struct CpHitlRouteDecision {
+    pub ok: bool,
+    pub status_code: i64,
+    pub route: str,
+    pub detail: str,
+}
+
+pub fn route_cp_hitl_resolve(hid: str, body: std.json.Value, local_exists: bool) -> CpHitlRouteDecision {
+    let dec = match body {
+        .Object { .. } => match obj_get(body, "decision") {
+            .Some(v) => match v { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+            .None => "",
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => "",
+    }
+    if dec != "approved" && dec != "rejected" {
+        return CpHitlRouteDecision {
+            ok: false, status_code: 400, route: "",
+            detail: "Explicit approved or rejected decision required",
+        }
+    }
+    if hid.starts_with("REQ-") && !local_exists {
+        return CpHitlRouteDecision { ok: true, status_code: 200, route: "tower_${dec}", detail: "" }
+    }
+    CpHitlRouteDecision { ok: true, status_code: 200, route: "local_${dec}", detail: "" }
+}
+
+// ========================================================================= //
+// 4. chat.py & github.py helpers
+// ========================================================================= //
+
+pub fn chat_title_from_messages(messages: std.json.Value) -> str {
+    match messages {
+        .List { items } => {
+            if items.len() == 0 { return "New Chat" }
+            let last = items.get(items.len() - 1)
+            let content = match obj_get(last, "content") {
+                .Some(cv) => py_str_simple(cv),
+                .None => "",
+            }
+            let cut = take_chars(content, 40)
+            if cut != "" { cut } else { "New Chat" }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => "New Chat",
+    }
+}
+
+pub struct GhDefaults {
+    pub dispatch_ref: str,
+    pub approve_body: str,
+    pub merge_method: str,
+}
+
+pub fn github_action_defaults(body: std.json.Value) -> GhDefaults {
+    let ref_v = match obj_get(body, "ref") { .Some(v) => py_str_simple(v), .None => "main" }
+    let app_v = match obj_get(body, "body") { .Some(v) => py_str_simple(v), .None => "Approved via SupremeAI admin dashboard" }
+    let mm_v = match obj_get(body, "merge_method") { .Some(v) => py_str_simple(v), .None => "squash" }
+    GhDefaults { dispatch_ref: ref_v, approve_body: app_v, merge_method: mm_v }
+}

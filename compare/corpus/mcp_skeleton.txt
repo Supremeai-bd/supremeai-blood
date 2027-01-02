@@ -190,3 +190,54 @@ call	get_task_status	limit=2
 call	get_task_status	limit=-1
 call	get_task_status	limit=0
 call	get_task_status	task_id=
+new
+res	R01	api-web	render	production	HEALTHY	sys	-	2026-08-01T10:01:00+00:00
+res	R02	db-main	supabase	production	HEALTHY	sys	-	2026-08-01T10:02:00+00:00
+res	R03	ci-bot	github	staging	DEGRADED	u1	-	2026-08-01T10:03:00+00:00
+adapter	render	FULL
+adapter	github	UNRESOLVED
+call	get_metrics
+call	get_metrics	resource_id=R01
+call	get_metrics	resource_id=R02
+call	get_metrics	resource_id=R03
+call	get_metrics	resource_id=R99
+call	get_logs
+call	get_logs	resource_id=R01
+call	get_logs	resource_id=R01	limit=25	level=warn
+call	get_logs	resource_id=R02
+call	get_logs	resource_id=R99
+call	get_health
+call	analyze_resource_usage
+call	get_health	resource_id=R01
+call	get_health	resource_id=R02
+hsnap	R02	HEALTHY	512000	2026-09-01T10:01:00+00:00
+hsnap	R03	WARNING	1024000	2026-09-01T10:02:00+00:00
+hsnap	R04	CRITICAL	256000	2026-09-01T10:03:00+00:00
+hsnap	R05	healthy	-	2026-09-01T10:04:00+00:00
+hsnap	R06	maintenance	768000	2026-09-01T10:05:00+00:00
+hsnap	R07	unknown	128000	2026-09-01T10:06:00+00:00
+hsnap	R08	healthy	64000	2026-09-01T10:07:00+00:00
+hsnap	R02	degraded	900000	2026-09-01T10:08:00+00:00
+call	get_health
+call	get_health	resource_id=
+call	get_health	resource_id=R01
+call	get_health	resource_id=R02
+call	get_health	resource_id=R05
+call	get_health	resource_id=R99
+call	analyze_resource_usage
+new
+regx	C10	sig.dep.10	ACTIVE	WARM	-	2026-07-01T10:01:00+00:00	tool	sys
+res	R10	worker-1	render	production	HEALTHY	sys	-	2026-08-01T10:01:00+00:00
+dep	dep-00000000000000b1	R10	owner/w	abc123	production	mcp	100
+dep	dep-00000000000000b2	R10	owner/w	def456	production	mcp	200
+task	task-00000000000000b1	full graph	USER	USER_WORKSPACE	low	-	100
+tasklink	task-00000000000000b1	C10	R10
+task	task-00000000000000b2	dangling links	ADMIN	ADMIN/INFRASTRUCTURE	high	t1	200
+tasklink	task-00000000000000b2	C99	R99
+task	task-00000000000000b3	bare task	SYSTEM	SYSTEM/INFRASTRUCTURE	safe	-	300
+call	trace_dependency
+call	trace_dependency	task_id=
+call	trace_dependency	task_id=task-00000000000000zz
+call	trace_dependency	task_id=task-00000000000000b1
+call	trace_dependency	task_id=task-00000000000000b2
+call	trace_dependency	task_id=task-00000000000000b3

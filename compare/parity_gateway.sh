@@ -12,7 +12,12 @@
 # gateway_security_policies, url_open, moderation, web_grounding,
 # chat_routing, epistemic_context,
 # embeddings, attachments, chat_streaming_and_discovery, brain_adapter,
-# chat_tool_loop, gateway_media_and_prefs.
+# chat_tool_loop, gateway_media_and_prefs,
+# key_pool, provider_adapters, model_binding_store, passkey_auth,
+# admin_jwt_and_totp, gateway_infra_helpers,
+# gateway_storage, web_session_provider, chat_completion_core, openapi_validator,
+# compat_workspace_and_hitl, compat_admin_and_account,
+# gateway_frontend_and_speech_routes, gateway_api_routes.
 # Sourced by compare/run_parity.sh. Uses its suite() function and status variable.
 
 suite dynamic_llm_router compare/corpus/dynamic_llm_router.txt compare/run_dynamic_llm_router_python.py dynamic_llm_router_harness.main
@@ -66,6 +71,14 @@ suite model_binding_store compare/corpus/model_binding_store.txt compare/run_mod
 suite passkey_auth compare/corpus/passkey_auth.txt compare/run_passkey_auth_python.py passkey_auth_harness.main
 suite admin_jwt_and_totp compare/corpus/admin_jwt_and_totp.txt compare/run_admin_jwt_and_totp_python.py admin_jwt_and_totp_harness.main
 suite gateway_infra_helpers compare/corpus/gateway_infra_helpers.txt compare/run_gateway_infra_helpers_python.py gateway_infra_helpers_harness.main
+suite gateway_storage compare/corpus/gateway_storage.txt compare/run_gateway_storage_python.py gateway_storage_harness.main
+suite web_session_provider compare/corpus/web_session_provider.txt compare/run_web_session_provider_python.py web_session_provider_harness.main
+suite chat_completion_core compare/corpus/chat_completion_core.txt compare/run_chat_completion_core_python.py chat_completion_core_harness.main
+suite openapi_validator compare/corpus/openapi_validator.txt compare/run_openapi_validator_python.py openapi_validator_harness.main
+suite compat_workspace_and_hitl compare/corpus/compat_workspace_and_hitl.txt compare/run_compat_workspace_and_hitl_python.py compat_workspace_and_hitl_harness.main
+suite compat_admin_and_account compare/corpus/compat_admin_and_account.txt compare/run_compat_admin_and_account_python.py compat_admin_and_account_harness.main
+suite gateway_frontend_and_speech_routes compare/corpus/gateway_frontend_and_speech_routes.txt compare/run_gateway_frontend_and_speech_routes_python.py gateway_frontend_and_speech_routes_harness.main
+suite gateway_api_routes compare/corpus/gateway_api_routes.txt compare/run_gateway_api_routes_python.py gateway_api_routes_harness.main
 
 suite circuit_breaker compare/corpus/circuit_breaker.txt compare/run_python.py harness.main
 suite sanitization compare/corpus/sanitization.txt compare/run_sanitization_python.py sanitization_harness.main

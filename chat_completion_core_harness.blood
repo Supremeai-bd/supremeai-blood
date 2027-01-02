@@ -1,0 +1,343 @@
+/// Parity harness for `chat_completion_core` (M53).
+/// Reads JSONL requests from stdin and prints canonical JSON lines to stdout.
+namespace chat_completion_core_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => .Some(value.clone()),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => .None,
+        },
+        .None => .None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_str_vec(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn handle_line(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+    if op == "core_api_base" {
+        let base = chat_completion_core.core_api_base(
+            get_str(req, "core_api_url", ""),
+            get_bool(req, "has_environment", false),
+            get_str(req, "environment", ""),
+            get_str(req, "env_fallback", ""),
+        )
+        w.begin_object()
+        w.key("base")
+        match base {
+            .Some(b) => w.str(b),
+            .None => w.null(),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "agent_forward" {
+        let base = get_opt_str(req, "base")
+        let payload: std.json.Value = match obj_get(req, "payload") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let res = chat_completion_core.classify_agent_forward(
+            base,
+            get_str(req, "auth_header", ""),
+            get_str(req, "core_key_header", ""),
+            get_str(req, "http_error_name", ""),
+            get_i64(req, "status_code", 200),
+            get_bool(req, "json_valid", true),
+            payload,
+        )
+        w.begin_object()
+        w.key("detail")
+        if res.has_detail_json {
+            gateway_storage.write_json_sorted(mut w, res.detail_json)
+        } else if res.detail_str != "" {
+            w.str(res.detail_str)
+        } else {
+            w.null()
+        }
+        w.key("fwd_auth")
+        match res.forwarded_auth { .Some(x) => w.str(x), .None => w.null() }
+        w.key("fwd_key")
+        match res.forwarded_key { .Some(x) => w.str(x), .None => w.null() }
+        w.key("ok")
+        w.bool(res.ok)
+        w.key("status_code")
+        w.i64(res.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "untrusted_contexts" {
+        let res = chat_completion_core.resolve_untrusted_contexts(
+            get_bool(req, "has_web", false),
+            get_bool(req, "web_raises", false),
+            get_opt_str(req, "web_val"),
+            get_bool(req, "has_url", false),
+            get_bool(req, "url_raises", false),
+            get_opt_str(req, "url_val"),
+        )
+        w.begin_object()
+        w.key("url")
+        match res.url_context { .Some(x) => w.str(x), .None => w.null() }
+        w.key("web")
+        match res.web_context { .Some(x) => w.str(x), .None => w.null() }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "filter_headers" {
+        let kvs: Vec<chat_completion_core.KV> = []
+        match obj_get(req, "headers") {
+            .Some(hv) => match hv {
+                .List { items } => {
+                    for i in 0u64..items.len() {
+                        let it = items.get(i)
+                        kvs.push(chat_completion_core.KV { k: get_str(it, "k", ""), v: get_str(it, "v", "") })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let kept = chat_completion_core.filter_tool_loop_headers(kvs)
+        w.begin_object()
+        w.key("headers")
+        w.begin_array()
+        for i in 0u64..kept.len() {
+            w.begin_object()
+            w.key("k")
+            w.str(kept[i].k)
+            w.key("v")
+            w.str(kept[i].v)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "trivial_gate" {
+        let run_it = chat_completion_core.should_try_trivial_fastpath(
+            get_bool(req, "has_flag_env", false),
+            get_str(req, "flag_env", ""),
+            get_str(req, "environment", ""),
+            get_bool(req, "stateful", false),
+            get_bool(req, "stream", false),
+            get_bool(req, "had_attachments", false),
+            get_bool(req, "is_tool_iteration", false),
+        )
+        w.begin_object()
+        w.key("run")
+        w.bool(run_it)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "model_route" {
+        let mv: std.json.Value = match obj_get(req, "model") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let plan = chat_completion_core.resolve_model_route(
+            mv,
+            get_bool(req, "has_image", false),
+            get_bool(req, "has_stealth_url", false),
+            get_bool(req, "api_fallback", false),
+            get_bool(req, "spark_prefers_gemini", false),
+            get_str_vec(req, "providers"),
+        )
+        w.begin_object()
+        w.key("error_detail")
+        w.str(plan.error_detail)
+        w.key("error_status")
+        w.i64(plan.error_status)
+        w.key("model_alias")
+        w.str(plan.model_alias)
+        w.key("ok")
+        w.bool(plan.ok)
+        w.key("preferred_provider")
+        match plan.preferred_provider { .Some(p) => w.str(p), .None => w.null() }
+        w.key("relay_only")
+        w.bool(plan.relay_only)
+        w.key("requested_model")
+        w.str(plan.requested_model)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "flatten_content" {
+        let cv: std.json.Value = match obj_get(req, "content") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        w.begin_object()
+        w.key("text")
+        w.str(chat_completion_core.flatten_content_blocks(cv))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "conv_id" {
+        let cid = chat_completion_core.extract_conv_id(
+            get_str(req, "body_conv", ""),
+            get_str(req, "body_sess", ""),
+            get_str(req, "hdr_conv", ""),
+            get_str(req, "hdr_sess", ""),
+        )
+        w.begin_object()
+        w.key("conv_id")
+        match cid { .Some(x) => w.str(x), .None => w.null() }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "personal_memory_gate" {
+        let msgs: std.json.Value = match obj_get(req, "messages") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        w.begin_object()
+        w.key("ingest")
+        w.bool(chat_completion_core.should_ingest_personal_memory(
+            get_bool(req, "is_tool_iteration", false),
+            get_str(req, "registered_user_id", ""),
+            msgs,
+        ))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "hard_router" {
+        let out = chat_completion_core.apply_hard_router(
+            get_str_vec(req, "candidates"),
+            get_str(req, "router_mode", "soft"),
+            get_str(req, "preferred_provider", ""),
+        )
+        w.begin_object()
+        w.key("candidates")
+        w.begin_array()
+        for i in 0u64..out.len() { w.str(out[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "stealth_eval" {
+        let wr: std.json.Value = match obj_get(req, "w_response") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let ev = chat_completion_core.evaluate_stealth_response(get_i64(req, "w_status", 200), wr)
+        w.begin_object()
+        w.key("chat_content")
+        w.str(ev.chat_content)
+        w.key("is_valid_chat")
+        w.bool(ev.is_valid_chat)
+        w.key("raw_engine")
+        match ev.raw_engine { .Some(x) => w.str(x), .None => w.null() }
+        w.key("relay_failure_detail")
+        w.str(ev.relay_failure_detail)
+        w.key("wrapped")
+        w.bool(ev.wrapped)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(t))
+            out.push("\n")
+        }
+    }
+    out
+}

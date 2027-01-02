@@ -1,0 +1,1515 @@
+/// Port of `apps/gateway/service/storage.py` (supremeai @ 9d5065c).
+///
+/// Full in-memory behavioral mirror of all 7 persistence subsystems in both SQLite mode
+/// (`mem_fallback = false`) and memory-fallback mode (`mem_fallback = true`):
+/// 1. Conversations & messages (ownership enforcement, title trimming/truncation, cascade delete)
+/// 2. Trusted browsers (SQLite ON CONFLICT preserving `revoked` vs fallback overwrite, `<= now` expiry,
+///    lazy delete on lookup, soft-revoke return semantics)
+/// 3. User preferences (default merge, UB-170 overwrite order for `hidden_tool_cards` + `hide_tool`)
+/// 4. User passkeys (SQLite ON CONFLICT vs fallback overwrite, counter updates, revoke)
+/// 5. Users (email/password validation, duplicate detection, capitalize default name, SQLite vs
+///    fallback `password_hash` exposure on `get_user_by_email`)
+/// 6. Guest tokens (SHA-256 token hashing via `std.crypto.sha256`, P0 SQLite `sqlite3.Row.get`
+///    `AttributeError` crash parity when a matching row exists, `< now` expiry boundary in fallback)
+/// 7. Private user stores (`user_knowledge`, `user_webhooks`, `user_api_keys`, `user_projects`:
+///    atomic batch rollback on owner collision, JSON object decode check) & global `app_settings`.
+namespace gateway_storage
+
+pub struct ConvRow {
+    pub id: str,
+    pub user_id: str,
+    pub title: str,
+    pub created_at: f64,
+    pub updated_at: f64,
+    pub metadata_json: str,
+}
+
+pub struct MsgRow {
+    pub id: str,
+    pub conversation_id: str,
+    pub role: str,
+    pub content: str,
+    pub created_at: f64,
+    pub extra_json: str,
+}
+
+pub struct TrustedBrowserRow {
+    pub token_hash: str,
+    pub browser_id: str,
+    pub uid: str,
+    pub email: str,
+    pub user_agent: str,
+    pub created_at: f64,
+    pub expires_at: f64,
+    pub last_used_at: Option<f64>,
+    pub revoked: bool,
+}
+
+pub struct PrefRow {
+    pub user_id: str,
+    pub prefs_json: str,
+    pub updated_at: f64,
+}
+
+pub struct PasskeyRow {
+    pub credential_id: str,
+    pub user_id: str,
+    pub role: str,
+    pub public_key_spki: str,
+    pub counter: i64,
+    pub device_name: str,
+    pub created_at: f64,
+    pub last_used_at: f64,
+    pub revoked: bool,
+}
+
+pub struct UserRow {
+    pub user_id: str,
+    pub email: str,
+    pub password_hash: str,
+    pub name: str,
+    pub role: str,
+    pub verified: i64,
+    pub created_at: f64,
+    pub updated_at: f64,
+}
+
+pub struct GuestTokenRow {
+    pub token_hash: str,
+    pub user_id: str,
+    pub created_at: f64,
+    pub expires_at: f64,
+    pub revoked: bool,
+}
+
+pub struct UserStoreRow {
+    pub table_name: str,
+    pub id: str,
+    pub user_id: str,
+    pub data_json: str,
+    pub created_at: f64,
+    pub updated_at: f64,
+}
+
+pub struct SettingRow {
+    pub key: str,
+    pub value_json: str,
+    pub updated_at: f64,
+}
+
+pub struct Storage {
+    pub mem_fallback: bool,
+    pub conversations: Vec<ConvRow>,
+    pub messages: Vec<MsgRow>,
+    pub trusted_browsers: Vec<TrustedBrowserRow>,
+    pub preferences: Vec<PrefRow>,
+    pub passkeys: Vec<PasskeyRow>,
+    pub users: Vec<UserRow>,
+    pub guest_tokens: Vec<GuestTokenRow>,
+    pub user_stores: Vec<UserStoreRow>,
+    pub app_settings: Vec<SettingRow>,
+}
+
+pub fn Storage.new(mem_fallback: bool) -> Storage {
+    let cs: Vec<ConvRow> = []
+    let ms: Vec<MsgRow> = []
+    let tbs: Vec<TrustedBrowserRow> = []
+    let ps: Vec<PrefRow> = []
+    let pks: Vec<PasskeyRow> = []
+    let us: Vec<UserRow> = []
+    let gts: Vec<GuestTokenRow> = []
+    let uss: Vec<UserStoreRow> = []
+    let sets: Vec<SettingRow> = []
+    Storage {
+        mem_fallback: mem_fallback,
+        conversations: cs,
+        messages: ms,
+        trusted_browsers: tbs,
+        preferences: ps,
+        passkeys: pks,
+        users: us,
+        guest_tokens: gts,
+        user_stores: uss,
+        app_settings: sets,
+    }
+}
+
+pub fn Storage.reset(mut s: Storage, mem_fallback: bool) {
+    s.mem_fallback = mem_fallback
+    let cs: Vec<ConvRow> = []
+    let ms: Vec<MsgRow> = []
+    let tbs: Vec<TrustedBrowserRow> = []
+    let ps: Vec<PrefRow> = []
+    let pks: Vec<PasskeyRow> = []
+    let us: Vec<UserRow> = []
+    let gts: Vec<GuestTokenRow> = []
+    let uss: Vec<UserStoreRow> = []
+    let sets: Vec<SettingRow> = []
+    s.conversations = cs
+    s.messages = ms
+    s.trusted_browsers = tbs
+    s.preferences = ps
+    s.passkeys = pks
+    s.users = us
+    s.guest_tokens = gts
+    s.user_stores = uss
+    s.app_settings = sets
+}
+
+pub fn slice_chars(s: str, max_chars: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for ch in s.chars() {
+        if n >= max_chars {
+            break
+        }
+        std.text.push_char(mut out, ch)
+        n = n + 1
+    }
+    out
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for _ch in s.chars() {
+        n = n + 1
+    }
+    n
+}
+
+priv fn hex_nibble(v: u8) -> str {
+    if v == 0u8 { "0" }
+    else if v == 1u8 { "1" }
+    else if v == 2u8 { "2" }
+    else if v == 3u8 { "3" }
+    else if v == 4u8 { "4" }
+    else if v == 5u8 { "5" }
+    else if v == 6u8 { "6" }
+    else if v == 7u8 { "7" }
+    else if v == 8u8 { "8" }
+    else if v == 9u8 { "9" }
+    else if v == 10u8 { "a" }
+    else if v == 11u8 { "b" }
+    else if v == 12u8 { "c" }
+    else if v == 13u8 { "d" }
+    else if v == 14u8 { "e" }
+    else { "f" }
+}
+
+pub fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let digest = std.crypto.sha256(sb)
+    let out = ""
+    for i in 0..32 {
+        let b = digest[i]
+        out.push(hex_nibble(b / 16u8))
+        out.push(hex_nibble(b % 16u8))
+    }
+    out
+}
+
+/// ASCII capitalize matching Python `str.capitalize()` for email local-parts.
+priv fn py_capitalize(s: str) -> str {
+    let lower = s.lower()
+    let bs: [u8] = lower
+    if bs.len() == 0 {
+        return ""
+    }
+    let first = bs[0]
+    if first >= 97u8 && first <= 122u8 {
+        let head = slice_chars(lower, 1).upper()
+        let tail = ""
+        let idx: u64 = 0
+        for ch in lower.chars() {
+            if idx > 0 {
+                std.text.push_char(mut tail, ch)
+            }
+            idx = idx + 1
+        }
+        return "${head}${tail}"
+    }
+    lower
+}
+
+priv fn email_local_part(email: str) -> str {
+    let out = ""
+    for ch in email.chars() {
+        if ch == '@' {
+            break
+        }
+        std.text.push_char(mut out, ch)
+    }
+    out
+}
+
+// ========================================================================= //
+// 1. Conversations & Messages
+// ========================================================================= //
+
+pub enum ConvSaveOutcome {
+    Ok(ConvRow),
+    PermissionDenied(str),
+    Unavailable(str),
+}
+
+pub fn Storage.save_conversation(
+    mut s: Storage,
+    conv_id: str,
+    user_id: str,
+    has_title: bool,
+    title: str,
+    has_metadata: bool,
+    metadata_json: str,
+    now: f64,
+) -> ConvSaveOutcome {
+    if user_id == "" {
+        return .PermissionDenied("Conversation owner is required")
+    }
+    if s.mem_fallback {
+        return .Unavailable("Conversation storage unavailable")
+    }
+    let raw_title = if has_title && title != "" { title.clone() } else { "New Conversation" }
+    let clean_title = slice_chars(raw_title.trim(), 120)
+    let meta_str = if has_metadata && metadata_json != "" { metadata_json.clone() } else { "{}" }
+
+    for i in 0u64..s.conversations.len() {
+        if s.conversations[i].id == conv_id {
+            if s.conversations[i].user_id != user_id {
+                return .PermissionDenied("Conversation access denied")
+            }
+            let next_title = if has_title { clean_title } else { s.conversations[i].title.clone() }
+            let next_meta = if has_metadata { metadata_json.clone() } else { s.conversations[i].metadata_json.clone() }
+            let updated = ConvRow {
+                id: conv_id.clone(),
+                user_id: user_id.clone(),
+                title: next_title,
+                created_at: s.conversations[i].created_at,
+                updated_at: now,
+                metadata_json: next_meta,
+            }
+            s.conversations[i] = updated.clone()
+            return .Ok(updated)
+        }
+    }
+    let created = ConvRow {
+        id: conv_id.clone(),
+        user_id: user_id.clone(),
+        title: clean_title,
+        created_at: now,
+        updated_at: now,
+        metadata_json: meta_str,
+    }
+    s.conversations.push(created.clone())
+    .Ok(created)
+}
+
+pub enum AddMsgOutcome {
+    Ok(MsgRow),
+    PermissionDenied(str),
+    Unavailable(str),
+}
+
+pub fn Storage.add_message(
+    mut s: Storage,
+    conversation_id: str,
+    role: str,
+    content: str,
+    msg_id: str,
+    extra_json: str,
+    user_id: str,
+    now: f64,
+) -> AddMsgOutcome {
+    if user_id == "" {
+        return .PermissionDenied("Conversation owner is required")
+    }
+    if s.mem_fallback {
+        return .Unavailable("Conversation storage unavailable")
+    }
+    let found = false
+    for i in 0u64..s.conversations.len() {
+        if s.conversations[i].id == conversation_id {
+            if s.conversations[i].user_id != user_id {
+                return .PermissionDenied("Conversation access denied")
+            }
+            s.conversations[i] = ConvRow {
+                id: s.conversations[i].id.clone(),
+                user_id: s.conversations[i].user_id.clone(),
+                title: s.conversations[i].title.clone(),
+                created_at: s.conversations[i].created_at,
+                updated_at: now,
+                metadata_json: s.conversations[i].metadata_json.clone(),
+            }
+            found = true
+            break
+        }
+    }
+    if !found {
+        let title = if role == "user" { slice_chars(content, 40) } else { "New Conversation" }
+        s.conversations.push(ConvRow {
+            id: conversation_id.clone(),
+            user_id: user_id.clone(),
+            title: title,
+            created_at: now,
+            updated_at: now,
+            metadata_json: "{}",
+        })
+    }
+    let row = MsgRow {
+        id: msg_id.clone(),
+        conversation_id: conversation_id.clone(),
+        role: role.clone(),
+        content: content.clone(),
+        created_at: now,
+        extra_json: extra_json.clone(),
+    }
+    s.messages.push(row.clone())
+    .Ok(row)
+}
+
+pub struct ConvDetail {
+    pub conv: ConvRow,
+    pub messages: Vec<MsgRow>,
+}
+
+pub fn Storage.get_conversation(s: Storage, conversation_id: str, user_id: str) -> Option<ConvDetail> {
+    if s.mem_fallback {
+        return .None
+    }
+    let found: Option<ConvRow> = .None
+    for i in 0u64..s.conversations.len() {
+        if s.conversations[i].id == conversation_id {
+            if user_id == "" || s.conversations[i].user_id == user_id {
+                found = .Some(s.conversations[i].clone())
+            }
+            break
+        }
+    }
+    match found {
+        .None => .None,
+        .Some(c) => {
+            let msgs: Vec<MsgRow> = []
+            for j in 0u64..s.messages.len() {
+                if s.messages[j].conversation_id == conversation_id {
+                    msgs.push(s.messages[j].clone())
+                }
+            }
+            // Stable insertion sort by created_at ASC
+            let a: u64 = 1
+            while a < msgs.len() {
+                let b = a
+                while b > 0 && msgs[b].created_at < msgs[b - 1].created_at {
+                    let tmp = msgs[b - 1].clone()
+                    msgs[b - 1] = msgs[b].clone()
+                    msgs[b] = tmp
+                    b = b - 1
+                }
+                a = a + 1
+            }
+            .Some(ConvDetail { conv: c, messages: msgs })
+        },
+    }
+}
+
+pub struct ConvSummary {
+    pub conv: ConvRow,
+    pub message_count: i64,
+}
+
+pub fn Storage.list_conversations(s: Storage, user_id: str, limit: i64) -> Vec<ConvSummary> {
+    let out: Vec<ConvSummary> = []
+    if s.mem_fallback {
+        return out
+    }
+    for i in 0u64..s.conversations.len() {
+        if user_id == "" || s.conversations[i].user_id == user_id {
+            let cnt: i64 = 0
+            for j in 0u64..s.messages.len() {
+                if s.messages[j].conversation_id == s.conversations[i].id {
+                    cnt = cnt + 1
+                }
+            }
+            out.push(ConvSummary { conv: s.conversations[i].clone(), message_count: cnt })
+        }
+    }
+    // Stable sort by updated_at DESC
+    let a: u64 = 1
+    while a < out.len() {
+        let b = a
+        while b > 0 && out[b].conv.updated_at > out[b - 1].conv.updated_at {
+            let tmp = out[b - 1].clone()
+            out[b - 1] = out[b].clone()
+            out[b] = tmp
+            b = b - 1
+        }
+        a = a + 1
+    }
+    if limit < 0 {
+        return out
+    }
+    let lim = limit.to_u64()
+    if lim >= out.len() {
+        return out
+    }
+    let sliced: Vec<ConvSummary> = []
+    for k in 0u64..lim {
+        sliced.push(out[k].clone())
+    }
+    sliced
+}
+
+pub fn Storage.delete_conversation(mut s: Storage, conversation_id: str, user_id: str) -> bool {
+    if s.mem_fallback {
+        return false
+    }
+    let next_c: Vec<ConvRow> = []
+    let deleted = false
+    for i in 0u64..s.conversations.len() {
+        let c = s.conversations[i].clone()
+        if c.id == conversation_id && (user_id == "" || c.user_id == user_id) {
+            deleted = true
+        } else {
+            next_c.push(c)
+        }
+    }
+    s.conversations = next_c
+    if deleted {
+        let next_m: Vec<MsgRow> = []
+        for j in 0u64..s.messages.len() {
+            if s.messages[j].conversation_id != conversation_id {
+                next_m.push(s.messages[j].clone())
+            }
+        }
+        s.messages = next_m
+    }
+    deleted
+}
+
+// ========================================================================= //
+// 2. Trusted Browsers
+// ========================================================================= //
+
+pub fn Storage.save_trusted_browser(
+    mut s: Storage,
+    token_hash: str,
+    email: str,
+    expires_at: f64,
+    user_agent: str,
+    browser_id: str,
+    uid: str,
+    now: f64,
+) {
+    let bid = if browser_id != "" { browser_id.clone() } else { slice_chars(token_hash, 32) }
+    let eff_uid = if uid != "" { uid.clone() } else { "admin-root-001" }
+    let ua = slice_chars(user_agent, 200)
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].token_hash == token_hash {
+            if s.mem_fallback {
+                s.trusted_browsers[i] = TrustedBrowserRow {
+                    token_hash: token_hash.clone(),
+                    browser_id: bid,
+                    uid: eff_uid,
+                    email: email.clone(),
+                    user_agent: ua,
+                    created_at: now,
+                    expires_at: expires_at,
+                    last_used_at: .None,
+                    revoked: false,
+                }
+            } else {
+                // SQLite ON CONFLICT updates only email, user_agent, expires_at (preserves revoked!)
+                s.trusted_browsers[i] = TrustedBrowserRow {
+                    token_hash: token_hash.clone(),
+                    browser_id: s.trusted_browsers[i].browser_id.clone(),
+                    uid: s.trusted_browsers[i].uid.clone(),
+                    email: email.clone(),
+                    user_agent: ua,
+                    created_at: s.trusted_browsers[i].created_at,
+                    expires_at: expires_at,
+                    last_used_at: s.trusted_browsers[i].last_used_at,
+                    revoked: s.trusted_browsers[i].revoked,
+                }
+            }
+            return
+        }
+    }
+    s.trusted_browsers.push(TrustedBrowserRow {
+        token_hash: token_hash.clone(),
+        browser_id: bid,
+        uid: eff_uid,
+        email: email.clone(),
+        user_agent: ua,
+        created_at: now,
+        expires_at: expires_at,
+        last_used_at: .None,
+        revoked: false,
+    })
+}
+
+pub fn Storage.get_valid_trusted_browser(mut s: Storage, token_hash: str, now: f64) -> Option<TrustedBrowserRow> {
+    let idx_opt: Option<u64> = .None
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].token_hash == token_hash {
+            idx_opt = .Some(i)
+            break
+        }
+    }
+    match idx_opt {
+        .None => .None,
+        .Some(idx) => {
+            if s.trusted_browsers[idx].revoked {
+                return .None
+            }
+            if s.trusted_browsers[idx].expires_at <= now {
+                let next: Vec<TrustedBrowserRow> = []
+                for j in 0u64..s.trusted_browsers.len() {
+                    if j != idx {
+                        next.push(s.trusted_browsers[j].clone())
+                    }
+                }
+                s.trusted_browsers = next
+                return .None
+            }
+            let updated = TrustedBrowserRow {
+                token_hash: s.trusted_browsers[idx].token_hash.clone(),
+                browser_id: s.trusted_browsers[idx].browser_id.clone(),
+                uid: s.trusted_browsers[idx].uid.clone(),
+                email: s.trusted_browsers[idx].email.clone(),
+                user_agent: s.trusted_browsers[idx].user_agent.clone(),
+                created_at: s.trusted_browsers[idx].created_at,
+                expires_at: s.trusted_browsers[idx].expires_at,
+                last_used_at: .Some(now),
+                revoked: false,
+            }
+            s.trusted_browsers[idx] = updated.clone()
+            .Some(updated)
+        },
+    }
+}
+
+pub fn Storage.delete_trusted_browser(mut s: Storage, token_hash: str) -> bool {
+    let next: Vec<TrustedBrowserRow> = []
+    let removed = false
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].token_hash == token_hash {
+            removed = true
+        } else {
+            next.push(s.trusted_browsers[i].clone())
+        }
+    }
+    s.trusted_browsers = next
+    removed
+}
+
+pub fn Storage.revoke_trusted_browser_by_hash(mut s: Storage, token_hash: str) -> bool {
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].token_hash == token_hash {
+            s.trusted_browsers[i] = TrustedBrowserRow {
+                token_hash: s.trusted_browsers[i].token_hash.clone(),
+                browser_id: s.trusted_browsers[i].browser_id.clone(),
+                uid: s.trusted_browsers[i].uid.clone(),
+                email: s.trusted_browsers[i].email.clone(),
+                user_agent: s.trusted_browsers[i].user_agent.clone(),
+                created_at: s.trusted_browsers[i].created_at,
+                expires_at: s.trusted_browsers[i].expires_at,
+                last_used_at: s.trusted_browsers[i].last_used_at,
+                revoked: true,
+            }
+            return true
+        }
+    }
+    false
+}
+
+pub fn Storage.list_trusted_browsers_for_user(s: Storage, uid: str, now: f64) -> Vec<TrustedBrowserRow> {
+    let out: Vec<TrustedBrowserRow> = []
+    for i in 0u64..s.trusted_browsers.len() {
+        let r = s.trusted_browsers[i].clone()
+        if r.uid == uid && !r.revoked && r.expires_at > now {
+            out.push(r)
+        }
+    }
+    if !s.mem_fallback {
+        let a: u64 = 1
+        while a < out.len() {
+            let b = a
+            while b > 0 && out[b].created_at > out[b - 1].created_at {
+                let tmp = out[b - 1].clone()
+                out[b - 1] = out[b].clone()
+                out[b] = tmp
+                b = b - 1
+            }
+            a = a + 1
+        }
+    }
+    out
+}
+
+pub fn Storage.revoke_trusted_browser_by_id(mut s: Storage, uid: str, browser_id: str) -> bool {
+    let hit = false
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].uid == uid && s.trusted_browsers[i].browser_id == browser_id {
+            s.trusted_browsers[i] = TrustedBrowserRow {
+                token_hash: s.trusted_browsers[i].token_hash.clone(),
+                browser_id: s.trusted_browsers[i].browser_id.clone(),
+                uid: s.trusted_browsers[i].uid.clone(),
+                email: s.trusted_browsers[i].email.clone(),
+                user_agent: s.trusted_browsers[i].user_agent.clone(),
+                created_at: s.trusted_browsers[i].created_at,
+                expires_at: s.trusted_browsers[i].expires_at,
+                last_used_at: s.trusted_browsers[i].last_used_at,
+                revoked: true,
+            }
+            hit = true
+        }
+    }
+    hit
+}
+
+pub fn Storage.revoke_all_trusted_browsers_for_user(mut s: Storage, uid: str) -> i64 {
+    let cnt: i64 = 0
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].uid == uid && !s.trusted_browsers[i].revoked {
+            s.trusted_browsers[i] = TrustedBrowserRow {
+                token_hash: s.trusted_browsers[i].token_hash.clone(),
+                browser_id: s.trusted_browsers[i].browser_id.clone(),
+                uid: s.trusted_browsers[i].uid.clone(),
+                email: s.trusted_browsers[i].email.clone(),
+                user_agent: s.trusted_browsers[i].user_agent.clone(),
+                created_at: s.trusted_browsers[i].created_at,
+                expires_at: s.trusted_browsers[i].expires_at,
+                last_used_at: s.trusted_browsers[i].last_used_at,
+                revoked: true,
+            }
+            cnt = cnt + 1
+        }
+    }
+    cnt
+}
+
+pub fn Storage.purge_expired_trusted_browsers(mut s: Storage, now: f64) -> i64 {
+    let next: Vec<TrustedBrowserRow> = []
+    let purged: i64 = 0
+    for i in 0u64..s.trusted_browsers.len() {
+        if s.trusted_browsers[i].expires_at <= now {
+            purged = purged + 1
+        } else {
+            next.push(s.trusted_browsers[i].clone())
+        }
+    }
+    s.trusted_browsers = next
+    purged
+}
+
+// ========================================================================= //
+// 3. User Preferences
+// ========================================================================= //
+
+pub struct JsonKV {
+    pub k: str,
+    pub v: std.json.Value,
+}
+
+priv fn jkv_set(mut xs: Vec<JsonKV>, k: str, move v: std.json.Value) {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k {
+            xs[i] = JsonKV { k: k.clone(), v: move v }
+            return
+        }
+    }
+    xs.push(JsonKV { k: k.clone(), v: move v })
+}
+
+priv fn jkv_get(xs: Vec<JsonKV>, k: str) -> Option<std.json.Value> {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k {
+            return .Some(xs[i].v.clone())
+        }
+    }
+    .None
+}
+
+priv fn parse_json_or_null(raw: str) -> std.json.Value {
+    let po: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(raw)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match move po {
+        .Some(v) => move v,
+        .None => std.json.Value.Null,
+    }
+}
+
+priv fn default_prefs_kv() -> Vec<JsonKV> {
+    let xs: Vec<JsonKV> = []
+    xs.push(JsonKV { k: "hidden_tool_cards", v: parse_json_or_null("[]") })
+    xs.push(JsonKV { k: "pinned_tools", v: parse_json_or_null("[]") })
+    xs.push(JsonKV { k: "theme", v: std.json.Value.Str { value: "cosmic-dark" } })
+    xs.push(JsonKV { k: "dashboard_layout", v: std.json.Value.Str { value: "standard" } })
+    xs.push(JsonKV { k: "auto_scroll", v: std.json.Value.Bool { value: true } })
+    xs
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+pub fn write_json_sorted(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { .Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_sorted(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let idxs: Vec<u64> = []
+            for i in 0u64..n { idxs.push(i) }
+            let a: u64 = 1
+            while a < idxs.len() {
+                let b = a
+                while b > 0 && lex_lt(keys.get(idxs[b]), keys.get(idxs[b - 1])) {
+                    let tmp = idxs[b - 1]
+                    idxs[b - 1] = idxs[b]
+                    idxs[b] = tmp
+                    b = b - 1
+                }
+                a = a + 1
+            }
+            w.begin_object()
+            for j in 0u64..idxs.len() {
+                let k = idxs[j]
+                w.key(keys.get(k))
+                write_json_sorted(mut w, values.get(k))
+            }
+            w.end_object()
+        },
+    }
+}
+
+priv fn serialize_jkv(xs: Vec<JsonKV>) -> str {
+    let idxs: Vec<u64> = []
+    for i in 0u64..xs.len() { idxs.push(i) }
+    let a: u64 = 1
+    while a < idxs.len() {
+        let b = a
+        while b > 0 && lex_lt(xs[idxs[b]].k, xs[idxs[b - 1]].k) {
+            let tmp = idxs[b - 1]
+            idxs[b - 1] = idxs[b]
+            idxs[b] = tmp
+            b = b - 1
+        }
+        a = a + 1
+    }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    for j in 0u64..idxs.len() {
+        let k = idxs[j]
+        w.key(xs[k].k)
+        write_json_sorted(mut w, xs[k].v)
+    }
+    w.end_object()
+    w.finish()
+}
+
+priv fn merge_obj_into_jkv(mut dst: Vec<JsonKV>, obj: std.json.Value) -> bool {
+    match obj {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                jkv_set(mut dst, keys.get(i), values.get(i).clone())
+            }
+            true
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+    }
+}
+
+priv fn json_list_to_str_vec(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => out.push(value.clone()),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn str_vec_to_json_val(xs: Vec<str>) -> std.json.Value {
+    let w = std.json.Writer.new()
+    w.begin_array()
+    for i in 0u64..xs.len() {
+        w.str(xs[i])
+    }
+    w.end_array()
+    parse_json_or_null(w.finish())
+}
+
+priv fn dedup_strs(xs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..xs.len() {
+        let seen = false
+        for j in 0u64..out.len() {
+            if out[j] == xs[i] {
+                seen = true
+                break
+            }
+        }
+        if !seen {
+            out.push(xs[i].clone())
+        }
+    }
+    out
+}
+
+pub fn Storage.get_user_preferences(s: Storage, user_id: str, now: f64) -> PrefRow {
+    let merged = default_prefs_kv()
+    for i in 0u64..s.preferences.len() {
+        if s.preferences[i].user_id == user_id {
+            let parsed = parse_json_or_null(s.preferences[i].prefs_json)
+            if merge_obj_into_jkv(mut merged, parsed) {
+                let ts = if s.mem_fallback { now } else { s.preferences[i].updated_at }
+                return PrefRow {
+                    user_id: user_id.clone(),
+                    prefs_json: serialize_jkv(merged),
+                    updated_at: ts,
+                }
+            }
+            break
+        }
+    }
+    PrefRow {
+        user_id: user_id.clone(),
+        prefs_json: serialize_jkv(default_prefs_kv()),
+        updated_at: now,
+    }
+}
+
+/// Port of `save_user_preferences` preserving exact upstream UB-170 loop order
+/// (final `for k, v in patch_data` overwrites `hidden_tool_cards` if present in `patch_data`).
+pub fn Storage.save_user_preferences(mut s: Storage, user_id: str, patch: std.json.Value, now: f64) -> PrefRow {
+    let cur_row = Storage.get_user_preferences(s, user_id, now)
+    let cur_kv: Vec<JsonKV> = []
+    let _ = merge_obj_into_jkv(mut cur_kv, parse_json_or_null(cur_row.prefs_json))
+
+    let hidden = match jkv_get(cur_kv, "hidden_tool_cards") {
+        .Some(hv) => json_list_to_str_vec(hv),
+        .None => {
+            let e: Vec<str> = []
+            e
+        },
+    }
+
+    match patch {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let action = ""
+            let tool_id = ""
+            for i in 0u64..n {
+                let k = keys.get(i)
+                let v = values.get(i)
+                if k == "hidden_tool_cards" {
+                    match v {
+                        .List { .. } => {
+                            hidden = dedup_strs(json_list_to_str_vec(v))
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    }
+                } else if k == "action" {
+                    match v {
+                        .Str { value } => { action = value.clone() },
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                } else if k == "tool_id" {
+                    match v {
+                        .Str { value } => { tool_id = value.clone() },
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            }
+            if action == "hide_tool" && tool_id != "" {
+                let exists = false
+                for j in 0u64..hidden.len() {
+                    if hidden[j] == tool_id { exists = true; break }
+                }
+                if !exists { hidden.push(tool_id) }
+            } else if action == "unhide_tool" && tool_id != "" {
+                let kept: Vec<str> = []
+                for j in 0u64..hidden.len() {
+                    if hidden[j] != tool_id { kept.push(hidden[j].clone()) }
+                }
+                hidden = kept
+            }
+            jkv_set(mut cur_kv, "hidden_tool_cards", str_vec_to_json_val(hidden))
+
+            // Exact upstream merge loop (overwrites hidden_tool_cards if patch had it!)
+            for i in 0u64..n {
+                let k = keys.get(i)
+                if k != "action" && k != "tool_id" && k != "user_id" {
+                    jkv_set(mut cur_kv, k, values.get(i).clone())
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+
+    let serialized = serialize_jkv(cur_kv)
+    let updated = PrefRow { user_id: user_id.clone(), prefs_json: serialized, updated_at: now }
+    let found = false
+    for i in 0u64..s.preferences.len() {
+        if s.preferences[i].user_id == user_id {
+            s.preferences[i] = updated.clone()
+            found = true
+            break
+        }
+    }
+    if !found {
+        s.preferences.push(updated.clone())
+    }
+    updated
+}
+
+// ========================================================================= //
+// 4. User Passkeys
+// ========================================================================= //
+
+pub fn Storage.save_user_passkey(
+    mut s: Storage,
+    credential_id: str,
+    user_id: str,
+    role: str,
+    public_key_spki: str,
+    device_name: str,
+    counter: i64,
+    now: f64,
+) -> PasskeyRow {
+    for i in 0u64..s.passkeys.len() {
+        if s.passkeys[i].credential_id == credential_id {
+            if s.mem_fallback {
+                let row = PasskeyRow {
+                    credential_id: credential_id.clone(),
+                    user_id: user_id.clone(),
+                    role: role.clone(),
+                    public_key_spki: public_key_spki.clone(),
+                    counter: counter,
+                    device_name: device_name.clone(),
+                    created_at: now,
+                    last_used_at: now,
+                    revoked: false,
+                }
+                s.passkeys[i] = row.clone()
+                return row
+            } else {
+                // SQLite ON CONFLICT updates only counter, last_used_at, device_name
+                let row = PasskeyRow {
+                    credential_id: credential_id.clone(),
+                    user_id: s.passkeys[i].user_id.clone(),
+                    role: s.passkeys[i].role.clone(),
+                    public_key_spki: s.passkeys[i].public_key_spki.clone(),
+                    counter: counter,
+                    device_name: device_name.clone(),
+                    created_at: s.passkeys[i].created_at,
+                    last_used_at: now,
+                    revoked: s.passkeys[i].revoked,
+                }
+                s.passkeys[i] = row
+                return PasskeyRow {
+                    credential_id: credential_id.clone(),
+                    user_id: user_id.clone(),
+                    role: role.clone(),
+                    public_key_spki: public_key_spki.clone(),
+                    counter: counter,
+                    device_name: device_name.clone(),
+                    created_at: now,
+                    last_used_at: now,
+                    revoked: false,
+                }
+            }
+        }
+    }
+    let row = PasskeyRow {
+        credential_id: credential_id.clone(),
+        user_id: user_id.clone(),
+        role: role.clone(),
+        public_key_spki: public_key_spki.clone(),
+        counter: counter,
+        device_name: device_name.clone(),
+        created_at: now,
+        last_used_at: now,
+        revoked: false,
+    }
+    s.passkeys.push(row.clone())
+    row
+}
+
+pub fn Storage.get_user_passkey(s: Storage, credential_id: str) -> Option<PasskeyRow> {
+    for i in 0u64..s.passkeys.len() {
+        if s.passkeys[i].credential_id == credential_id && !s.passkeys[i].revoked {
+            return .Some(s.passkeys[i].clone())
+        }
+    }
+    .None
+}
+
+pub fn Storage.update_passkey_usage(mut s: Storage, credential_id: str, new_counter: i64, now: f64) {
+    for i in 0u64..s.passkeys.len() {
+        if s.passkeys[i].credential_id == credential_id {
+            s.passkeys[i] = PasskeyRow {
+                credential_id: s.passkeys[i].credential_id.clone(),
+                user_id: s.passkeys[i].user_id.clone(),
+                role: s.passkeys[i].role.clone(),
+                public_key_spki: s.passkeys[i].public_key_spki.clone(),
+                counter: new_counter,
+                device_name: s.passkeys[i].device_name.clone(),
+                created_at: s.passkeys[i].created_at,
+                last_used_at: now,
+                revoked: s.passkeys[i].revoked,
+            }
+            return
+        }
+    }
+}
+
+pub fn Storage.list_user_passkeys(s: Storage, user_id: str) -> Vec<PasskeyRow> {
+    let out: Vec<PasskeyRow> = []
+    for i in 0u64..s.passkeys.len() {
+        if s.passkeys[i].user_id == user_id && !s.passkeys[i].revoked {
+            out.push(s.passkeys[i].clone())
+        }
+    }
+    if !s.mem_fallback {
+        let a: u64 = 1
+        while a < out.len() {
+            let b = a
+            while b > 0 && out[b].created_at > out[b - 1].created_at {
+                let tmp = out[b - 1].clone()
+                out[b - 1] = out[b].clone()
+                out[b] = tmp
+                b = b - 1
+            }
+            a = a + 1
+        }
+    }
+    out
+}
+
+pub fn Storage.revoke_user_passkey(mut s: Storage, credential_id: str, user_id: str) -> bool {
+    for i in 0u64..s.passkeys.len() {
+        if s.passkeys[i].credential_id == credential_id && s.passkeys[i].user_id == user_id {
+            s.passkeys[i] = PasskeyRow {
+                credential_id: s.passkeys[i].credential_id.clone(),
+                user_id: s.passkeys[i].user_id.clone(),
+                role: s.passkeys[i].role.clone(),
+                public_key_spki: s.passkeys[i].public_key_spki.clone(),
+                counter: s.passkeys[i].counter,
+                device_name: s.passkeys[i].device_name.clone(),
+                created_at: s.passkeys[i].created_at,
+                last_used_at: s.passkeys[i].last_used_at,
+                revoked: true,
+            }
+            return true
+        }
+    }
+    false
+}
+
+// ========================================================================= //
+// 5. Users & Guest Tokens
+// ========================================================================= //
+
+pub enum CreateUserOutcome {
+    Ok(UserRow),
+    ValueErr(str),
+}
+
+pub fn Storage.get_user_by_id(s: Storage, user_id: str) -> Option<UserRow> {
+    let uid = user_id.trim()
+    if uid == "" {
+        return .None
+    }
+    for i in 0u64..s.users.len() {
+        if s.users[i].user_id == uid {
+            return .Some(UserRow {
+                user_id: s.users[i].user_id.clone(),
+                email: s.users[i].email.clone(),
+                password_hash: "",
+                name: s.users[i].name.clone(),
+                role: s.users[i].role.clone(),
+                verified: s.users[i].verified,
+                created_at: s.users[i].created_at,
+                updated_at: s.users[i].updated_at,
+            })
+        }
+    }
+    .None
+}
+
+pub struct UserLookup {
+    pub user: UserRow,
+    pub includes_password_hash: bool,
+}
+
+pub fn Storage.get_user_by_email(s: Storage, email: str) -> Option<UserLookup> {
+    let em = email.trim().lower()
+    if em == "" {
+        return .None
+    }
+    for i in 0u64..s.users.len() {
+        if s.users[i].email.lower() == em {
+            let leaks = s.mem_fallback
+            return .Some(UserLookup {
+                user: UserRow {
+                    user_id: s.users[i].user_id.clone(),
+                    email: s.users[i].email.clone(),
+                    password_hash: if leaks { s.users[i].password_hash.clone() } else { "" },
+                    name: s.users[i].name.clone(),
+                    role: s.users[i].role.clone(),
+                    verified: s.users[i].verified,
+                    created_at: s.users[i].created_at,
+                    updated_at: s.users[i].updated_at,
+                },
+                includes_password_hash: leaks,
+            })
+        }
+    }
+    .None
+}
+
+pub fn Storage.create_user(
+    mut s: Storage,
+    email: str,
+    password: str,
+    name: str,
+    role: str,
+    user_id: str,
+    password_hash: str,
+    now: f64,
+) -> CreateUserOutcome {
+    let em = email.trim().lower()
+    if em == "" || !em.contains("@") {
+        return .ValueErr("Valid email address is required")
+    }
+    if char_len(password) < 6 {
+        return .ValueErr("Password must be at least 6 characters")
+    }
+    if Storage.get_user_by_email(s, em) is .Some(_) {
+        return .ValueErr("Email already registered")
+    }
+    let eff_name = if name != "" { name.clone() } else { py_capitalize(email_local_part(em)) }
+    let row = UserRow {
+        user_id: user_id.clone(),
+        email: em,
+        password_hash: password_hash.clone(),
+        name: eff_name,
+        role: role.clone(),
+        verified: 0,
+        created_at: now,
+        updated_at: now,
+    }
+    s.users.push(row.clone())
+    .Ok(row)
+}
+
+pub fn Storage.save_guest_token(mut s: Storage, user_id: str, token: str, ttl_seconds: i64, now: f64) {
+    let th = sha256_hex(token)
+    let row = GuestTokenRow {
+        token_hash: th.clone(),
+        user_id: user_id.clone(),
+        created_at: now,
+        expires_at: now + ttl_seconds.to_f64(),
+        revoked: false,
+    }
+    for i in 0u64..s.guest_tokens.len() {
+        if s.guest_tokens[i].token_hash == th {
+            s.guest_tokens[i] = row
+            return
+        }
+    }
+    s.guest_tokens.push(row)
+}
+
+pub enum VerifyGuestOutcome {
+    UserId(str),
+    NoneFound,
+    SqliteRowAttributeError,
+}
+
+/// Port of `verify_guest_token(token)`:
+/// - In SQLite mode, upstream calls `row.get("revoked")` on `sqlite3.Row`, raising `AttributeError`
+///   whenever a row exists (P0 upstream bug)!
+/// - In memory fallback mode, uses `< now` expiry check (so `expires_at == now` is valid).
+pub fn Storage.verify_guest_token(s: Storage, token: str, now: f64) -> VerifyGuestOutcome {
+    let th = sha256_hex(token)
+    for i in 0u64..s.guest_tokens.len() {
+        if s.guest_tokens[i].token_hash == th {
+            if !s.mem_fallback {
+                return .SqliteRowAttributeError
+            }
+            if s.guest_tokens[i].revoked {
+                return .NoneFound
+            }
+            if s.guest_tokens[i].expires_at < now {
+                return .NoneFound
+            }
+            return .UserId(s.guest_tokens[i].user_id.clone())
+        }
+    }
+    .NoneFound
+}
+
+// ========================================================================= //
+// 6. Private User Stores & Global App Settings
+// ========================================================================= //
+
+pub fn is_allowed_user_store(table_name: str) -> bool {
+    table_name == "user_knowledge"
+        || table_name == "user_webhooks"
+        || table_name == "user_api_keys"
+        || table_name == "user_projects"
+}
+
+pub struct UserStoreInput {
+    pub record_id: str,
+    pub data: std.json.Value,
+}
+
+pub enum UserStoreBatchOutcome {
+    Ok(Vec<str>),
+    ValueErr(str),
+    PermissionErr(str),
+    Unavailable(str),
+}
+
+pub fn decode_user_store_record(raw: str) -> Option<str> {
+    let parsed_opt: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(raw)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match parsed_opt {
+        .Some(v) => match v {
+            .Object { .. } => {
+                let w = std.json.Writer.new()
+                write_json_sorted(mut w, v)
+                .Some(w.finish())
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+        },
+        .None => .None,
+    }
+}
+
+pub fn Storage.save_user_store_records(
+    mut s: Storage,
+    table_name: str,
+    user_id: str,
+    records: Vec<UserStoreInput>,
+    now: f64,
+) -> UserStoreBatchOutcome {
+    if !is_allowed_user_store(table_name) {
+        return .ValueErr("Invalid store table: ${table_name}")
+    }
+    if s.mem_fallback {
+        return .Unavailable("User store unavailable")
+    }
+    // Work on a copy so an owner collision mid-batch rolls back atomically (matching SQLite transaction).
+    let staged: Vec<UserStoreRow> = []
+    for i in 0u64..s.user_stores.len() {
+        staged.push(s.user_stores[i].clone())
+    }
+    let payloads: Vec<str> = []
+    for r_idx in 0u64..records.len() {
+        let rec_id = records[r_idx].record_id.clone()
+        let kv: Vec<JsonKV> = []
+        let _ = merge_obj_into_jkv(mut kv, records[r_idx].data)
+        jkv_set(mut kv, "id", std.json.Value.Str { value: rec_id.clone() })
+        if jkv_get(kv, "created_at") is .None {
+            jkv_set(mut kv, "created_at", parse_json_or_null("${now.to_i64()}"))
+        }
+        jkv_set(mut kv, "updated_at", parse_json_or_null("${now.to_i64()}"))
+        let data_json = serialize_jkv(kv)
+
+        let existed = false
+        for j in 0u64..staged.len() {
+            if staged[j].table_name == table_name && staged[j].id == rec_id {
+                if staged[j].user_id != user_id {
+                    return .PermissionErr("User store record unavailable")
+                }
+                staged[j] = UserStoreRow {
+                    table_name: table_name.clone(),
+                    id: rec_id.clone(),
+                    user_id: user_id.clone(),
+                    data_json: data_json.clone(),
+                    created_at: staged[j].created_at,
+                    updated_at: now,
+                }
+                existed = true
+                break
+            }
+        }
+        if !existed {
+            staged.push(UserStoreRow {
+                table_name: table_name.clone(),
+                id: rec_id,
+                user_id: user_id.clone(),
+                data_json: data_json.clone(),
+                created_at: now,
+                updated_at: now,
+            })
+        }
+        payloads.push(data_json)
+    }
+    s.user_stores = staged
+    .Ok(payloads)
+}
+
+pub enum UserStoreListOutcome {
+    Ok(Vec<str>),
+    ValueErr(str),
+    Unavailable(str),
+}
+
+pub fn Storage.list_user_store(s: Storage, table_name: str, user_id: str) -> UserStoreListOutcome {
+    if !is_allowed_user_store(table_name) {
+        return .ValueErr("Invalid store table: ${table_name}")
+    }
+    if s.mem_fallback {
+        return .Unavailable("User store unavailable")
+    }
+    let rows: Vec<UserStoreRow> = []
+    for i in 0u64..s.user_stores.len() {
+        if s.user_stores[i].table_name == table_name && s.user_stores[i].user_id == user_id {
+            rows.push(s.user_stores[i].clone())
+        }
+    }
+    let a: u64 = 1
+    while a < rows.len() {
+        let b = a
+        while b > 0 && rows[b].created_at > rows[b - 1].created_at {
+            let tmp = rows[b - 1].clone()
+            rows[b - 1] = rows[b].clone()
+            rows[b] = tmp
+            b = b - 1
+        }
+        a = a + 1
+    }
+    let out: Vec<str> = []
+    for j in 0u64..rows.len() {
+        match decode_user_store_record(rows[j].data_json) {
+            .Some(jstr) => out.push(jstr),
+            .None => return .Unavailable("User store data unavailable"),
+        }
+    }
+    .Ok(out)
+}
+
+pub enum UserStoreGetOutcome {
+    Found(str),
+    NotFound,
+    ValueErr(str),
+    Unavailable(str),
+}
+
+pub fn Storage.get_user_store_record(s: Storage, table_name: str, user_id: str, record_id: str) -> UserStoreGetOutcome {
+    if !is_allowed_user_store(table_name) {
+        return .ValueErr("Invalid store table: ${table_name}")
+    }
+    if s.mem_fallback {
+        return .Unavailable("User store unavailable")
+    }
+    for i in 0u64..s.user_stores.len() {
+        if s.user_stores[i].table_name == table_name && s.user_stores[i].user_id == user_id && s.user_stores[i].id == record_id {
+            match decode_user_store_record(s.user_stores[i].data_json) {
+                .Some(jstr) => return .Found(jstr),
+                .None => return .Unavailable("User store data unavailable"),
+            }
+        }
+    }
+    .NotFound
+}
+
+pub enum UserStoreDelOutcome {
+    Ok(bool),
+    ValueErr(str),
+    Unavailable(str),
+}
+
+pub fn Storage.delete_user_store_record(mut s: Storage, table_name: str, user_id: str, record_id: str) -> UserStoreDelOutcome {
+    if !is_allowed_user_store(table_name) {
+        return .ValueErr("Invalid store table: ${table_name}")
+    }
+    if s.mem_fallback {
+        return .Unavailable("User store unavailable")
+    }
+    let next: Vec<UserStoreRow> = []
+    let removed = false
+    for i in 0u64..s.user_stores.len() {
+        let r = s.user_stores[i].clone()
+        if r.table_name == table_name && r.user_id == user_id && r.id == record_id {
+            removed = true
+        } else {
+            next.push(r)
+        }
+    }
+    s.user_stores = next
+    .Ok(removed)
+}
+
+pub fn Storage.set_setting(mut s: Storage, key: str, value: std.json.Value, now: f64) {
+    let w = std.json.Writer.new()
+    write_json_sorted(mut w, value)
+    let vj = w.finish()
+    for i in 0u64..s.app_settings.len() {
+        if s.app_settings[i].key == key {
+            s.app_settings[i] = SettingRow { key: key.clone(), value_json: vj, updated_at: now }
+            return
+        }
+    }
+    s.app_settings.push(SettingRow { key: key.clone(), value_json: vj, updated_at: now })
+}
+
+pub fn Storage.get_setting(s: Storage, key: str, default_val: std.json.Value) -> std.json.Value {
+    for i in 0u64..s.app_settings.len() {
+        if s.app_settings[i].key == key {
+            let po: Option<std.json.Value> = try {
+                .Some(std.json.Value.parse(s.app_settings[i].value_json)?)
+            } catch {
+                std.json.Bad { .. } => .None,
+            }
+            match move po {
+                .Some(v) => return move v,
+                .None => return default_val.clone(),
+            }
+        }
+    }
+    default_val.clone()
+}

@@ -1,0 +1,59 @@
+{"op":"core_api_base","core_api_url":"  https://core.supremeai.io///  ","has_environment":true,"environment":"production","env_fallback":"prod"}
+{"op":"core_api_base","core_api_url":"","has_environment":true,"environment":"production","env_fallback":""}
+{"op":"core_api_base","core_api_url":"","has_environment":false,"environment":"","env_fallback":"PROD"}
+{"op":"core_api_base","core_api_url":"","has_environment":true,"environment":"","env_fallback":"prod"}
+{"op":"core_api_base","core_api_url":"","has_environment":true,"environment":"staging","env_fallback":"prod"}
+{"op":"agent_forward","base":null,"auth_header":"Bearer tok","core_key_header":"k1"}
+{"op":"agent_forward","base":"https://core","http_error_name":"ConnectTimeout","auth_header":"Bearer tok"}
+{"op":"agent_forward","base":"https://core","status_code":200,"json_valid":false}
+{"op":"agent_forward","base":"https://core","status_code":503,"json_valid":true,"payload":{"detail":"internal"}}
+{"op":"agent_forward","base":"https://core","status_code":403,"json_valid":true,"payload":{"detail":"forbidden"}}
+{"op":"agent_forward","base":"https://core","status_code":422,"json_valid":true,"payload":["err1","err2"]}
+{"op":"agent_forward","base":"https://core","status_code":200,"json_valid":true,"payload":[1,2,3]}
+{"op":"agent_forward","base":"https://core","status_code":200,"json_valid":true,"payload":{"ok":true},"auth_header":"Bearer abc","core_key_header":"key-9"}
+{"op":"untrusted_contexts","has_web":false,"web_raises":false,"web_val":null,"has_url":false,"url_raises":false,"url_val":null}
+{"op":"untrusted_contexts","has_web":true,"web_raises":false,"web_val":"web-block","has_url":false,"url_raises":false,"url_val":null}
+{"op":"untrusted_contexts","has_web":false,"web_raises":false,"web_val":null,"has_url":true,"url_raises":false,"url_val":"url-block"}
+{"op":"untrusted_contexts","has_web":true,"web_raises":false,"web_val":"web-block","has_url":true,"url_raises":false,"url_val":"url-block"}
+{"op":"untrusted_contexts","has_web":true,"web_raises":true,"web_val":"web-block","has_url":true,"url_raises":false,"url_val":"url-block"}
+{"op":"untrusted_contexts","has_web":true,"web_raises":false,"web_val":"web-block","has_url":true,"url_raises":true,"url_val":"url-block"}
+{"op":"untrusted_contexts","has_web":true,"web_raises":true,"web_val":"web-block","has_url":true,"url_raises":true,"url_val":"url-block"}
+{"op":"filter_headers","headers":[{"k":"Content-Type","v":"application/json"},{"k":"content-length","v":"123"},{"k":"X-SupremeAI-Provider","v":"groq"},{"k":"Server-Timing","v":"auth;dur=1"}]}
+{"op":"trivial_gate","has_flag_env":false,"flag_env":"","environment":"production","stateful":false,"stream":false,"had_attachments":false,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":false,"flag_env":"","environment":"staging","stateful":false,"stream":false,"had_attachments":false,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":true,"flag_env":"YES","environment":"staging","stateful":false,"stream":false,"had_attachments":false,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":true,"flag_env":"0","environment":"production","stateful":false,"stream":false,"had_attachments":false,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":false,"flag_env":"","environment":"production","stateful":true,"stream":false,"had_attachments":false,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":false,"flag_env":"","environment":"production","stateful":false,"stream":true,"had_attachments":false,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":false,"flag_env":"","environment":"production","stateful":false,"stream":false,"had_attachments":true,"is_tool_iteration":false}
+{"op":"trivial_gate","has_flag_env":false,"flag_env":"","environment":"production","stateful":false,"stream":false,"had_attachments":false,"is_tool_iteration":true}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":null,"has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":false,"has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":true}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":0,"has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":123,"has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"   ","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supremeai-web","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supremeai-web","has_image":false,"has_stealth_url":true,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supremeai-web","has_image":true,"has_stealth_url":true,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supremeai-web","has_image":false,"has_stealth_url":false,"api_fallback":true,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supremeai-api","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supremeai/cerebras","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supreme-spark","has_image":true,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"supreme-reason","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"openrouter","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"model_route","providers":["groq","cerebras","gemini","openrouter"],"model":"custom-unknown","has_image":false,"has_stealth_url":false,"api_fallback":false,"spark_prefers_gemini":false}
+{"op":"flatten_content","content":[{"type":"text","text":"hello"},{"type":"image"},{"type":"text","text":""},"raw",42,{"text":"world"}]}
+{"op":"conv_id","body_conv":"","body_sess":"s1","hdr_conv":"hc1","hdr_sess":"hs1"}
+{"op":"conv_id","body_conv":"","body_sess":"","hdr_conv":"","hdr_sess":"hs1"}
+{"op":"conv_id","body_conv":"","body_sess":"","hdr_conv":"","hdr_sess":""}
+{"op":"personal_memory_gate","is_tool_iteration":false,"registered_user_id":"u1","messages":[{"role":"user","content":"remember me"}]}
+{"op":"personal_memory_gate","is_tool_iteration":false,"registered_user_id":"u1","messages":[{"role":"user","content":[{"type":"text","text":"part"}]}]}
+{"op":"personal_memory_gate","is_tool_iteration":true,"registered_user_id":"u1","messages":[{"role":"user","content":"remember me"}]}
+{"op":"hard_router","candidates":["groq","gemini","cerebras"],"router_mode":"hard","preferred_provider":"gemini"}
+{"op":"hard_router","candidates":["groq","cerebras"],"router_mode":"hard","preferred_provider":"gemini"}
+{"op":"hard_router","candidates":["groq","gemini"],"router_mode":"soft","preferred_provider":"gemini"}
+{"op":"stealth_eval","w_status":200,"w_response":{"reply":"  clean answer  ","source":"gemini"}}
+{"op":"stealth_eval","w_status":200,"w_response":{"reply":"Pass health=ok to probe","engine":"grok"}}
+{"op":"stealth_eval","w_status":200,"w_response":{"choices":[{"message":{"content":"Web Session Active"}}],"error":"stub"}}
+{"op":"stealth_eval","w_status":502,"w_response":{"error":"upstream down"}}
+{"op":"stealth_eval","w_status":504,"w_response":null}

@@ -1,0 +1,431 @@
+/// Port of `apps/gateway/service/{frontend_compat.py, frontend_compat_speech.py, translation_routes.py}`
+/// (supremeai @ 9d5065c).
+///
+/// Covers:
+/// - `frontend_compat.py`: `_extract_bearer`, `require_github_admin` constant-time superadmin check,
+///   `_GH_REPO` resolution.
+/// - `frontend_compat_speech.py`: `fe_tts_edge` Bangla Unicode `\u0980-\u09ff` voice routing & 400 check,
+///   `_collect_gateway_stt_keys` (prefix / `{prefix}S` / `{prefix}_1..10`, CSV + quote strip + len>=12 dedup),
+///   `fe_transcribe` preflight (preserving upstream UB where empty `audioData` checks only unnumbered
+///   `GROQ_API_KEY`/`OPENAI_API_KEY`), MIME/ext/iso_lang normalization.
+/// - `translation_routes.py`: 10-entry preloaded `"bn"` bounded LRU cache, `_LANG_CODE_RE` validation,
+///   240-char / single-line guard, LLM output quote-strip & anti-cache-poisoning check.
+namespace gateway_frontend_and_speech_routes
+
+pub struct KV {
+    pub k: str,
+    pub v: str,
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for ch in s.chars() {
+        let _ = ch
+        n = n + 1
+    }
+    n
+}
+
+priv fn strip_quotes_edge(s: str) -> str {
+    let bs: [u8] = s
+    let start: u64 = 0
+    let end = bs.len()
+    while start < end && (bs[start] == 34u8 || bs[start] == 39u8) {
+        start = start + 1
+    }
+    while end > start && (bs[end - 1] == 34u8 || bs[end - 1] == 39u8) {
+        end = end - 1
+    }
+    let buf = std.bytes.Bytes.new()
+    for i in start..end {
+        buf.push_byte(bs[i])
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn slice_bytes(s: str, start: u64, end: u64) -> str {
+    let bs: [u8] = s
+    let buf = std.bytes.Bytes.new()
+    let i = start
+    while i < end && i < bs.len() {
+        buf.push_byte(bs[i])
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+// ========================================================================= //
+// 1. frontend_compat.py: bearer extraction & superadmin guard
+// ========================================================================= //
+
+pub fn extract_bearer(auth_header: str, x_supremeai_key: str) -> str {
+    if auth_header.lower().starts_with("bearer ") {
+        let bs: [u8] = auth_header
+        return slice_bytes(auth_header, 7, bs.len()).trim()
+    }
+    x_supremeai_key.trim()
+}
+
+pub fn require_github_admin(superadmin_key: str, x_superadmin_key: str, admin_token_ok: bool) -> bool {
+    if superadmin_key != "" && x_superadmin_key != "" {
+        let a: [u8] = x_superadmin_key
+        let b: [u8] = superadmin_key
+        if std.crypto.ct_eq(a, b) {
+            return true
+        }
+    }
+    admin_token_ok
+}
+
+// ========================================================================= //
+// 2. frontend_compat_speech.py: Edge TTS voice routing, STT key collector, transcribe preflight
+// ========================================================================= //
+
+pub struct TtsVoicePlan {
+    pub ok: bool,
+    pub status_code: i64,
+    pub voice: str,
+    pub detail: str,
+}
+
+priv fn has_bengali_char(s: str) -> bool {
+    for ch in s.chars() {
+        let cp: u32 = ch
+        if cp >= 0x0980u32 && cp <= 0x09ffu32 {
+            return true
+        }
+    }
+    false
+}
+
+pub fn select_tts_voice(text_raw: str, voice_override: str) -> TtsVoicePlan {
+    let text = text_raw.trim()
+    if text == "" {
+        return TtsVoicePlan {
+            ok: false, status_code: 400, voice: "",
+            detail: "Missing 'text' field for speech synthesis.",
+        }
+    }
+    let voice = if voice_override != "" {
+        voice_override.clone()
+    } else if has_bengali_char(text) {
+        "bn-BD-PradeepNeural"
+    } else {
+        "en-US-AriaNeural"
+    }
+    TtsVoicePlan { ok: true, status_code: 200, voice: voice, detail: "" }
+}
+
+priv fn env_get(env: Vec<KV>, k: str) -> str {
+    for i in 0u64..env.len() {
+        if env[i].k == k { return env[i].v.clone() }
+    }
+    ""
+}
+
+pub fn collect_gateway_stt_keys(prefixes: Vec<str>, env: Vec<KV>) -> Vec<str> {
+    let found: Vec<str> = []
+    for pi in 0u64..prefixes.len() {
+        let p = prefixes[pi].clone()
+        let cands: Vec<str> = []
+        cands.push(env_get(env, p))
+        cands.push(env_get(env, "${p}S"))
+        for idx in 1i64..11i64 {
+            cands.push(env_get(env, "${p}_${idx}"))
+        }
+        for ci in 0u64..cands.len() {
+            for part in cands[ci].split(",") {
+                let clean = strip_quotes_edge(part.trim())
+                if char_len(clean) >= 12 {
+                    let dup = false
+                    for fi in 0u64..found.len() {
+                        if found[fi] == clean { dup = true; break }
+                    }
+                    if !dup { found.push(clean) }
+                }
+            }
+        }
+    }
+    found
+}
+
+pub struct TranscribePlan {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub ext: str,
+    pub clean_mime: str,
+    pub iso_lang: str,
+    pub clean_b64: str,
+}
+
+priv fn strip_data_uri_prefix(s: str) -> str {
+    if !s.starts_with("data:") { return s.clone() }
+    let bs: [u8] = s
+    for i in 0u64..bs.len() {
+        if bs[i] == 44u8 {
+            return slice_bytes(s, i + 1, bs.len())
+        }
+    }
+    s.clone()
+}
+
+priv fn remove_whitespace(s: str) -> str {
+    let out = ""
+    for ch in s.chars() {
+        let cp: u32 = ch
+        if cp != 32u32 && cp != 9u32 && cp != 10u32 && cp != 13u32 && cp != 11u32 && cp != 12u32 {
+            std.text.push_char(mut out, ch)
+        }
+    }
+    out
+}
+
+priv fn first_before_char(s: str, sep: u8) -> str {
+    let bs: [u8] = s
+    for i in 0u64..bs.len() {
+        if bs[i] == sep {
+            return slice_bytes(s, 0, i)
+        }
+    }
+    s.clone()
+}
+
+priv fn is_two_ascii_letters(s: str) -> bool {
+    let bs: [u8] = s
+    if bs.len() != 2 { return false }
+    (bs[0] >= 97u8 && bs[0] <= 122u8) && (bs[1] >= 97u8 && bs[1] <= 122u8)
+}
+
+pub fn plan_transcribe(
+    raw_audio_in: str,
+    mime_in: str,
+    language_in: str,
+    raw_groq_env: str,
+    raw_openai_env: str,
+    has_any_stt_keys: bool,
+) -> TranscribePlan {
+    let raw_audio = raw_audio_in.trim()
+    if raw_audio == "" {
+        if raw_groq_env == "" && raw_openai_env == "" {
+            return TranscribePlan {
+                ok: false, status_code: 503,
+                detail: "Speech-to-text service is unconfigured on this gateway. Set GROQ_API_KEY or OPENAI_API_KEY to enable Whisper transcription.",
+                ext: "", clean_mime: "", iso_lang: "", clean_b64: "",
+            }
+        }
+        return TranscribePlan {
+            ok: false, status_code: 400,
+            detail: "Missing 'audioData' field for speech transcription.",
+            ext: "", clean_mime: "", iso_lang: "", clean_b64: "",
+        }
+    }
+    if !has_any_stt_keys {
+        return TranscribePlan {
+            ok: false, status_code: 503,
+            detail: "Speech-to-text service is unconfigured on this gateway. Set GROQ_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY.",
+            ext: "", clean_mime: "", iso_lang: "", clean_b64: "",
+        }
+    }
+    let stripped = strip_data_uri_prefix(raw_audio)
+    let clean_b64 = remove_whitespace(stripped)
+    if char_len(clean_b64) > 16000000 {
+        return TranscribePlan {
+            ok: false, status_code: 413,
+            detail: "Audio payload exceeds 12 MB transcription limit.",
+            ext: "", clean_mime: "", iso_lang: "", clean_b64: "",
+        }
+    }
+    let raw_mime_src = if mime_in != "" { mime_in.clone() } else { "audio/webm" }
+    let raw_mime = first_before_char(raw_mime_src, 59u8).trim().lower()
+    let ext = "webm"
+    let known = false
+    if raw_mime == "audio/webm" { ext = "webm"; known = true }
+    else if raw_mime == "audio/mp4" || raw_mime == "audio/m4a" || raw_mime == "audio/x-m4a" { ext = "m4a"; known = true }
+    else if raw_mime == "audio/ogg" { ext = "ogg"; known = true }
+    else if raw_mime == "audio/mpeg" || raw_mime == "audio/mp3" { ext = "mp3"; known = true }
+    else if raw_mime == "audio/wav" { ext = "wav"; known = true }
+    else if raw_mime == "audio/flac" { ext = "flac"; known = true }
+
+    let clean_mime = if raw_mime == "audio/mp3" {
+        "audio/mpeg"
+    } else if known {
+        raw_mime
+    } else {
+        "audio/webm"
+    }
+    let iso_cand = first_before_char(language_in.trim().lower(), 45u8)
+    let iso_lang = if is_two_ascii_letters(iso_cand) { iso_cand } else { "" }
+
+    TranscribePlan {
+        ok: true, status_code: 200, detail: "",
+        ext: ext, clean_mime: clean_mime, iso_lang: iso_lang, clean_b64: clean_b64,
+    }
+}
+
+// ========================================================================= //
+// 3. translation_routes.py: lang regex, bounded LRU, anti-cache-poisoning
+// ========================================================================= //
+
+pub fn is_valid_lang_code(target: str) -> bool {
+    let bs: [u8] = target
+    let n = bs.len()
+    if n < 2 { return false }
+    // 2 or 3 lowercase ASCII letters, optionally followed by '-' + 2..8 [a-z0-9]
+    let dash: Option<u64> = .None
+    for i in 0u64..n {
+        if bs[i] == 45u8 { dash = .Some(i); break }
+    }
+    match dash {
+        .None => {
+            if n < 2 || n > 3 { return false }
+            for i in 0u64..n {
+                if !(bs[i] >= 97u8 && bs[i] <= 122u8) { return false }
+            }
+            true
+        },
+        .Some(di) => {
+            if di < 2 || di > 3 { return false }
+            for i in 0u64..di {
+                if !(bs[i] >= 97u8 && bs[i] <= 122u8) { return false }
+            }
+            let sub_len = n - di - 1
+            if sub_len < 2 || sub_len > 8 { return false }
+            for i in (di + 1)..n {
+                let c = bs[i]
+                let ok = (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8)
+                if !ok { return false }
+            }
+            true
+        },
+    }
+}
+
+pub struct TransEntry {
+    pub lang: str,
+    pub key: str,
+    pub value: str,
+}
+
+pub struct TranslationCache {
+    pub entries: Vec<TransEntry>,
+    pub max_entries: u64,
+}
+
+priv fn default_entries() -> Vec<TransEntry> {
+    let es: Vec<TransEntry> = []
+    es.push(TransEntry { lang: "bn", key: "chat", value: "চ্যাট" })
+    es.push(TransEntry { lang: "bn", key: "settings", value: "সেটিংস" })
+    es.push(TransEntry { lang: "bn", key: "projects", value: "প্রজেক্টস" })
+    es.push(TransEntry { lang: "bn", key: "plugins", value: "প্লাগইন" })
+    es.push(TransEntry { lang: "bn", key: "send", value: "পাঠান" })
+    es.push(TransEntry { lang: "bn", key: "cancel", value: "বাতিল" })
+    es.push(TransEntry { lang: "bn", key: "save", value: "সংরক্ষণ" })
+    es.push(TransEntry { lang: "bn", key: "edit", value: "সম্পাদনা" })
+    es.push(TransEntry { lang: "bn", key: "delete", value: "মুছুন" })
+    es.push(TransEntry { lang: "bn", key: "new_session", value: "নতুন চ্যাট" })
+    es
+}
+
+pub fn TranslationCache.new(max_entries: u64) -> TranslationCache {
+    TranslationCache { entries: default_entries(), max_entries: max_entries }
+}
+
+pub fn TranslationCache.reset(mut c: TranslationCache, max_entries: u64) {
+    c.entries = default_entries()
+    c.max_entries = max_entries
+}
+
+priv fn cache_put(mut c: TranslationCache, lang: str, key: str, val: str) {
+    let next: Vec<TransEntry> = []
+    for i in 0u64..c.entries.len() {
+        if !(c.entries[i].lang == lang && c.entries[i].key == key) {
+            next.push(c.entries[i].clone())
+        }
+    }
+    next.push(TransEntry { lang: lang.clone(), key: key.clone(), value: val.clone() })
+    if next.len() > c.max_entries {
+        let drop = next.len() - c.max_entries
+        let trimmed: Vec<TransEntry> = []
+        for i in drop..next.len() {
+            trimmed.push(next[i].clone())
+        }
+        c.entries = trimmed
+    } else {
+        c.entries = next
+    }
+}
+
+pub struct TranslateOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub translation: str,
+    pub cached: bool,
+    pub fallback: bool,
+    pub source: str,
+    pub target_lang: str,
+    pub cache_size: u64,
+}
+
+pub fn TranslationCache.translate(
+    mut c: TranslationCache,
+    key_raw: str,
+    target_raw: str,
+    llm_raw: str,
+) -> TranslateOutcome {
+    let clean_key = key_raw.trim()
+    let t_src = if target_raw != "" { target_raw.clone() } else { "en" }
+    let target = t_src.trim().lower()
+    if clean_key == "" || target == "en" {
+        return TranslateOutcome {
+            ok: true, status_code: 200, detail: "",
+            translation: clean_key, cached: true, fallback: false,
+            source: "", target_lang: target, cache_size: c.entries.len(),
+        }
+    }
+    if char_len(clean_key) > 240 || clean_key.contains("\n") || clean_key.contains("\r") {
+        return TranslateOutcome {
+            ok: false, status_code: 400,
+            detail: "Translation key must be a single-line UI phrase of at most 240 characters",
+            translation: "", cached: false, fallback: false,
+            source: "", target_lang: target, cache_size: c.entries.len(),
+        }
+    }
+    if !is_valid_lang_code(target) {
+        return TranslateOutcome {
+            ok: false, status_code: 400,
+            detail: "Invalid target_lang format",
+            translation: "", cached: false, fallback: false,
+            source: "", target_lang: target, cache_size: c.entries.len(),
+        }
+    }
+
+    for i in 0u64..c.entries.len() {
+        if c.entries[i].lang == target && c.entries[i].key == clean_key {
+            let val = c.entries[i].value.clone()
+            cache_put(mut c, target, clean_key, val)
+            return TranslateOutcome {
+                ok: true, status_code: 200, detail: "",
+                translation: val, cached: true, fallback: false,
+                source: "memory", target_lang: target, cache_size: c.entries.len(),
+            }
+        }
+    }
+
+    let candidate = strip_quotes_edge(llm_raw.trim())
+    if candidate == "" || candidate.contains("\n") || candidate.lower() == clean_key.lower() {
+        return TranslateOutcome {
+            ok: true, status_code: 200, detail: "",
+            translation: clean_key, cached: false, fallback: true,
+            source: "", target_lang: target, cache_size: c.entries.len(),
+        }
+    }
+
+    cache_put(mut c, target, clean_key, candidate)
+    TranslateOutcome {
+        ok: true, status_code: 200, detail: "",
+        translation: candidate, cached: false, fallback: false,
+        source: "", target_lang: target, cache_size: c.entries.len(),
+    }
+}

@@ -1,0 +1,38 @@
+namespace gateway_storage
+
+test "conversation ownership and cascade delete" {
+    let st = Storage.new(false)
+    match Storage.save_conversation(mut st, "c1", "u1", true, "  My Chat  ", false, "", 100.0) {
+        .Ok(c) => assert c.title == "My Chat",
+        _ => assert false,
+    }
+    match Storage.save_conversation(mut st, "c1", "u2", true, "Hijack", false, "", 101.0) {
+        .PermissionDenied(_) => assert true,
+        _ => assert false,
+    }
+    match Storage.add_message(mut st, "c1", "user", "hello", "m1", "{}", "u1", 102.0) {
+        .Ok(_) => assert true,
+        _ => assert false,
+    }
+    assert Storage.delete_conversation(mut st, "c1", "u1")
+    assert Storage.get_conversation(st, "c1", "u1") is .None
+}
+
+test "guest token sqlite AttributeError vs fallback expiry boundary" {
+    let sql = Storage.new(false)
+    Storage.save_guest_token(mut sql, "u-guest", "tok-1", 300, 1000.0)
+    match Storage.verify_guest_token(sql, "tok-1", 1050.0) {
+        .SqliteRowAttributeError => assert true,
+        _ => assert false,
+    }
+    let fb = Storage.new(true)
+    Storage.save_guest_token(mut fb, "u-guest", "tok-1", 300, 1000.0)
+    match Storage.verify_guest_token(fb, "tok-1", 1300.0) {
+        .UserId(u) => assert u == "u-guest",
+        _ => assert false,
+    }
+    match Storage.verify_guest_token(fb, "tok-1", 1301.0) {
+        .NoneFound => assert true,
+        _ => assert false,
+    }
+}

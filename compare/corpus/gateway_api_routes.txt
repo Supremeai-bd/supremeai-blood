@@ -1,0 +1,51 @@
+{"op":"canonical_uid","client":"usr-usr-0123456789ab"}
+{"op":"canonical_uid","client":"usr-usr-0123456789AB"}
+{"op":"canonical_uid","client":"usr-550E8400-E29B-41D4-A716-446655440000"}
+{"op":"canonical_uid","client":"usr-guest-9"}
+{"op":"canonical_uid","client":"bob"}
+{"op":"register_validate","email":"","username":"  ALICE@Example.com ","password":"secret!","name":""}
+{"op":"register_validate","email":"no-at","password":"secret!","name":""}
+{"op":"register_validate","email":"a@b.com","password":"12345","name":"A"}
+{"op":"auth_me","client":"api-key","quota":"standard"}
+{"op":"auth_me","client":"studio-admin","quota":"standard","admin_emails":["z@x.com","a@x.com"]}
+{"op":"auth_me","client":"alice","quota":"unlimited","admin_login_email":"ROOT@x.com"}
+{"op":"auth_me","client":"usr-usr-0123456789ab","quota":"standard","stored_email":"u@x.com","stored_name":""}
+{"op":"auth_me","client":"usr-usr-0123456789ab","quota":"standard","stored_email":"u@x.com","stored_name":"Stored Name"}
+{"op":"logout_valid","has_claims":true,"has_exp":true,"client":"usr-123","entropy":"e1"}
+{"op":"logout_valid","has_claims":true,"has_exp":true,"client":"api-key","entropy":"e1"}
+{"op":"logout_valid","has_claims":true,"has_exp":false,"client":"admin","entropy":"e1"}
+{"op":"l3_reset"}
+{"op":"l3_set","key":"   ","value":1}
+{"op":"l3_set","key":"unknown_key","value":1}
+{"op":"l3_set","key":"max_context_tokens","value":[1,2]}
+{"op":"l3_set","key":"max_context_tokens","value":true}
+{"op":"l3_delete","key":"max_context_tokens"}
+{"op":"l3_delete","key":"max_context_tokens"}
+{"op":"append_msg","role":"","content":null}
+{"op":"append_msg","role":"assistant","content":"   "}
+{"op":"append_msg","role":"","content":"hi"}
+{"op":"superadmin_gates","superadmin_key":"s1","x_superadmin_key":""}
+{"op":"superadmin_gates","superadmin_key":"s1","x_superadmin_key":"wrong"}
+{"op":"superadmin_gates","superadmin_key":"s1","x_superadmin_key":"s1"}
+{"op":"binding_put_key","path_key":"provider:gemini","has_scope":false,"has_label":false}
+{"op":"binding_put_key","path_key":"provider:gemini","has_scope":true,"scope":"slot","has_label":false}
+{"op":"slot_cooldown","cooldown_until":1005.9,"now":1000.0}
+{"op":"slot_cooldown","cooldown_until":990.0,"now":1000.0}
+{"op":"virtual_models","healthy_total":4}
+{"op":"stream_alias","body":[1,2]}
+{"op":"stream_alias","body":{"message":"hello"}}
+{"op":"stream_alias","body":{"messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}],"model":"supreme-core"}}
+{"op":"pm_consent","enabled":true,"policy_version":"personal-memory-v1"}
+{"op":"pm_consent","enabled":true,"policy_version":"old-v0"}
+{"op":"pm_consent","enabled":false,"policy_version":""}
+{"op":"redact_telemetry","keys":["total_keys","providers","keys","key_details","per_provider","total_healthy_keys"]}
+{"op":"sse_pref_gate","authed":false,"caller_id":"u1","path_user_id":"u1","active_count":0,"max_per_user":3}
+{"op":"sse_pref_gate","authed":true,"caller_id":"anonymous","path_user_id":"anonymous","active_count":0,"max_per_user":3}
+{"op":"sse_pref_gate","authed":true,"caller_id":"u1","path_user_id":"u2","active_count":0,"max_per_user":3}
+{"op":"sse_pref_gate","authed":true,"caller_id":"u1","path_user_id":"u1","active_count":3,"max_per_user":3}
+{"op":"sse_pref_gate","authed":true,"caller_id":"u1","path_user_id":"u1","active_count":2,"max_per_user":3}
+{"op":"agent_stream","has_base":false}
+{"op":"agent_stream","has_base":true,"http_error_name":"ReadTimeout"}
+{"op":"agent_stream","has_base":true,"status_code":503,"err_detail":"boom"}
+{"op":"agent_stream","has_base":true,"status_code":403,"err_detail":"denied"}
+{"op":"agent_stream","has_base":true,"status_code":200}

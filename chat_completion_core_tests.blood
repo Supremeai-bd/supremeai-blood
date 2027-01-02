@@ -1,0 +1,26 @@
+namespace chat_completion_core
+
+test "core api base fail closed in prod and empty ENVIRONMENT shadowing" {
+    assert core_api_base("https://core.example///", true, "production", "prod") is .Some(b) && b == "https://core.example"
+    assert core_api_base("", true, "production", "") is .None
+    assert core_api_base("", false, "", "prod") is .None
+    // Empty ENVIRONMENT="" shadows ENV="prod" (os.getenv default not used)
+    assert core_api_base("", true, "", "prod") is .Some(b2) && b2 == "http://localhost:8000"
+}
+
+test "model route resolution and stealth stub marker rejection" {
+    let provs: Vec<str> = []
+    provs.push("groq")
+    provs.push("cerebras")
+    // Falsy 0 coerces to supreme-spark -> groq
+    let r0 = resolve_model_route(std.json.Value.Bool { value: false }, false, false, false, false, provs)
+    assert r0.ok && r0.requested_model == "supreme-spark"
+    // Truthy non-string -> 400
+    let r1 = resolve_model_route(std.json.Value.Bool { value: true }, false, false, false, false, provs)
+    assert !r1.ok && r1.error_status == 400
+
+    let raw = "{\"reply\":\"Try setting health=true in config\",\"source\":\"gemini\"}"
+    let v = try { std.json.Value.parse(raw)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let ev = evaluate_stealth_response(200, v)
+    assert ev.wrapped && !ev.is_valid_chat
+}

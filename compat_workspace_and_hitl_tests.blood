@@ -1,0 +1,24 @@
+namespace compat_workspace_and_hitl
+
+test "mask secret and browser origin upgrade" {
+    assert mask_api_secret("short") == "••••••••"
+    assert mask_api_secret("sk-1234567890abcd") == "sk-1••••••••abcd"
+
+    let r1 = browser_service_origin("http://browser.example.com:8080/api/")
+    assert r1.ok && r1.origin == "https://browser.example.com:8080/api"
+    let r2 = browser_service_origin("http://localhost:9222/")
+    assert r2.ok && r2.origin == "http://localhost:9222"
+    let r3 = browser_service_origin("https://u:p@host.com")
+    assert !r3.ok && r3.status_code == 503
+}
+
+test "hitl resolve and indeterminate state" {
+    let hs = HitlStore.new()
+    let ctx = try { std.json.Value.parse("{\"pr_number\":42}")? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let r0 = HitlStore.register(mut hs, "h1", "merge", ctx)
+    assert r0.ok
+    let r1 = HitlStore.resolve(mut hs, "h1", "approved", "ok", 200, std.json.Value.Null, 500, false)
+    assert !r1.ok && r1.status_code == 502 && r1.record_status == "indeterminate"
+    let r2 = HitlStore.resolve(mut hs, "h1", "approved", "ok", 200, std.json.Value.Null, 200, false)
+    assert !r2.ok && r2.status_code == 409 && r2.record_status == "indeterminate"
+}

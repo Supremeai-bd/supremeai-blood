@@ -142,6 +142,56 @@ for args in [["task_id=task-00000000000000a2"], ["task_id=task-00000000000000zz"
              ["limit=0"], ["task_id="]]:
     ops.append("\t".join(["call", "get_task_status"] + args))
 
+# --- control section: get_metrics & get_logs (adapter-backed ResourceRegistry.control)
+ops.append("new")
+ops.append("\t".join(["res", "R01", "api-web", "render", "production", "HEALTHY", "sys", "-", "2026-08-01T10:01:00+00:00"]))
+ops.append("\t".join(["res", "R02", "db-main", "supabase", "production", "HEALTHY", "sys", "-", "2026-08-01T10:02:00+00:00"]))
+ops.append("\t".join(["res", "R03", "ci-bot", "github", "staging", "DEGRADED", "u1", "-", "2026-08-01T10:03:00+00:00"]))
+ops.append("\t".join(["adapter", "render", "FULL"]))
+ops.append("\t".join(["adapter", "github", "UNRESOLVED"]))
+for args in [[], ["resource_id=R01"], ["resource_id=R02"], ["resource_id=R03"], ["resource_id=R99"]]:
+    ops.append("\t".join(["call", "get_metrics"] + args))
+for args in [[], ["resource_id=R01"], ["resource_id=R01", "limit=25", "level=warn"], ["resource_id=R02"], ["resource_id=R99"]]:
+    ops.append("\t".join(["call", "get_logs"] + args))
+
+# --- health section: get_health & analyze_resource_usage (live adapter + HealthAggregator fallback)
+ops.append("call\tget_health")
+ops.append("call\tanalyze_resource_usage")
+ops.append("call\tget_health\tresource_id=R01")  # live adapter wins
+ops.append("call\tget_health\tresource_id=R02")  # no adapter, no snapshot -> null
+HSNAPS = [
+    ("R02", "HEALTHY", "512000", "2026-09-01T10:01:00+00:00"),
+    ("R03", "WARNING", "1024000", "2026-09-01T10:02:00+00:00"),
+    ("R04", "CRITICAL", "256000", "2026-09-01T10:03:00+00:00"),
+    ("R05", "healthy", "-", "2026-09-01T10:04:00+00:00"),
+    ("R06", "maintenance", "768000", "2026-09-01T10:05:00+00:00"),
+    ("R07", "unknown", "128000", "2026-09-01T10:06:00+00:00"),
+    ("R08", "healthy", "64000", "2026-09-01T10:07:00+00:00"),
+    ("R02", "degraded", "900000", "2026-09-01T10:08:00+00:00"),  # newer snapshot updates R02
+]
+for rid, st, mm, ts in HSNAPS:
+    ops.append("\t".join(["hsnap", rid, st, mm, ts]))
+for args in [[], ["resource_id="], ["resource_id=R01"], ["resource_id=R02"], ["resource_id=R05"], ["resource_id=R99"]]:
+    ops.append("\t".join(["call", "get_health"] + args))
+ops.append("call\tanalyze_resource_usage")
+
+# --- trace_dependency section: User -> Task -> Capability -> Resource -> Deployments
+ops.append("new")
+ops.append("\t".join(["regx", "C10", "sig.dep.10", "ACTIVE", "WARM", "-", "2026-07-01T10:01:00+00:00", "tool", "sys"]))
+ops.append("\t".join(["res", "R10", "worker-1", "render", "production", "HEALTHY", "sys", "-", "2026-08-01T10:01:00+00:00"]))
+ops.append("\t".join(["dep", "dep-00000000000000b1", "R10", "owner/w", "abc123", "production", "mcp", "100"]))
+ops.append("\t".join(["dep", "dep-00000000000000b2", "R10", "owner/w", "def456", "production", "mcp", "200"]))
+ops.append("\t".join(["task", "task-00000000000000b1", "full graph", "USER", "USER_WORKSPACE", "low", "-", "100"]))
+ops.append("\t".join(["tasklink", "task-00000000000000b1", "C10", "R10"]))
+ops.append("\t".join(["task", "task-00000000000000b2", "dangling links", "ADMIN", "ADMIN/INFRASTRUCTURE", "high", "t1", "200"]))
+ops.append("\t".join(["tasklink", "task-00000000000000b2", "C99", "R99"]))
+ops.append("\t".join(["task", "task-00000000000000b3", "bare task", "SYSTEM", "SYSTEM/INFRASTRUCTURE", "safe", "-", "300"]))
+for args in [
+    [], ["task_id="], ["task_id=task-00000000000000zz"],
+    ["task_id=task-00000000000000b1"], ["task_id=task-00000000000000b2"], ["task_id=task-00000000000000b3"],
+]:
+    ops.append("\t".join(["call", "trace_dependency"] + args))
+
 with open(os.path.join(HERE, "corpus", "mcp_skeleton.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(ops) + "\n")
 print(f"wrote {len(ops)} ops")

@@ -418,6 +418,106 @@ priv fn render_tasks(op: str, move o: mcp_skeleton.TaskOutcome) -> str {
     }
 }
 
+priv fn adapter_kind_of(s: str) -> resource_registry.AdapterKind {
+    if s == "FULL" { .FULL }
+    else if s == "BASE" { .BASE }
+    else if s == "BOOM" { .BOOM }
+    else { .UNRESOLVED }
+}
+
+priv fn hstatus_of(s: str) -> health_model.HealthStatus {
+    match health_model.normalize(s) {
+        .Some(st) => st,
+        .None => .UNKNOWN,
+    }
+}
+
+priv fn hrow(x: health_model.Snap) -> str {
+    let st = health_model.wire(x.status)
+    let mem = if x.has_mem { "${x.mem_milli}" } else { "-" }
+    "${x.resource_id}|${st}|${mem}"
+}
+
+priv fn hrows_text(v: Vec<health_model.Snap>) -> str {
+    if v.len() == 0 {
+        return "-"
+    }
+    let acc = ""
+    let i: u64 = 0
+    while i < v.len() {
+        let t = hrow(health_model.Snap {
+            resource_id: v[i].resource_id.clone(),
+            status: v[i].status,
+            has_mem: v[i].has_mem,
+            mem_milli: v[i].mem_milli,
+        })
+        if i == 0 {
+            acc = t
+        } else {
+            acc = "${acc};${t}"
+        }
+        i = i + 1
+    }
+    acc
+}
+
+priv fn render_control(op: str, move o: mcp_skeleton.ControlOpOutcome) -> str {
+    match o {
+        .HandlerError(d) => "ok=false error=handler_error detail=${d} operation=${op}",
+        .OutOfSlice => "out_of_slice op=${op}",
+        .Result(co) => match co {
+            .Done(d) => "ok=true op=${op} category=observe result=ok:true rid=${d.rid} op=${d.op} val=${d.result}",
+            .NotFound(rid) => "ok=true op=${op} category=observe result=ok:false error=resource_not_found rid=${rid}",
+            .NotRegistered(prov) => "ok=true op=${op} category=observe result=ok:false error=adapter_not_registered provider=${prov}",
+            .NotImplemented(msg) => "ok=true op=${op} category=observe result=ok:false error=not_implemented detail=${msg}",
+            .AdapterError(msg) => "ok=true op=${op} category=observe result=ok:false error=adapter_error detail=${msg}",
+            .NotSupported(sop) => "ok=true op=${op} category=observe result=ok:false error=operation_not_supported op=${sop}",
+        },
+    }
+}
+
+priv fn render_health(op: str, move o: mcp_skeleton.HealthOpOutcome) -> str {
+    match o {
+        .Live(res) => "ok=true op=${op} category=observe result=live:${res}",
+        .SingleSnap(opt) => match opt {
+            .Some(s) => "ok=true op=${op} category=observe result=snap:${hrow(s)}",
+            .None => "ok=true op=${op} category=observe result=null",
+        },
+        .AllSnaps(comp, rows) => "ok=true op=${op} category=observe result=composite=${health_model.wire(comp)} resources=${hrows_text(rows)}",
+        .Usage(comp, rows) => "ok=true op=${op} category=analyze result=composite_status=${health_model.wire(comp)} top_memory=${hrows_text(rows)}",
+        .OutOfSlice => "out_of_slice op=${op}",
+    }
+}
+
+priv fn render_trace(move r: mcp_skeleton.TraceResult) -> str {
+    let tid = opt_or_null(r.task_id.clone())
+    let out = "ok=true op=trace_dependency category=analyze result=task_id=${tid}"
+    match r.task {
+        .Some(t) => {
+            out = "${out} task=${trow(t.clone())}"
+            if r.has_capability {
+                match r.capability {
+                    .Some(c) => { out = "${out} capability=${crow(c.clone())}" },
+                    .None => { out = "${out} capability=null" },
+                }
+            }
+            if r.has_resource {
+                match r.resource {
+                    .Some(res) => {
+                        out = "${out} resource=${rrow(res.clone())}"
+                        if r.has_deployments {
+                            out = "${out} deployments=${drows_text(r.deployments)}"
+                        }
+                    },
+                    .None => { out = "${out} resource=null" },
+                }
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
 priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
     match o {
         .Unknown => "ok=false error=unknown_operation operation=${op}",
@@ -431,6 +531,8 @@ priv fn render(op: str, move o: mcp_skeleton.Outcome) -> str {
 priv fn run(text: str) -> str {
     let reg = capability_registry.Registry.empty()
     let rs = resource_registry.Store.empty()
+    let adapters = resource_registry.Adapters.empty()
+    let snaps: Vec<health_model.Snap> = []
     let dt = deployment_tracker.DeploymentTracker.new()
     let tk = task_engine.TaskEngine.new()
     let out = ""
@@ -446,16 +548,37 @@ priv fn run(text: str) -> str {
             } else if op == "new" {
                 reg = capability_registry.Registry.empty()
                 rs = resource_registry.Store.empty()
+                adapters = resource_registry.Adapters.empty()
+                snaps = []
                 dt = deployment_tracker.DeploymentTracker.new()
                 tk = task_engine.TaskEngine.new()
                 out.push("ok")
             } else if op == "res" {
                 out.push(op_res(mut rs, f))
+            } else if op == "adapter" {
+                resource_registry.Adapters.register(mut adapters, prov_of(f[1].clone()), adapter_kind_of(f[2].clone()))
+                out.push("ok")
+            } else if op == "hsnap" {
+                let rid = f[1].clone()
+                let st = hstatus_of(f[2].clone())
+                let has_m = f[3] != "-"
+                let mm = if has_m { unum(f[3].clone()) } else { 0u64 }
+                snaps = health_model.without(move snaps, rid.clone())
+                snaps.push(health_model.Snap {
+                    resource_id: rid,
+                    status: st,
+                    has_mem: has_m,
+                    mem_milli: mm,
+                })
+                out.push("ok")
             } else if op == "dep" {
                 dt = op_dep(dt, f)
                 out.push("ok")
             } else if op == "task" {
                 tk = op_task(tk, f)
+                out.push("ok")
+            } else if op == "tasklink" {
+                tk = task_engine.TaskEngine.set_links(tk, f[1].clone(), opt_dash(f[2].clone()), opt_dash(f[3].clone()))
                 out.push("ok")
             } else if op == "depfin" {
                 dt = op_depfin(dt, f)
@@ -474,6 +597,12 @@ priv fn run(text: str) -> str {
                     out.push(render_tasks(name.clone(), mcp_skeleton.call_tasks(tk, name, tokens_from(move f, 2))))
                 } else if name == "get_deployment" {
                     out.push(render_deployments(name.clone(), mcp_skeleton.call_deployments(dt, name, tokens_from(move f, 2))))
+                } else if name == "get_metrics" || name == "get_logs" {
+                    out.push(render_control(name.clone(), mcp_skeleton.call_control(rs, adapters, name, tokens_from(move f, 2))))
+                } else if name == "get_health" || name == "analyze_resource_usage" {
+                    out.push(render_health(name.clone(), mcp_skeleton.call_health(rs, adapters, snaps, name, tokens_from(move f, 2))))
+                } else if name == "trace_dependency" {
+                    out.push(render_trace(mcp_skeleton.call_trace(tk, reg, rs, dt, tokens_from(move f, 2))))
                 } else {
                     let o = mcp_skeleton.call(name.clone(), tokens_from(move f, 2))
                     out.push(render(name, o))

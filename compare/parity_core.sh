@@ -46,7 +46,10 @@ suite source_governance compare/corpus/source_governance.txt compare/run_source_
 # experience_db (SQLite store: record and newest-first get; degraded and :memory: modes; vector side out of slice, find is always empty).
 suite experience_db compare/corpus/experience_db.txt compare/run_experience_db_python.py experience_db_harness.main
 
-# mcp_skeleton (dispatch core: categories, manifest, ACT TypeError per UB-016, pure analyze handlers).
+# supabase_vector_backend (SupabaseVectorBackend: sticky is_available cache, uuid5 upsert payload shaping & UTF-8 truncation, match_experiences RPC params & query row normalization).
+suite supabase_vector_backend compare/corpus/supabase_vector_backend.txt compare/run_supabase_vector_backend_python.py supabase_vector_backend_harness.main
+
+# mcp_skeleton (full dispatch: categories, manifest, all 9 ACT TypeError per UB-016, all 15 OBSERVE/ANALYZE handlers).
 suite mcp_skeleton compare/corpus/mcp_skeleton.txt compare/run_mcp_skeleton_python.py mcp_skeleton_harness.main
 
 suite mcp_policy compare/corpus/mcp_policy.txt compare/run_mcp_policy_python.py mcp_policy_harness.main

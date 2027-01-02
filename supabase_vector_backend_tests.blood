@@ -1,0 +1,42 @@
+namespace supabase_vector_backend
+
+test "uuid5 and payload shaping" {
+    let emb: Vec<f64> = []
+    emb.push(0.1)
+    emb.push(0.2)
+    let p = build_upsert_payload("42", "hello", emb, "success", "done", "u1")
+    assert p.id == memory.uuid5_dns("exp-42")
+    assert p.agent_id == "00000000-0000-0000-0000-000000000000"
+    assert p.memory_type == "procedural"
+    assert p.collection == "experience"
+    assert p.importance_score == 1.0
+
+    let emb2: Vec<f64> = []
+    let p2 = build_upsert_payload("42", "hi", emb2, "failure", "err", "")
+    assert p2.importance_score == 0.3
+}
+
+test "sticky availability cache" {
+    let b = Backend.new()
+    assert !Backend.is_available(mut b, false, false)
+    assert !Backend.is_available(mut b, true, false)
+
+    let b2 = Backend.new()
+    assert Backend.is_available(mut b2, true, false)
+    assert Backend.is_available(mut b2, false, true)
+}
+
+test "normalize query rows metadata decode and error fallback" {
+    let raw = "[{\"id\":\"r1\",\"content\":\"c1\",\"metadata\":\"{\\\"k\\\":1}\",\"similarity\":0.85},{\"id\":\"r2\",\"metadata\":\"{bad\",\"similarity\":\"0.5\"}]"
+    let v = try { std.json.Value.parse(raw)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let hits = normalize_query_rows(v)
+    assert hits.len() == 2
+    assert hits[0].source == "supabase_pgvector"
+    assert hits[1].similarity == 0.5
+
+    // Non-floatable similarity drops whole result list to [] (upstream outer try/except)
+    let bad = "[{\"id\":\"r1\",\"similarity\":0.9},{\"id\":\"r2\",\"similarity\":null}]"
+    let vb = try { std.json.Value.parse(bad)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let empty_hits = normalize_query_rows(vb)
+    assert empty_hits.len() == 0
+}

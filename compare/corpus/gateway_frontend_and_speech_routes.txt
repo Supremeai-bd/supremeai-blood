@@ -1,0 +1,28 @@
+{"op":"extract_bearer","auth":"BEARER   tok123  ","x_key":"fallback"}
+{"op":"extract_bearer","auth":"Basic abc","x_key":"  xkey-9  "}
+{"op":"require_gh_admin","superadmin_key":"s1","x_superadmin_key":"s1","admin_token_ok":false}
+{"op":"require_gh_admin","superadmin_key":"s1","x_superadmin_key":"s2","admin_token_ok":false}
+{"op":"require_gh_admin","superadmin_key":"","x_superadmin_key":"","admin_token_ok":true}
+{"op":"tts_voice","text":"   ","voice":""}
+{"op":"tts_voice","text":"Hello world","voice":""}
+{"op":"tts_voice","text":"Hello বাংলা!","voice":""}
+{"op":"tts_voice","text":"বাংলা","voice":"bn-BD-NabanitaNeural"}
+{"op":"collect_stt_keys","prefixes":["GROQ_API_KEY","ALT_STT_KEY"],"env":{"GROQ_API_KEY":" 'short', \"gsk_validkey12345\" ","GROQ_API_KEYS":"gsk_validkey12345, gsk_secondkey6789","GROQ_API_KEY_1":"gsk_numbered_0001","GROQ_API_KEY_10":"gsk_numbered_0010","ALT_STT_KEY_2":"alt_valid_key_222"}}
+{"op":"plan_transcribe","audioData":"","raw_groq_env":"","raw_openai_env":"","has_any_stt_keys":true}
+{"op":"plan_transcribe","audioData":"   ","raw_groq_env":"gsk_123456789012","raw_openai_env":"","has_any_stt_keys":true}
+{"op":"plan_transcribe","audioData":"YWJj","raw_groq_env":"","raw_openai_env":"","has_any_stt_keys":false}
+{"op":"plan_transcribe","audioData":"data:audio/mp3;base64, YW Jj\n","mimeType":"audio/mp3; codecs=mp3","language":"BN-bd","has_any_stt_keys":true}
+{"op":"plan_transcribe","audioData":"YWJj","mimeType":"audio/x-m4a","language":"en-US","has_any_stt_keys":true}
+{"op":"plan_transcribe","audioData":"YWJj","mimeType":"application/octet-stream","language":"eng","has_any_stt_keys":true}
+{"op":"trans_reset","max_entries":11}
+{"op":"translate","key":"","target_lang":"bn"}
+{"op":"translate","key":"Hello","target_lang":"EN"}
+{"op":"translate","key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","target_lang":"bn"}
+{"op":"translate","key":"line1\nline2","target_lang":"bn"}
+{"op":"translate","key":"Hello","target_lang":"english"}
+{"op":"translate","key":"settings","target_lang":"bn"}
+{"op":"translate","key":"Hello","target_lang":"es","llm_raw":"  \"Hola\"  "}
+{"op":"translate","key":"Hello","target_lang":"es","llm_raw":"Ignored"}
+{"op":"translate","key":"Poison","target_lang":"fr","llm_raw":"poison"}
+{"op":"translate","key":"Multi","target_lang":"fr","llm_raw":"a\nb"}
+{"op":"translate","key":"World","target_lang":"zh-hans","llm_raw":"世界"}

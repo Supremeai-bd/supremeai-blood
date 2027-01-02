@@ -1,0 +1,172 @@
+/// Parity harness for `openapi_validator` (M54).
+/// Reads JSONL requests from stdin and prints canonical JSON lines to stdout.
+namespace openapi_validator_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn write_json_val(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { .Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_val(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            w.begin_object()
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                w.key(keys.get(i))
+                write_json_val(mut w, values.get(i))
+            }
+            w.end_object()
+        },
+    }
+}
+
+priv fn write_keys(mut w: std.json.Writer, xs: Vec<openapi_validator.OpKey>) {
+    w.begin_array()
+    for i in 0u64..xs.len() {
+        w.begin_array()
+        w.str(xs[i].path)
+        w.str(xs[i].method)
+        w.end_array()
+    }
+    w.end_array()
+}
+
+priv fn handle_line(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+    if op == "operations" {
+        let schema: std.json.Value = match obj_get(req, "schema") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let ops = openapi_validator.extract_operations(schema)
+        w.begin_object()
+        w.key("count")
+        w.i64(ops.len().to_i64())
+        w.key("ops")
+        w.begin_array()
+        for i in 0u64..ops.len() {
+            w.begin_object()
+            w.key("method")
+            w.str(ops[i].method)
+            w.key("operationId")
+            write_json_val(mut w, ops[i].operation_id)
+            w.key("path")
+            w.str(ops[i].path)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "compare" {
+        let live: std.json.Value = match obj_get(req, "live") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let comm: std.json.Value = match obj_get(req, "committed") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let rep = openapi_validator.compare_schemas(live, comm)
+        w.begin_object()
+        w.key("committed_count")
+        w.i64(rep.committed_count.to_i64())
+        w.key("exit_code")
+        w.i64(rep.exit_code)
+        w.key("live_count")
+        w.i64(rep.live_count.to_i64())
+        w.key("min_ops_ok")
+        w.bool(rep.min_ops_ok)
+        w.key("missing")
+        write_keys(mut w, rep.missing)
+        w.key("renamed")
+        write_keys(mut w, rep.renamed)
+        w.key("stale")
+        write_keys(mut w, rep.stale)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(t))
+            out.push("\n")
+        }
+    }
+    out
+}

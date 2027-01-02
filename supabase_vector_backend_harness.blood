@@ -1,0 +1,343 @@
+/// Parity harness for `supabase_vector_backend`.
+/// Reads JSONL requests from stdin and writes one canonical JSON line per request to stdout.
+namespace supabase_vector_backend_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Number { value } => value.text.clone(),
+            .Null | .Bool { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64_vec(v: std.json.Value, key: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Number { value } => {
+                            let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                            out.push(f)
+                        },
+                        .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => out.push(0.0),
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn write_json_sorted(mut w: std.json.Writer, v: std.json.Value) {
+    match v {
+        .Null => w.null(),
+        .Bool { value } => w.bool(value),
+        .Number { value } => {
+            let i_opt: Option<i64> = try { .Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            match i_opt {
+                .Some(n) => w.i64(n),
+                .None => {
+                    let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+                    w.f64(f)
+                },
+            }
+        },
+        .Str { value } => w.str(value),
+        .List { items } => {
+            w.begin_array()
+            for i in 0u64..items.len() {
+                write_json_sorted(mut w, items.get(i))
+            }
+            w.end_array()
+        },
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let idxs: Vec<u64> = []
+            for i in 0u64..n {
+                idxs.push(i)
+            }
+            let a: u64 = 1
+            while a < idxs.len() {
+                let b = a
+                while b > 0 && lex_lt(keys.get(idxs[b]), keys.get(idxs[b - 1])) {
+                    let tmp = idxs[b - 1]
+                    idxs[b - 1] = idxs[b]
+                    idxs[b] = tmp
+                    b = b - 1
+                }
+                a = a + 1
+            }
+            w.begin_object()
+            for j in 0u64..idxs.len() {
+                let k = idxs[j]
+                w.key(keys.get(k))
+                write_json_sorted(mut w, values.get(k))
+            }
+            w.end_object()
+        },
+    }
+}
+
+priv fn round_milli(f: f64) -> i64 {
+    if f >= 0.0 {
+        (f * 1000.0 + 0.5).to_i64()
+    } else {
+        (f * 1000.0 - 0.5).to_i64()
+    }
+}
+
+priv fn handle_line(mut b: supabase_vector_backend.Backend, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+    if op == "new" {
+        supabase_vector_backend.Backend.reset(mut b)
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "is_available" {
+        let cp = get_bool(req, "client_present", false)
+        let ar = get_bool(req, "attr_raises", false)
+        let av = supabase_vector_backend.Backend.is_available(mut b, cp, ar)
+        w.begin_object()
+        w.key("available")
+        w.bool(av)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "upsert" {
+        let cp = get_bool(req, "client_present", true)
+        let ar = get_bool(req, "attr_raises", false)
+        let cr = get_bool(req, "client_raises", false)
+        let exp_id = get_str(req, "exp_id", "")
+        let text = get_str(req, "text", "")
+        let emb = get_f64_vec(req, "embedding")
+        let res = get_str(req, "result", "")
+        let resp = get_str(req, "response_text", "")
+        let uid = get_str(req, "user_id", "")
+        match supabase_vector_backend.Backend.upsert(mut b, cp, ar, cr, exp_id, text, emb, res, resp, uid) {
+            .Skipped => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(false)
+                w.key("payload")
+                w.null()
+                w.end_object()
+            },
+            .Failed => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(false)
+                w.key("payload")
+                w.null()
+                w.end_object()
+            },
+            .Ok(p) => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(true)
+                w.key("payload")
+                w.begin_object()
+                w.key("agent_id")
+                w.str(p.agent_id)
+                w.key("content")
+                w.str(p.content)
+                w.key("embedding_len")
+                w.i64(p.embedding.len().to_i64())
+                w.key("id")
+                w.str(p.id)
+                w.key("importance_milli")
+                w.i64(round_milli(p.importance_score))
+                w.key("memory_type")
+                w.str(p.memory_type)
+                w.key("metadata")
+                w.begin_object()
+                w.key("collection")
+                w.str(p.collection)
+                w.key("exp_id")
+                w.str(p.exp_id)
+                w.key("response")
+                w.str(p.response)
+                w.key("result")
+                w.str(p.result)
+                w.key("user_id")
+                w.str(p.user_id)
+                w.end_object()
+                w.end_object()
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "query" {
+        let cp = get_bool(req, "client_present", true)
+        let ar = get_bool(req, "attr_raises", false)
+        let rr = get_bool(req, "rpc_raises", false)
+        let emb = get_f64_vec(req, "query_embedding")
+        let lim = get_i64(req, "limit", 5)
+        let thr = get_f64(req, "threshold", 0.3)
+        let rdata: std.json.Value = match obj_get(req, "response_data") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let avail = supabase_vector_backend.Backend.is_available(mut b, cp, ar)
+        let hits = if avail && !rr {
+            supabase_vector_backend.normalize_query_rows(rdata)
+        } else {
+            let empty: Vec<supabase_vector_backend.NormalizedHit> = []
+            empty
+        }
+        let params = supabase_vector_backend.build_rpc_params(emb, lim, thr)
+        w.begin_object()
+        w.key("called_rpc")
+        w.bool(avail)
+        w.key("results")
+        w.begin_array()
+        for i in 0u64..hits.len() {
+            w.begin_object()
+            w.key("content")
+            write_json_sorted(mut w, hits[i].content)
+            w.key("id")
+            write_json_sorted(mut w, hits[i].id)
+            w.key("metadata")
+            write_json_sorted(mut w, hits[i].metadata)
+            w.key("similarity_milli")
+            w.i64(round_milli(hits[i].similarity))
+            w.key("source")
+            w.str(hits[i].source)
+            w.end_object()
+        }
+        w.end_array()
+        w.key("rpc_params")
+        if avail {
+            w.begin_object()
+            w.key("embedding_len")
+            w.i64(params.query_embedding.len().to_i64())
+            w.key("filter_collection")
+            w.str(params.filter_collection)
+            w.key("match_count")
+            w.i64(params.match_count)
+            w.key("match_threshold_milli")
+            w.i64(round_milli(params.match_threshold))
+            w.key("rpc_name")
+            w.str(params.rpc_name)
+            w.end_object()
+        } else {
+            w.null()
+        }
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let b = supabase_vector_backend.Backend.new()
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut b, t))
+            out.push("\n")
+        }
+    }
+    out
+}

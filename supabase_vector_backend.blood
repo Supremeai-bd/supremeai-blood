@@ -1,0 +1,320 @@
+/// Port of `apps/core/adaptive_engine/supabase_vector_backend.py` (supremeai @ 9d5065c).
+///
+/// Covers 100% of the pure and stateful backend logic:
+/// - `COLLECTION_NAME = "experience"`
+/// - `is_available` sticky cache (`self._available`): once computed (`true` or `false`),
+///   subsequent reads return the cached boolean without re-inspecting the client
+///   (and any exception during attribute lookup caches `false`).
+/// - `upsert` payload shaping:
+///   - `id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"exp-{exp_id}"))` via `memory.uuid5_dns`
+///   - `agent_id = "00000000-0000-0000-0000-000000000000"`
+///   - `memory_type = "procedural"`
+///   - `content = text[:8000]` (Unicode code-point slice)
+///   - `metadata = {collection, exp_id, result, response: response_text[:1000], user_id}`
+///   - `importance_score = 1.0 if result == "success" else 0.3`
+///   - returns `false` when unavailable or client raises; `true` on success.
+/// - `query` RPC parameter shaping and row normalization:
+///   - RPC `"match_experiences"` with `{query_embedding, match_count, match_threshold, filter_collection}`
+///   - empty/null `response.data` -> `[]`
+///   - per-row normalization: `metadata` string decoded with `json.loads` (fallback `{}` on bad JSON);
+///     non-string `metadata` kept as-is (missing defaults to `{}`); `similarity` coerced via `float(...)`
+///     (missing defaults to `0.0`); `source = "supabase_pgvector"`.
+///   - any exception (client error OR `float(...)` failure on any row, e.g. `similarity: null` or non-numeric string)
+///     is caught and drops the entire result list to `[]`.
+namespace supabase_vector_backend
+
+pub fn collection_name() -> str {
+    "experience"
+}
+
+pub fn placeholder_agent_id() -> str {
+    "00000000-0000-0000-0000-000000000000"
+}
+
+/// Slice a UTF-8 string to at most `max_chars` Unicode scalar values (matches Python `s[:max_chars]`).
+pub fn slice_chars(s: str, max_chars: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for ch in s.chars() {
+        if n >= max_chars {
+            break
+        }
+        std.text.push_char(mut out, ch)
+        n = n + 1
+    }
+    out
+}
+
+/// Deterministic row UUID: `str(uuid.uuid5(uuid.NAMESPACE_DNS, f"exp-{exp_id}"))`.
+pub fn experience_row_id(exp_id: str) -> str {
+    memory.uuid5_dns("exp-${exp_id}")
+}
+
+/// Sticky availability cache mirroring `SupabaseVectorBackend._available`.
+pub struct Backend {
+    pub cached: Option<bool>,
+}
+
+pub fn Backend.new() -> Backend {
+    Backend { cached: .None }
+}
+
+pub fn Backend.reset(mut b: Backend) {
+    b.cached = .None
+}
+
+/// Evaluate `is_available`. `client_present` is `bool(client)`; `attr_raises` models an exception
+/// raised by `getattr(self.supabase_db, "client", None)`.
+pub fn Backend.is_available(mut b: Backend, client_present: bool, attr_raises: bool) -> bool {
+    match b.cached {
+        .Some(v) => v,
+        .None => {
+            let res = if attr_raises { false } else { client_present }
+            b.cached = .Some(res)
+            res
+        },
+    }
+}
+
+/// Shaped row payload sent to `client.table("ai_memory").upsert(payload).execute()`.
+pub struct UpsertPayload {
+    pub id: str,
+    pub agent_id: str,
+    pub memory_type: str,
+    pub content: str,
+    pub embedding: Vec<f64>,
+    pub collection: str,
+    pub exp_id: str,
+    pub result: str,
+    pub response: str,
+    pub user_id: str,
+    pub importance_score: f64,
+}
+
+/// Build the exact upsert row payload.
+pub fn build_upsert_payload(
+    exp_id: str,
+    text: str,
+    embedding: Vec<f64>,
+    result: str,
+    response_text: str,
+    user_id: str,
+) -> UpsertPayload {
+    let score: f64 = if result == "success" { 1.0 } else { 0.3 }
+    UpsertPayload {
+        id: experience_row_id(exp_id),
+        agent_id: placeholder_agent_id(),
+        memory_type: "procedural",
+        content: slice_chars(text, 8000),
+        embedding: embedding.clone(),
+        collection: collection_name(),
+        exp_id: exp_id.clone(),
+        result: result.clone(),
+        response: slice_chars(response_text, 1000),
+        user_id: user_id.clone(),
+        importance_score: score,
+    }
+}
+
+/// Outcome of `SupabaseVectorBackend.upsert(...)`.
+pub enum UpsertOutcome {
+    Skipped,
+    Failed,
+    Ok(UpsertPayload),
+}
+
+pub fn Backend.upsert(
+    mut b: Backend,
+    client_present: bool,
+    attr_raises: bool,
+    client_raises: bool,
+    exp_id: str,
+    text: str,
+    embedding: Vec<f64>,
+    result: str,
+    response_text: str,
+    user_id: str,
+) -> UpsertOutcome {
+    if !Backend.is_available(mut b, client_present, attr_raises) {
+        return .Skipped
+    }
+    if client_raises {
+        return .Failed
+    }
+    .Ok(build_upsert_payload(exp_id, text, embedding, result, response_text, user_id))
+}
+
+/// RPC call parameters for `client.rpc("match_experiences", params)`.
+pub struct RpcParams {
+    pub rpc_name: str,
+    pub query_embedding: Vec<f64>,
+    pub match_count: i64,
+    pub match_threshold: f64,
+    pub filter_collection: str,
+}
+
+pub fn build_rpc_params(query_embedding: Vec<f64>, limit: i64, threshold: f64) -> RpcParams {
+    RpcParams {
+        rpc_name: "match_experiences",
+        query_embedding: query_embedding.clone(),
+        match_count: limit,
+        match_threshold: threshold,
+        filter_collection: collection_name(),
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn empty_json_obj() -> std.json.Value {
+    let po: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse("{}")?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match move po {
+        .Some(v) => move v,
+        .None => .Null,
+    }
+}
+
+/// Parse Python `float(val)` semantics for JSON values:
+/// - Number -> f64
+/// - Bool -> 1.0 / 0.0 (Python `bool` subclasses `int`)
+/// - Str -> trimmed float literal (matches Python `float(" 0.75 ")`), fails if invalid
+/// - Null / List / Object -> error (Python raises `TypeError`)
+priv fn py_float_value(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { value } => {
+            try {
+                .Some(std.num.parse_f64(value.text)?)
+            } catch {
+                std.Malformed { .. } => .None,
+            }
+        },
+        .Bool { value } => .Some(if value { 1.0 } else { 0.0 }),
+        .Str { value } => {
+            let t = value.trim()
+            if t == "" {
+                return .None
+            }
+            try {
+                .Some(std.num.parse_f64(t)?)
+            } catch {
+                std.Malformed { .. } => .None,
+            }
+        },
+        .Null | .List { .. } | .Object { .. } => .None,
+    }
+}
+
+/// One normalized hit returned by `SupabaseVectorBackend.query(...)`.
+pub struct NormalizedHit {
+    pub id: std.json.Value,
+    pub content: std.json.Value,
+    pub metadata: std.json.Value,
+    pub similarity: f64,
+    pub source: str,
+}
+
+/// Normalize `response.data` from `match_experiences` RPC.
+/// Returns `[]` if `data` is not a non-empty JSON list or if any row raises an error
+/// (e.g. non-object row or non-floatable `similarity`), matching the outer `try / except Exception: return []`.
+pub fn normalize_query_rows(data: std.json.Value) -> Vec<NormalizedHit> {
+    let out: Vec<NormalizedHit> = []
+    match data {
+        .List { items } => {
+            if items.len() == 0 {
+                return out
+            }
+            for i in 0u64..items.len() {
+                let row = items.get(i)
+                match row {
+                    .Object { .. } => {},
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+                        let empty: Vec<NormalizedHit> = []
+                        return empty
+                    },
+                }
+                let meta_val = match obj_get(row, "metadata") {
+                    .None => empty_json_obj(),
+                    .Some(mv) => match mv {
+                        .Str { value } => {
+                            let parsed: Option<std.json.Value> = try {
+                                .Some(std.json.Value.parse(value)?)
+                            } catch {
+                                std.json.Bad { .. } => .None,
+                            }
+                            match move parsed {
+                                .Some(pv) => move pv,
+                                .None => empty_json_obj(),
+                            }
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => mv.clone(),
+                    },
+                }
+                let sim_opt: Option<f64> = match obj_get(row, "similarity") {
+                    .None => .Some(0.0),
+                    .Some(sv) => py_float_value(sv),
+                }
+                let sim: f64 = match sim_opt {
+                    .Some(f) => f,
+                    .None => {
+                        let empty: Vec<NormalizedHit> = []
+                        return empty
+                    },
+                }
+                let id_val: std.json.Value = match obj_get(row, "id") {
+                    .Some(iv) => iv.clone(),
+                    .None => std.json.Value.Null,
+                }
+                let content_val: std.json.Value = match obj_get(row, "content") {
+                    .Some(cv) => cv.clone(),
+                    .None => std.json.Value.Str { value: "" },
+                }
+                out.push(NormalizedHit {
+                    id: move id_val,
+                    content: move content_val,
+                    metadata: move meta_val,
+                    similarity: sim,
+                    source: "supabase_pgvector",
+                })
+            }
+            out
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => out,
+    }
+}
+
+/// Full `SupabaseVectorBackend.query(...)` behavior including availability check and error fallback.
+pub fn Backend.query(
+    mut b: Backend,
+    client_present: bool,
+    attr_raises: bool,
+    rpc_raises: bool,
+    response_data: std.json.Value,
+) -> Vec<NormalizedHit> {
+    if !Backend.is_available(mut b, client_present, attr_raises) {
+        let empty: Vec<NormalizedHit> = []
+        return empty
+    }
+    if rpc_raises {
+        let empty: Vec<NormalizedHit> = []
+        return empty
+    }
+    normalize_query_rows(response_data)
+}

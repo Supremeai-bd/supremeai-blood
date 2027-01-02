@@ -1,0 +1,522 @@
+/// Port of all remaining 12 route modules under `apps/gateway/service/` (supremeai @ 9d5065c):
+/// `auth_routes.py`, `config_layer_routes.py`, `conversation_routes.py`,
+/// `model_binding_routes.py`, `model_routes.py`, `openai_parity_routes.py`,
+/// `personal_memory_routes.py`, `preference_routes.py`, `preference_stream_routes.py`,
+/// `admin_squad_routes.py`, `agent_proxy_routes.py`, `workspace_log_routes.py`.
+namespace gateway_api_routes
+
+priv fn is_lower_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+priv fn is_any_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8) || (b >= 65u8 && b <= 70u8)
+}
+
+priv fn slice_bytes(s: str, start: u64, end: u64) -> str {
+    let bs: [u8] = s
+    let buf = std.bytes.Bytes.new()
+    let i = start
+    while i < end && i < bs.len() {
+        buf.push_byte(bs[i])
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for ch in s.chars() {
+        let _ = ch
+        n = n + 1
+    }
+    n
+}
+
+priv fn capitalize_py(s: str) -> str {
+    if s == "" { return "" }
+    let out = ""
+    let first = true
+    for ch in s.chars() {
+        let piece = ""
+        std.text.push_char(mut piece, ch)
+        if first {
+            out.push(piece.upper())
+            first = false
+        } else {
+            out.push(piece.lower())
+        }
+    }
+    out
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn json_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+            f != 0.0
+        },
+        .Str { value } => value != "",
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_simple(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } => "[]",
+        .Object { .. } => "{}",
+    }
+}
+
+// ========================================================================= //
+// 1. auth_routes.py: _canonical_user_id, register validation, auth/me, logout
+// ========================================================================= //
+
+pub fn canonical_user_id(client: str) -> str {
+    let bs: [u8] = client
+    // Match r"usr-(usr-[a-f0-9]{12})" -> len 20
+    if bs.len() == 20 && client.starts_with("usr-usr-") {
+        let ok = true
+        for i in 8u64..20u64 { if !is_lower_hex(bs[i]) { ok = false; break } }
+        if ok { return slice_bytes(client, 4, 20) }
+    }
+    // Match r"usr-([a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12})" -> len 40
+    if bs.len() == 40 && client.starts_with("usr-") {
+        let ok = bs[12] == 45u8 && bs[17] == 45u8 && bs[22] == 45u8 && bs[27] == 45u8
+        if ok {
+            for i in 4u64..40u64 {
+                if i != 12 && i != 17 && i != 22 && i != 27 {
+                    if !is_any_hex(bs[i]) { ok = false; break }
+                }
+            }
+        }
+        if ok { return slice_bytes(client, 4, 40).lower() }
+    }
+    if client.starts_with("usr-") {
+        return client.clone()
+    }
+    "usr-${client}"
+}
+
+pub struct RegisterCheck {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub email: str,
+    pub name: str,
+}
+
+priv fn before_at(s: str) -> str {
+    let bs: [u8] = s
+    for i in 0u64..bs.len() {
+        if bs[i] == 64u8 { return slice_bytes(s, 0, i) }
+    }
+    s.clone()
+}
+
+pub fn validate_register_input(email_raw: str, username_raw: str, password: str, name_raw: str) -> RegisterCheck {
+    let raw_em = if email_raw != "" { email_raw.clone() } else { username_raw.clone() }
+    let email = raw_em.trim().lower()
+    let nm = name_raw.trim()
+    let eff_name = if nm != "" {
+        nm
+    } else if email.contains("@") {
+        capitalize_py(before_at(email))
+    } else {
+        "User"
+    }
+    if email == "" || !email.contains("@") {
+        return RegisterCheck { ok: false, status_code: 400, detail: "Valid email address is required", email: "", name: "" }
+    }
+    if char_len(password) < 6 {
+        return RegisterCheck { ok: false, status_code: 400, detail: "Password must be at least 6 characters", email: "", name: "" }
+    }
+    RegisterCheck { ok: true, status_code: 200, detail: "", email: email, name: eff_name }
+}
+
+pub struct AuthMeProfile {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub user_id: str,
+    pub email: str,
+    pub name: str,
+    pub role: str,
+}
+
+priv fn str_in_vec(xs: Vec<str>, needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] { return ab[i] < bb[i] }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn min_str(xs: Vec<str>) -> str {
+    if xs.len() == 0 { return "" }
+    let best = xs[0].clone()
+    for i in 1u64..xs.len() {
+        if lex_lt(xs[i], best) { best = xs[i].clone() }
+    }
+    best
+}
+
+pub fn resolve_auth_me_profile(
+    client_raw: str,
+    quota: str,
+    authorized_admin_emails: Vec<str>,
+    admin_login_email: str,
+    stored_email: str,
+    stored_name: str,
+) -> AuthMeProfile {
+    let client = if client_raw != "" { client_raw.clone() } else { "user" }
+    if client == "api-key" {
+        return AuthMeProfile {
+            ok: false, status_code: 401, detail: "API keys are not user sessions",
+            user_id: "", email: "", name: "", role: "",
+        }
+    }
+    let is_admin = client == "studio-admin"
+        || client == "admin"
+        || client == "usr-admin-primary"
+        || quota == "unlimited"
+        || str_in_vec(authorized_admin_emails, client.lower())
+    if is_admin {
+        let env_em = admin_login_email.trim().lower()
+        let em = if env_em != "" { env_em } else { min_str(authorized_admin_emails) }
+        return AuthMeProfile {
+            ok: true, status_code: 200, detail: "",
+            user_id: "usr-admin-primary", email: em, name: "SupremeAI Admin", role: "admin",
+        }
+    }
+    let uid = canonical_user_id(client)
+    let nm = if stored_name != "" {
+        stored_name.clone()
+    } else {
+        let bare = if uid.starts_with("usr-") {
+            let ub: [u8] = uid
+            slice_bytes(uid, 4, ub.len())
+        } else {
+            uid.clone()
+        }
+        let cap = capitalize_py(bare)
+        if cap != "" { cap } else { "User" }
+    }
+    AuthMeProfile {
+        ok: true, status_code: 200, detail: "",
+        user_id: uid, email: stored_email.clone(), name: nm, role: "user",
+    }
+}
+
+pub fn logout_claims_valid(has_claims: bool, has_exp: bool, client: str, entropy: str) -> bool {
+    if !has_claims || !has_exp || entropy == "" { return false }
+    client == "admin"
+        || client == "studio-admin"
+        || client == "usr-admin-primary"
+        || client.starts_with("usr-")
+}
+
+// ========================================================================= //
+// 2. config_layer_routes.py: ALLOWED_DYNAMIC_CONFIG_KEYS & L3 overrides
+// ========================================================================= //
+
+pub fn is_allowed_dynamic_config_key(k: str) -> bool {
+    k == "max_context_tokens"
+        || k == "request_timeout_seconds"
+        || k == "default_model"
+        || k == "rate_limit_per_minute"
+        || k == "SUPREMEAI_AGENT_TOOLS"
+        || k == "SUPREMEAI_TOOL_FLEET"
+        || k == "SUPREMEAI_MEMORY_GRAPH"
+}
+
+pub struct L3Entry {
+    pub k: str,
+    pub v: std.json.Value,
+}
+
+pub struct ConfigLayersState {
+    pub l3: Vec<L3Entry>,
+}
+
+pub fn ConfigLayersState.new() -> ConfigLayersState {
+    let xs: Vec<L3Entry> = []
+    ConfigLayersState { l3: xs }
+}
+
+pub fn ConfigLayersState.reset(mut s: ConfigLayersState) {
+    let xs: Vec<L3Entry> = []
+    s.l3 = xs
+}
+
+pub struct L3SetOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub key: str,
+}
+
+pub fn ConfigLayersState.set_override(mut s: ConfigLayersState, key_raw: str, value: std.json.Value) -> L3SetOutcome {
+    let clean = key_raw.trim()
+    if clean == "" {
+        return L3SetOutcome { ok: false, status_code: 400, detail: "Configuration key is required", key: "" }
+    }
+    if !is_allowed_dynamic_config_key(clean) {
+        return L3SetOutcome {
+            ok: false, status_code: 400,
+            detail: "Configuration key is not in the allowed dynamic override list",
+            key: "",
+        }
+    }
+    let is_scalar = match value {
+        .Str { .. } | .Number { .. } | .Bool { .. } => true,
+        .Null | .List { .. } | .Object { .. } => false,
+    }
+    if !is_scalar {
+        return L3SetOutcome {
+            ok: false, status_code: 400,
+            detail: "Override value must be a scalar primitive",
+            key: "",
+        }
+    }
+    for i in 0u64..s.l3.len() {
+        if s.l3[i].k == clean {
+            s.l3[i] = L3Entry { k: clean.clone(), v: value.clone() }
+            return L3SetOutcome { ok: true, status_code: 200, detail: "", key: clean }
+        }
+    }
+    s.l3.push(L3Entry { k: clean.clone(), v: value.clone() })
+    L3SetOutcome { ok: true, status_code: 200, detail: "", key: clean }
+}
+
+pub fn ConfigLayersState.delete_override(mut s: ConfigLayersState, key: str) -> bool {
+    let next: Vec<L3Entry> = []
+    let existed = false
+    for i in 0u64..s.l3.len() {
+        if s.l3[i].k == key {
+            existed = true
+        } else {
+            next.push(s.l3[i].clone())
+        }
+    }
+    s.l3 = next
+    existed
+}
+
+// ========================================================================= //
+// 3. conversation, model_binding, model_routes, openai_parity, personal_memory,
+//    preference_routes, preference_stream, admin_squad, agent_proxy, workspace
+// ========================================================================= //
+
+pub struct AppendMsgCheck {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub role: str,
+    pub content: str,
+}
+
+pub fn validate_append_message(role_raw: str, content_v: std.json.Value) -> AppendMsgCheck {
+    let role = if role_raw != "" { role_raw.clone() } else { "user" }
+    match content_v {
+        .Null => AppendMsgCheck { ok: false, status_code: 400, detail: "Message content is required", role: "", content: "" },
+        .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+            let cs = py_str_simple(content_v)
+            if cs.trim() == "" {
+                return AppendMsgCheck { ok: false, status_code: 400, detail: "Message content is required", role: "", content: "" }
+            }
+            AppendMsgCheck { ok: true, status_code: 200, detail: "", role: role, content: cs }
+        },
+    }
+}
+
+pub fn require_superadmin_exact(superadmin_key: str, x_superadmin_key: str) -> bool {
+    superadmin_key != "" && x_superadmin_key == superadmin_key
+}
+
+pub fn model_bindings_ui_allowed(superadmin_key: str, x_superadmin_key: str) -> bool {
+    !(superadmin_key != "" && x_superadmin_key != "" && x_superadmin_key != superadmin_key)
+}
+
+pub struct BindingPutCheck {
+    pub ok: bool,
+    pub status_code: i64,
+    pub scope: str,
+    pub label: str,
+    pub detail: str,
+}
+
+pub fn check_binding_put_key(path_key: str, has_scope: bool, body_scope: str, has_label: bool, body_label: str) -> BindingPutCheck {
+    let def_scope = "provider"
+    let def_label = ""
+    let bs: [u8] = path_key
+    for i in 0u64..bs.len() {
+        if bs[i] == 58u8 {
+            def_scope = slice_bytes(path_key, 0, i)
+            def_label = slice_bytes(path_key, i + 1, bs.len())
+            break
+        }
+    }
+    let scope = if has_scope { body_scope.clone() } else { def_scope }
+    let label = if has_label { body_label.clone() } else { def_label }
+    let computed = "${scope}:${label}"
+    if computed != path_key {
+        return BindingPutCheck {
+            ok: false, status_code: 400, scope: scope, label: label,
+            detail: "binding_key mismatch: path '${path_key}' vs payload '${computed}'",
+        }
+    }
+    BindingPutCheck { ok: true, status_code: 200, scope: scope, label: label, detail: "" }
+}
+
+pub fn slot_cooldown_remaining_s(cooldown_until: f64, now: f64) -> i64 {
+    let diff = (cooldown_until - now).to_i64()
+    if diff > 0 { diff } else { 0 }
+}
+
+pub struct VirtualModelInfo {
+    pub id: str,
+    pub healthy_keys: i64,
+}
+
+pub fn virtual_models_catalog(healthy_total: i64) -> Vec<VirtualModelInfo> {
+    let out: Vec<VirtualModelInfo> = []
+    out.push(VirtualModelInfo { id: "supreme-core", healthy_keys: healthy_total + 1 })
+    out.push(VirtualModelInfo { id: "supreme-spark", healthy_keys: healthy_total + 1 })
+    out.push(VirtualModelInfo { id: "supreme-reason", healthy_keys: healthy_total + 1 })
+    out.push(VirtualModelInfo { id: "supreme-deep", healthy_keys: healthy_total + 1 })
+    out.push(VirtualModelInfo { id: "supremeai-web", healthy_keys: 1 })
+    out.push(VirtualModelInfo { id: "supremeai-api", healthy_keys: healthy_total })
+    out.push(VirtualModelInfo { id: "supremeai-webhook", healthy_keys: 1 })
+    out.push(VirtualModelInfo { id: "supremeai-turbo", healthy_keys: 1 })
+    out.push(VirtualModelInfo { id: "auto", healthy_keys: healthy_total + 1 })
+    out
+}
+
+pub struct StreamAliasPlan {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub model: str,
+    pub stream: bool,
+    pub msg_count: i64,
+    pub first_content: str,
+}
+
+pub fn normalize_stream_chat_alias(raw_body: std.json.Value) -> StreamAliasPlan {
+    match raw_body {
+        .Object { .. } => {
+            let model = match obj_get(raw_body, "model") {
+                .Some(v) => py_str_simple(v),
+                .None => "auto",
+            }
+            let has_msgs = match obj_get(raw_body, "messages") {
+                .Some(v) => json_truthy(v),
+                .None => false,
+            }
+            if has_msgs {
+                let cnt: i64 = match obj_get(raw_body, "messages") {
+                    .Some(mv) => match mv { .List { items } => items.len().to_i64(), .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => 0 },
+                    .None => 0,
+                }
+                return StreamAliasPlan { ok: true, status_code: 200, detail: "", model: model, stream: true, msg_count: cnt, first_content: "" }
+            }
+            match obj_get(raw_body, "message") {
+                .Some(m) => StreamAliasPlan { ok: true, status_code: 200, detail: "", model: model, stream: true, msg_count: 1, first_content: py_str_simple(m) },
+                .None => StreamAliasPlan { ok: true, status_code: 200, detail: "", model: model, stream: true, msg_count: 0, first_content: "" },
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+            StreamAliasPlan { ok: false, status_code: 400, detail: "Invalid request body", model: "", stream: false, msg_count: 0, first_content: "" }
+        },
+    }
+}
+
+pub fn personal_memory_consent_valid(enabled: bool, policy_version: str) -> bool {
+    !(enabled && policy_version != "personal-memory-v1")
+}
+
+pub fn redact_telemetry_keys(keys: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..keys.len() {
+        let k = keys[i].clone()
+        if k != "providers" && k != "keys" && k != "key_details" && k != "per_provider" {
+            out.push(k)
+        }
+    }
+    out
+}
+
+pub struct SseGateOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+}
+
+pub fn check_sse_pref_stream(authed: bool, caller_id: str, path_user_id: str, active_count: i64, max_per_user: i64) -> SseGateOutcome {
+    if !authed {
+        return SseGateOutcome { ok: false, status_code: 401, detail: "Unauthorized: valid X-SupremeAI-Key / Bearer token required" }
+    }
+    if caller_id == "anonymous" || caller_id != path_user_id {
+        return SseGateOutcome { ok: false, status_code: 403, detail: "Forbidden: cannot stream another user's preferences" }
+    }
+    if active_count >= max_per_user {
+        return SseGateOutcome { ok: false, status_code: 429, detail: "Too many SSE connections for user (max ${max_per_user})" }
+    }
+    SseGateOutcome { ok: true, status_code: 200, detail: "" }
+}
+
+pub struct AgentStreamOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+}
+
+pub fn classify_agent_stream(has_base: bool, http_error_name: str, upstream_status: i64, err_detail: str) -> AgentStreamOutcome {
+    if !has_base {
+        return AgentStreamOutcome { ok: false, status_code: 503, detail: "agent stream unavailable: CORE_API_URL is not configured" }
+    }
+    if http_error_name != "" {
+        return AgentStreamOutcome { ok: false, status_code: 503, detail: "core API unreachable for agent stream (${http_error_name})" }
+    }
+    if upstream_status >= 500 {
+        return AgentStreamOutcome { ok: false, status_code: 502, detail: "core API failed while streaming the agent turn" }
+    }
+    if upstream_status >= 400 {
+        return AgentStreamOutcome { ok: false, status_code: upstream_status, detail: err_detail.clone() }
+    }
+    AgentStreamOutcome { ok: true, status_code: 200, detail: "" }
+}

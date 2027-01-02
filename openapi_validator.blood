@@ -1,0 +1,323 @@
+/// Port of `apps/gateway/scripts/validate_gateway_openapi.py` (supremeai @ 9d5065c).
+///
+/// Covers 100% of the pure OpenAPI operation-extraction and parity-comparison logic:
+/// - `METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}`
+/// - `operations(schema)`: extracts `(path, METHOD_UPPER) -> operationId` (arbitrary JSON value or null)
+///   for every method key whose lowercased ASCII name is in `METHODS` and whose value is a JSON object.
+///   Duplicate case-variant methods in the same path item follow Python dict overwrite order (last wins).
+/// - `compare_schemas(live, committed)`: computes sorted `(path, method)` lists for `missing`
+///   (`live - committed`), `stale` (`committed - live`), and `renamed` (intersection where
+///   `live_op_id != committed_op_id`), plus `min_ops_ok` (`len(live_ops) >= 50`) and exit status (`0` or `1`).
+namespace openapi_validator
+
+pub struct OperationEntry {
+    pub path: str,
+    pub method: str,
+    pub operation_id: std.json.Value,
+}
+
+pub struct OpKey {
+    pub path: str,
+    pub method: str,
+}
+
+pub struct ParityReport {
+    pub live_count: u64,
+    pub committed_count: u64,
+    pub missing: Vec<OpKey>,
+    pub stale: Vec<OpKey>,
+    pub renamed: Vec<OpKey>,
+    pub min_ops_ok: bool,
+    pub exit_code: i64,
+}
+
+priv fn is_http_method(m_lower: str) -> bool {
+    m_lower == "get"
+        || m_lower == "post"
+        || m_lower == "put"
+        || m_lower == "patch"
+        || m_lower == "delete"
+        || m_lower == "head"
+        || m_lower == "options"
+        || m_lower == "trace"
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] {
+            return ab[i] < bb[i]
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn key_lt(a_path: str, a_method: str, b_path: str, b_method: str) -> bool {
+    if a_path != b_path {
+        return lex_lt(a_path, b_path)
+    }
+    lex_lt(a_method, b_method)
+}
+
+/// Deep JSON equality matching Python `==` on decoded JSON values (note: in Python `True == 1`
+/// and `False == 0`, and `1 == 1.0`, whereas `operationId` values are typically str or None).
+priv fn json_eq(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Null => match b {
+            .Null => true,
+            .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .Bool { value } => {
+            let av = value
+            match b {
+                .Bool { value } => av == value,
+                .Number { value } => {
+                    let f_opt: Option<f64> = try { .Some(std.num.parse_f64(value.text)?) } catch { std.Malformed { .. } => .None }
+                    match f_opt {
+                        .Some(f) => if av { f == 1.0 } else { f == 0.0 },
+                        .None => false,
+                    }
+                },
+                .Null | .Str { .. } | .List { .. } | .Object { .. } => false,
+            }
+        },
+        .Number { value } => {
+            let af_opt: Option<f64> = try { .Some(std.num.parse_f64(value.text)?) } catch { std.Malformed { .. } => .None }
+            match b {
+                .Number { value } => {
+                    let bf_opt: Option<f64> = try { .Some(std.num.parse_f64(value.text)?) } catch { std.Malformed { .. } => .None }
+                    match af_opt {
+                        .Some(af) => match bf_opt {
+                            .Some(bf) => af == bf,
+                            .None => false,
+                        },
+                        .None => false,
+                    }
+                },
+                .Bool { value } => match af_opt {
+                    .Some(af) => if value { af == 1.0 } else { af == 0.0 },
+                    .None => false,
+                },
+                .Null | .Str { .. } | .List { .. } | .Object { .. } => false,
+            }
+        },
+        .Str { value } => {
+            let av = value.clone()
+            match b {
+                .Str { value } => av == value,
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+            }
+        },
+        .List { items } => {
+            let alen = items.len()
+            match b {
+                .List { items: bitems } => {
+                    if alen != bitems.len() {
+                        return false
+                    }
+                    for i in 0u64..alen {
+                        if !json_eq(items.get(i), bitems.get(i)) {
+                            return false
+                        }
+                    }
+                    true
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+            }
+        },
+        .Object { keys, values } => {
+            let an = if keys.len() < values.len() { keys.len() } else { values.len() }
+            match b {
+                .Object { keys: bkeys, values: bvalues } => {
+                    let bn = if bkeys.len() < bvalues.len() { bkeys.len() } else { bvalues.len() }
+                    if an != bn {
+                        return false
+                    }
+                    for i in 0u64..an {
+                        let k = keys.get(i)
+                        match obj_get(b, k) {
+                            .Some(bv) => {
+                                if !json_eq(values.get(i), bv) {
+                                    return false
+                                }
+                            },
+                            .None => return false,
+                        }
+                    }
+                    true
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false,
+            }
+        },
+    }
+}
+
+priv fn find_op(ops: Vec<OperationEntry>, path: str, method: str) -> Option<u64> {
+    for i in 0u64..ops.len() {
+        if ops[i].path == path && ops[i].method == method {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn sort_ops(move xs: Vec<OperationEntry>) -> Vec<OperationEntry> {
+    let out: Vec<OperationEntry> = []
+    for x in move xs {
+        out.push(move x)
+    }
+    let i: u64 = 1
+    while i < out.len() {
+        let j = i
+        while j > 0 && key_lt(out[j].path, out[j].method, out[j - 1].path, out[j - 1].method) {
+            let tmp = out[j - 1].clone()
+            out[j - 1] = out[j].clone()
+            out[j] = tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn sort_keys(move xs: Vec<OpKey>) -> Vec<OpKey> {
+    let out: Vec<OpKey> = []
+    for x in move xs {
+        out.push(move x)
+    }
+    let i: u64 = 1
+    while i < out.len() {
+        let j = i
+        while j > 0 && key_lt(out[j].path, out[j].method, out[j - 1].path, out[j - 1].method) {
+            let tmp = out[j - 1].clone()
+            out[j - 1] = out[j].clone()
+            out[j] = tmp
+            j = j - 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+/// Port of `operations(schema)` returning sorted unique `(path, METHOD_UPPER) -> operationId`.
+pub fn extract_operations(schema: std.json.Value) -> Vec<OperationEntry> {
+    let out: Vec<OperationEntry> = []
+    let paths_val = match obj_get(schema, "paths") {
+        .Some(v) => v,
+        .None => return out,
+    }
+    match paths_val {
+        .Object { keys: path_keys, values: path_vals } => {
+            let pn = if path_keys.len() < path_vals.len() { path_keys.len() } else { path_vals.len() }
+            for pi in 0u64..pn {
+                let path = path_keys.get(pi)
+                let item = path_vals.get(pi)
+                match item {
+                    .Object { keys: m_keys, values: m_vals } => {
+                        let mn = if m_keys.len() < m_vals.len() { m_keys.len() } else { m_vals.len() }
+                        for mi in 0u64..mn {
+                            let method_raw = m_keys.get(mi)
+                            let m_lower = method_raw.lower()
+                            let op_val = m_vals.get(mi)
+                            if is_http_method(m_lower) {
+                                match op_val {
+                                    .Object { .. } => {
+                                        let m_upper = method_raw.upper()
+                                        let op_id: std.json.Value = match obj_get(op_val, "operationId") {
+                                            .Some(ov) => ov.clone(),
+                                            .None => std.json.Value.Null,
+                                        }
+                                        match find_op(out, path, m_upper) {
+                                            .Some(idx) => {
+                                                out[idx] = OperationEntry {
+                                                    path: path.clone(),
+                                                    method: m_upper,
+                                                    operation_id: move op_id,
+                                                }
+                                            },
+                                            .None => {
+                                                out.push(OperationEntry {
+                                                    path: path.clone(),
+                                                    method: m_upper,
+                                                    operation_id: move op_id,
+                                                })
+                                            },
+                                        }
+                                    },
+                                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+                                }
+                            }
+                        }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    sort_ops(move out)
+}
+
+/// Port of `compare_with_committed(live, committed)` plus `main()`'s `< 50` operation guard.
+pub fn compare_schemas(live: std.json.Value, committed: std.json.Value) -> ParityReport {
+    let live_ops = extract_operations(live)
+    let comm_ops = extract_operations(committed)
+    let missing: Vec<OpKey> = []
+    let stale: Vec<OpKey> = []
+    let renamed: Vec<OpKey> = []
+
+    for i in 0u64..live_ops.len() {
+        let lp = live_ops[i].path.clone()
+        let lm = live_ops[i].method.clone()
+        match find_op(comm_ops, lp, lm) {
+            .None => missing.push(OpKey { path: lp, method: lm }),
+            .Some(ci) => {
+                if !json_eq(live_ops[i].operation_id, comm_ops[ci].operation_id) {
+                    renamed.push(OpKey { path: lp, method: lm })
+                }
+            },
+        }
+    }
+    for j in 0u64..comm_ops.len() {
+        let cp = comm_ops[j].path.clone()
+        let cm = comm_ops[j].method.clone()
+        if find_op(live_ops, cp, cm) is .None {
+            stale.push(OpKey { path: cp, method: cm })
+        }
+    }
+
+    let s_missing = sort_keys(move missing)
+    let s_stale = sort_keys(move stale)
+    let s_renamed = sort_keys(move renamed)
+    let exit_code: i64 = if s_missing.len() > 0 || s_stale.len() > 0 || s_renamed.len() > 0 { 1 } else { 0 }
+    let min_ops_ok = live_ops.len() >= 50
+
+    ParityReport {
+        live_count: live_ops.len(),
+        committed_count: comm_ops.len(),
+        missing: move s_missing,
+        stale: move s_stale,
+        renamed: move s_renamed,
+        min_ops_ok: min_ops_ok,
+        exit_code: exit_code,
+    }
+}

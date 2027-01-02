@@ -1,0 +1,402 @@
+/// Parity harness for `web_session_provider` (M52).
+/// Reads JSONL requests from stdin and prints canonical JSON lines to stdout.
+namespace web_session_provider_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn round_milli(f: f64) -> i64 {
+    if f >= 0.0 {
+        (f * 1000.0 + 0.5).to_i64()
+    } else {
+        (f * 1000.0 - 0.5).to_i64()
+    }
+}
+
+priv fn parse_cookies(v: std.json.Value) -> Vec<web_session_provider.CookieItem> {
+    let out: Vec<web_session_provider.CookieItem> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                let it = items.get(i)
+                out.push(web_session_provider.CookieItem {
+                    domain: get_str(it, "domain", ""),
+                    name: get_str(it, "name", ""),
+                    value: get_str(it, "value", ""),
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<web_session_provider.KV> {
+    let out: Vec<web_session_provider.KV> = []
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let val_s = match values.get(i) {
+                    .Str { value } => value.clone(),
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+                }
+                out.push(web_session_provider.KV { k: keys.get(i).clone(), v: val_s })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+priv fn handle_line(mut bridge: web_session_provider.Bridge, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+    if op == "new" {
+        let empty: Vec<web_session_provider.Account> = []
+        bridge.accounts = empty
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "load" {
+        let empty: Vec<web_session_provider.Account> = []
+        bridge.accounts = empty
+        let fleet_ok = get_bool(req, "fleet_ok", false)
+        let cookies = match obj_get(req, "cookies") {
+            .Some(cv) => parse_cookies(cv),
+            .None => {
+                let ec: Vec<web_session_provider.CookieItem> = []
+                ec
+            },
+        }
+        let env = match obj_get(req, "env") {
+            .Some(ev) => parse_env(ev),
+            .None => {
+                let ee: Vec<web_session_provider.KV> = []
+                ee
+            },
+        }
+        web_session_provider.Bridge.load_from_env(mut bridge, fleet_ok, cookies, env)
+        w.begin_object()
+        w.key("accounts")
+        w.begin_array()
+        for i in 0u64..bridge.accounts.len() {
+            w.begin_object()
+            w.key("ewma_milli")
+            w.i64(round_milli(bridge.accounts[i].ewma_latency_ms))
+            w.key("label")
+            w.str(bridge.accounts[i].label)
+            w.key("provider")
+            w.str(bridge.accounts[i].provider)
+            w.key("rate_cap")
+            w.i64(bridge.accounts[i].rate_limit_cap.to_i64())
+            w.key("rate_window")
+            w.i64(round_milli(bridge.accounts[i].rate_limit_window))
+            w.key("token")
+            w.str(bridge.accounts[i].token)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "add" {
+        let prov = get_str(req, "provider", "gemini")
+        let tok = get_str(req, "token", "tok")
+        let lbl = get_str(req, "label", "")
+        let ec: Vec<web_session_provider.KV> = []
+        bridge.accounts.push(web_session_provider.Account.new(prov, tok, lbl, ec))
+        w.begin_object()
+        w.key("count")
+        w.i64(bridge.accounts.len().to_i64())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "success" {
+        let idx = get_i64(req, "idx", 0).to_u64()
+        let now = get_f64(req, "now", 1000.0)
+        let lat = get_f64(req, "latency_ms", 0.0)
+        let a = bridge.accounts[idx].clone()
+        web_session_provider.Account.mark_success(mut a, now, lat)
+        bridge.accounts[idx] = a
+        w.begin_object()
+        w.key("ewma_milli")
+        w.i64(round_milli(bridge.accounts[idx].ewma_latency_ms))
+        w.key("health")
+        w.i64(bridge.accounts[idx].health_score)
+        w.key("total")
+        w.i64(bridge.accounts[idx].total_requests)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "injury" {
+        let idx = get_i64(req, "idx", 0).to_u64()
+        let now = get_f64(req, "now", 1000.0)
+        let code = get_i64(req, "status_code", 429)
+        let cd = get_f64(req, "cooldown_seconds", 60.0)
+        let lat = get_f64(req, "latency_ms", 0.0)
+        let a = bridge.accounts[idx].clone()
+        web_session_provider.Account.mark_injury(mut a, now, code, cd, lat)
+        bridge.accounts[idx] = a
+        w.begin_object()
+        w.key("cooldown_milli")
+        w.i64(round_milli(bridge.accounts[idx].cooldown_until))
+        w.key("ewma_milli")
+        w.i64(round_milli(bridge.accounts[idx].ewma_latency_ms))
+        w.key("failed")
+        w.i64(bridge.accounts[idx].failed_requests)
+        w.key("health")
+        w.i64(bridge.accounts[idx].health_score)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "captcha" {
+        let idx = get_i64(req, "idx", 0).to_u64()
+        let now = get_f64(req, "now", 1000.0)
+        let a = bridge.accounts[idx].clone()
+        web_session_provider.Account.mark_captcha(mut a, now)
+        bridge.accounts[idx] = a
+        w.begin_object()
+        w.key("cooldown_milli")
+        w.i64(round_milli(bridge.accounts[idx].cooldown_until))
+        w.key("health")
+        w.i64(bridge.accounts[idx].health_score)
+        w.key("is_captcha")
+        w.bool(bridge.accounts[idx].is_captcha)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "rate_limited" {
+        let idx = get_i64(req, "idx", 0).to_u64()
+        let now = get_f64(req, "now", 1000.0)
+        let a = bridge.accounts[idx].clone()
+        web_session_provider.Account.mark_rate_limited(mut a, now)
+        bridge.accounts[idx] = a
+        w.begin_object()
+        w.key("cooldown_milli")
+        w.i64(round_milli(bridge.accounts[idx].cooldown_until))
+        w.key("health")
+        w.i64(bridge.accounts[idx].health_score)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "candidate" {
+        let now = get_f64(req, "now", 1000.0)
+        let prov = get_str(req, "provider", "")
+        let res = web_session_provider.Bridge.get_candidate_idx(mut bridge, now, prov)
+        w.begin_object()
+        w.key("label")
+        match res {
+            .Some(i) => w.str(bridge.accounts[i].label),
+            .None => w.null(),
+        }
+        w.key("provider")
+        match res {
+            .Some(i) => w.str(bridge.accounts[i].provider),
+            .None => w.null(),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "status" {
+        let now = get_f64(req, "now", 1000.0)
+        let healthy: i64 = 0
+        let avails: Vec<bool> = []
+        for i in 0u64..bridge.accounts.len() {
+            let a = bridge.accounts[i].clone()
+            let av = web_session_provider.Account.is_available(mut a, now)
+            bridge.accounts[i] = a
+            if av { healthy = healthy + 1 }
+            avails.push(av)
+        }
+        w.begin_object()
+        w.key("accounts")
+        w.begin_array()
+        for j in 0u64..bridge.accounts.len() {
+            w.begin_object()
+            w.key("available")
+            w.bool(avails[j])
+            w.key("cooldown_milli")
+            w.i64(round_milli(bridge.accounts[j].cooldown_until))
+            w.key("failed_requests")
+            w.i64(bridge.accounts[j].failed_requests)
+            w.key("health_score")
+            w.i64(bridge.accounts[j].health_score)
+            w.key("is_captcha")
+            w.bool(bridge.accounts[j].is_captcha)
+            w.key("label")
+            w.str(bridge.accounts[j].label)
+            w.key("provider")
+            w.str(bridge.accounts[j].provider)
+            w.key("total_requests")
+            w.i64(bridge.accounts[j].total_requests)
+            w.end_object()
+        }
+        w.end_array()
+        w.key("healthy_accounts")
+        w.i64(healthy)
+        w.key("total_accounts")
+        w.i64(bridge.accounts.len().to_i64())
+        w.end_object()
+        return w.finish()
+    }
+    if op == "is_captcha" {
+        let code = get_i64(req, "status_code", 200)
+        let body = get_str(req, "body", "")
+        w.begin_object()
+        w.key("captcha")
+        w.bool(web_session_provider.is_captcha_response(code, body))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "headers" {
+        let svc = get_str(req, "service", "")
+        w.begin_object()
+        w.key("origin")
+        match web_session_provider.service_origin(svc) {
+            .Some(o) => w.str(o),
+            .None => w.null(),
+        }
+        w.key("referer")
+        match web_session_provider.service_referer(svc) {
+            .Some(r) => w.str(r),
+            .None => w.null(),
+        }
+        w.end_object()
+        return w.finish()
+    }
+    if op == "forward" {
+        let now = get_f64(req, "now", 1000.0)
+        let payload: std.json.Value = match obj_get(req, "payload") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let has_wh = get_bool(req, "has_webhook", false)
+        let r_out = get_str(req, "relay_outcome", "ok")
+        let r_st = get_i64(req, "relay_status", 200)
+        let r_body = get_str(req, "relay_body", "")
+        let d = web_session_provider.Bridge.forward_decision(mut bridge, now, payload, has_wh, r_out, r_st, r_body)
+        w.begin_object()
+        w.key("account_label")
+        w.str(d.account_label)
+        w.key("captcha_fallthrough")
+        w.bool(d.captcha_fallthrough)
+        w.key("error")
+        w.str(d.error)
+        w.key("kind")
+        w.str(d.kind)
+        w.key("provider")
+        w.str(d.provider)
+        w.key("reply_content")
+        w.str(d.reply_content)
+        w.key("status")
+        w.i64(d.status)
+        w.key("wrapped_model")
+        w.str(d.wrapped_model)
+        w.key("wrapped_reply")
+        w.bool(d.wrapped_reply)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let bridge = web_session_provider.Bridge.new()
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut bridge, t))
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -1,0 +1,23 @@
+namespace gateway_frontend_and_speech_routes
+
+test "tts bangla voice routing and lang code validation" {
+    let v1 = select_tts_voice("হ্যালো বিশ্ব", "")
+    assert v1.ok && v1.voice == "bn-BD-PradeepNeural"
+    let v2 = select_tts_voice("Hello world", "")
+    assert v2.ok && v2.voice == "en-US-AriaNeural"
+    let v3 = select_tts_voice("হ্যালো", "custom-voice")
+    assert v3.ok && v3.voice == "custom-voice"
+
+    assert is_valid_lang_code("bn")
+    assert is_valid_lang_code("zh-hans")
+    assert !is_valid_lang_code("english")
+    assert !is_valid_lang_code("en-us-extra")
+}
+
+test "translation cache preloaded and anti-poisoning" {
+    let tc = TranslationCache.new(12u64)
+    let r0 = TranslationCache.translate(mut tc, "settings", "bn", "")
+    assert r0.ok && r0.cached && r0.translation == "সেটিংস"
+    let r1 = TranslationCache.translate(mut tc, "Logout", "fr", "Logout")
+    assert r1.ok && !r1.cached && r1.fallback && r1.cache_size == 10u64
+}

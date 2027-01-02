@@ -1,0 +1,64 @@
+{"op":"mask_secret","raw":""}
+{"op":"mask_secret","raw":"12345678901"}
+{"op":"mask_secret","raw":"123456789012"}
+{"op":"mask_secret","raw":"sk-supreme-abcdef123456"}
+{"op":"mask_secret","raw":"বাংলা১২৩৪৫৬৭৮৯০"}
+{"op":"validate_api_key","body":{"name":"  My Key  ","rateLimitRpm":60,"scopes":["chat:write","models:read","chat:write"]},"existing":{}}
+{"op":"validate_api_key","body":{"name":"   "},"existing":{}}
+{"op":"validate_api_key","body":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"existing":{}}
+{"op":"validate_api_key","body":{"name":"ok","rateLimitRpm":"abc"},"existing":{}}
+{"op":"validate_api_key","body":{"name":"ok","rateLimitRpm":true},"existing":{}}
+{"op":"validate_api_key","body":{"name":"ok","rateLimitRpm":0},"existing":{}}
+{"op":"validate_api_key","body":{"name":"ok","rateLimitRpm":60001},"existing":{}}
+{"op":"validate_api_key","body":{"name":"ok","scopes":["chat:write","evil:scope"]},"existing":{}}
+{"op":"validate_api_key","body":{"name":"ok","permissions":["agents:invoke"]},"existing":{}}
+{"op":"validate_api_key","body":{},"existing":{"name":"Inherited","rateLimitRpm":300,"scopes":["knowledge:read"]}}
+{"op":"api_key_status","record":{"id":"k_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","provider":"supremeai","token_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expires_at":2000.0,"scopes":["chat:write"],"rateLimitRpm":120,"status":"active","healthStatus":"healthy"},"now":1999.0}
+{"op":"api_key_status","record":{"id":"k_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","provider":"supremeai","token_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expires_at":2000.0,"scopes":["chat:write"],"rateLimitRpm":120,"status":"active","healthStatus":"healthy"},"now":2000.0}
+{"op":"api_key_status","record":{"id":"k_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","provider":"supremeai","token_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expires_at":2000.0,"scopes":["chat:write"],"rateLimitRpm":120,"status":"revoked","healthStatus":"healthy"},"now":1000.0}
+{"op":"api_key_status","record":{"id":"k_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","provider":"openai","token_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expires_at":2000.0,"scopes":["chat:write"],"rateLimitRpm":120,"status":"active","healthStatus":"healthy"},"now":1000.0}
+{"op":"api_key_status","record":{"id":"k_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","provider":"supremeai","token_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expires_at":2000.0,"scopes":["chat:write"],"rateLimitRpm":120,"status":"active","healthStatus":"healthy","secret_ciphertext":"enc"},"now":1000.0}
+{"op":"api_key_status","record":{"id":"k_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","provider":"supremeai","token_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expires_at":2000.0,"scopes":["chat:write"],"rateLimitRpm":120,"status":"weird","healthStatus":"healthy"},"now":1000.0}
+{"op":"browser_origin","raw":""}
+{"op":"browser_origin","raw":"https://browser.example.com/v1///"}
+{"op":"browser_origin","raw":"http://browser.example.com:8443/api/"}
+{"op":"browser_origin","raw":"http://localhost:9222/"}
+{"op":"browser_origin","raw":"http://127.0.0.1:9222/x"}
+{"op":"browser_origin","raw":"http://[::1]:9222/"}
+{"op":"browser_origin","raw":"ftp://browser.example.com"}
+{"op":"browser_origin","raw":"https://user:pass@browser.example.com"}
+{"op":"browser_origin","raw":"https://browser.example.com?a=1"}
+{"op":"browser_origin","raw":"https://browser.example.com#frag"}
+{"op":"browser_proof","owner":"bad owner!","browser_token":"sec","now":1700000000}
+{"op":"browser_proof","owner":"usr-abc.1:2","browser_token":"   ","now":1700000000}
+{"op":"browser_proof","owner":"usr-abc.1:2","browser_token":"tok1","stealth_secret":"s2","now":1700000000}
+{"op":"browser_proof","owner":"usr-abc.1:2","master_key":"m3","signing_secret":"k4","now":1700000000}
+{"op":"hitl_reset"}
+{"op":"hitl_register","id":"h1","action_name":"deploy","context":{"run_id":123}}
+{"op":"hitl_register","id":"h1","action_name":"deploy"}
+{"op":"hitl_register","id":"h2","action_name":"pr","context":{"pr_number":"99"}}
+{"op":"hitl_register","id":"h3","action_name":"both","context":{"run_id":1,"pr_number":2}}
+{"op":"hitl_register","id":"h4","action_name":"badid","context":{"run_id":true}}
+{"op":"hitl_register","id":"h5","action_name":"local","context":{}}
+{"op":"hitl_pending"}
+{"op":"hitl_resolve","id":"h1","decision":"maybe"}
+{"op":"hitl_resolve","id":"missing","decision":"approved"}
+{"op":"hitl_resolve","id":"h3","decision":"approved"}
+{"op":"hitl_resolve","id":"h4","decision":"approved"}
+{"op":"hitl_resolve","id":"h1","decision":"approved","gh_get_status":500,"gh_get_payload":[]}
+{"op":"hitl_resolve","id":"h1","decision":"approved","gh_get_status":200,"gh_get_payload":[{"environment":{"id":true}}]}
+{"op":"hitl_resolve","id":"h1","decision":"approved","gh_get_status":200,"gh_get_payload":[]}
+{"op":"hitl_resolve","id":"h1","decision":"approved","gh_get_status":200,"gh_get_payload":[{"environment":{"id":7}}],"gh_post_status":200}
+{"op":"hitl_resolve","id":"h1","decision":"approved"}
+{"op":"hitl_resolve","id":"h2","decision":"rejected","reason":"unsafe","gh_post_status":500}
+{"op":"hitl_resolve","id":"h2","decision":"rejected"}
+{"op":"hitl_resolve","id":"h5","decision":"approved"}
+{"op":"hitl_pending"}
+{"op":"hitl_issue_ticket","ticket":"t1","now":1000.0}
+{"op":"hitl_issue_ticket","ticket":"t2","now":1060.0}
+{"op":"hitl_consume_ticket","ticket":"t1","now":1060.0}
+{"op":"hitl_consume_ticket","ticket":"t1","now":1060.0}
+{"op":"hitl_consume_ticket","ticket":"t2","now":1120.1}
+{"op":"mcp_claim","auth_header":"Bearer secret-tok","slug":"  MyStudio  "}
+{"op":"mcp_claim","auth_header":"bearer secret-tok","slug":"mystudio"}
+{"op":"mcp_claim","auth_header":"","slug":"   "}

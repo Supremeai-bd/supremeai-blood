@@ -1,0 +1,24 @@
+namespace openapi_validator
+
+test "extract operations filters methods and sorts keys" {
+    let raw = "{\"paths\":{\"/b\":{\"post\":{\"operationId\":\"op_b\"},\"parameters\":[],\"x-ext\":{\"operationId\":\"ignored\"}},\"/a\":{\"get\":{\"operationId\":\"op_a\"},\"DELETE\":{}}}}"
+    let v = try { std.json.Value.parse(raw)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let ops = extract_operations(v)
+    assert ops.len() == 3
+    assert ops[0].path == "/a" && ops[0].method == "DELETE"
+    assert ops[1].path == "/a" && ops[1].method == "GET"
+    assert ops[2].path == "/b" && ops[2].method == "POST"
+}
+
+test "compare schemas detects missing stale and renamed" {
+    let live_s = "{\"paths\":{\"/a\":{\"get\":{\"operationId\":\"v2\"}},\"/new\":{\"post\":{\"operationId\":\"n1\"}}}}"
+    let comm_s = "{\"paths\":{\"/a\":{\"get\":{\"operationId\":\"v1\"}},\"/old\":{\"delete\":{\"operationId\":\"o1\"}}}}"
+    let lv = try { std.json.Value.parse(live_s)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let cv = try { std.json.Value.parse(comm_s)? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let rep = compare_schemas(lv, cv)
+    assert rep.exit_code == 1
+    assert !rep.min_ops_ok
+    assert rep.missing.len() == 1 && rep.missing[0].path == "/new"
+    assert rep.stale.len() == 1 && rep.stale[0].path == "/old"
+    assert rep.renamed.len() == 1 && rep.renamed[0].path == "/a"
+}
