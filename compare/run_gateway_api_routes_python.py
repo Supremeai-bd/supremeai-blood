@@ -281,6 +281,29 @@ def main() -> int:
             else:
                 out.append(_dump({"detail": "", "ok": True, "status_code": 200}))
 
+        elif op == "patch_conv_validate":
+            if not req.get("storage_ready", True):
+                out.append(_dump({"detail": "Conversation storage unavailable", "ok": False, "status_code": 503}))
+            elif not req.get("has_title", False) and not req.get("has_metadata", False):
+                out.append(_dump({"detail": "At least one of title or metadata must be provided", "ok": False, "status_code": 422}))
+            else:
+                out.append(_dump({"detail": "", "ok": True, "status_code": 200}))
+
+        elif op == "turnstile_gate":
+            en = str(req.get("enforce_env", "")).strip().lower()
+            sec = str(req.get("secret_env", "")).strip()
+            tok = str(req.get("token", "")).strip()
+            if en not in ("1", "true", "yes") or not sec:
+                out.append(_dump({"detail": "", "ok": True, "status_code": 200}))
+            elif not tok:
+                out.append(_dump({"detail": "Captcha verification required", "ok": False, "status_code": 403}))
+            elif req.get("transport_error", False):
+                out.append(_dump({"detail": "Captcha verification temporarily unavailable", "ok": False, "status_code": 503}))
+            elif not req.get("success", False):
+                out.append(_dump({"detail": "Captcha verification failed", "ok": False, "status_code": 403}))
+            else:
+                out.append(_dump({"detail": "", "ok": True, "status_code": 200}))
+
         elif op == "agent_stream":
             if not req.get("has_base"):
                 out.append(_dump({"detail": "agent stream unavailable: CORE_API_URL is not configured", "ok": False, "status_code": 503}))

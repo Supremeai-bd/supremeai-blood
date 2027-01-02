@@ -441,3 +441,9 @@
 {"op":"require_operator_key","token":"OP-1","operator_keys":["op-1"]}
 {"op":"require_operator_key","token":"op-1","operator_keys":["op-1","op-1"]}
 {"op":"require_operator_key","token":"guest","operator_keys":["op-secret"]}
+{"op":"chat_capability_ready","total_keys":3,"total_healthy_keys":0,"stealth_webhook_url":"https://relay.example"}
+{"op":"chat_capability_ready","total_keys":3,"total_healthy_keys":1,"stealth_webhook_url":""}
+{"op":"chat_capability_ready","total_keys":0,"total_healthy_keys":0,"stealth_webhook_url":"https://relay.example"}
+{"op":"decide_readiness","upstash_ok":true,"has_squad_candidates":false,"squad_total_keys":2,"stealth_configured":true,"stealth_dns_ok":true,"timestamp":"2026-12-30T00:00:00+00:00"}
+{"op":"env_admin_emails","admin_login_email":"[\"Admin@Ex.com\", \"ops@ex.com\"]","admin_emails":"['b@ex.com']","admin_email":""}
+{"op":"assert_no_operator_fields","keys":["status","provider_detail"]}

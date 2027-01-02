@@ -33,3 +33,10 @@
 {"op":"chat_title","messages":[{"role":"user","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}
 {"op":"gh_defaults","body":{}}
 {"op":"gh_defaults","body":{"ref":"release","body":"LGTM","merge_method":"rebase"}}
+{"op":"tower_step_up_header","x_mcp_step_up":"111111","x_mcp_totp":"222222","x_step_up_code":"333333"}
+{"op":"tower_step_up_header","x_mcp_step_up":" ","x_mcp_totp":"222222","x_step_up_code":"333333"}
+{"op":"tower_step_up_header","x_mcp_step_up":"","x_mcp_totp":"","x_step_up_code":" 333333 "}
+{"op":"admin_slot_state","cooldown_until":200.0,"now":100.0,"remaining_free":50,"recovering":false}
+{"op":"admin_slot_state","cooldown_until":50.0,"now":100.0,"remaining_free":0,"recovering":false}
+{"op":"admin_slot_state","cooldown_until":50.0,"now":100.0,"remaining_free":10,"recovering":true}
+{"op":"admin_slot_state","cooldown_until":50.0,"now":100.0,"remaining_free":null,"recovering":false}

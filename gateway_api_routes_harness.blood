@@ -332,6 +332,40 @@ priv fn handle_line(mut cfg: gateway_api_routes.ConfigLayersState, line: str) ->
         w.end_object()
         return w.finish()
     }
+    if op == "patch_conv_validate" {
+        let r = gateway_api_routes.validate_patch_conversation(
+            get_bool(req, "has_title", false),
+            get_bool(req, "has_metadata", false),
+            get_bool(req, "storage_ready", true),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "turnstile_gate" {
+        let r = gateway_api_routes.decide_turnstile_gate(
+            get_str(req, "enforce_env", ""),
+            get_str(req, "secret_env", ""),
+            get_str(req, "token", ""),
+            get_bool(req, "transport_error", false),
+            get_bool(req, "success", false),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
     if op == "agent_stream" {
         let r = gateway_api_routes.classify_agent_stream(
             get_bool(req, "has_base", false),

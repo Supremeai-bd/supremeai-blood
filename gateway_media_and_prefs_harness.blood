@@ -224,6 +224,27 @@ priv fn dispatch(line: str) -> str {
         return w.finish()
     }
 
+    if op == "code_to_image_validate" {
+        let asp: Option<str> = match get_val(req, "aspect_ratio") {
+            .Str { value } => Option.Some(value),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None,
+        }
+        let r = gateway_media_and_prefs.validate_code_to_image(get_str(req, "prompt", ""), asp)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("ok", r.ok)
+        w.field_i64("status_code", r.status_code)
+        w.field_str("prompt", r.prompt)
+        w.key("aspect_ratio")
+        match r.aspect_ratio {
+            .Some(a) => w.str(a),
+            .None => w.null(),
+        }
+        w.field_str("detail", r.detail)
+        w.end_object()
+        return w.finish()
+    }
+
     if op == "image_classify_hf" {
         let dec = attachments.decode_attachment_data(get_str(req, "body_b64", ""))
         let body: Vec<u8> = if dec.ok { move dec.bytes } else { [] }

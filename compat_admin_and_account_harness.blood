@@ -234,6 +234,41 @@ priv fn handle_line(line: str) -> str {
         w.end_object()
         return w.finish()
     }
+    if op == "tower_step_up_header" {
+        let code = compat_admin_and_account.resolve_tower_step_up_header(
+            get_str(req, "x_mcp_step_up", ""),
+            get_str(req, "x_mcp_totp", ""),
+            get_str(req, "x_step_up_code", ""),
+        )
+        w.begin_object()
+        w.key("code")
+        w.str(code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "admin_slot_state" {
+        let rem: Option<i64> = match obj_get(req, "remaining_free") {
+            .Some(v) => match v {
+                .Number { value } => try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None, std.Overflow { .. } => Option.None },
+                .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+            },
+            .None => Option.None,
+        }
+        let cu = match obj_get(req, "cooldown_until") {
+            .Some(v) => match v { .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }, .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => 0.0 },
+            .None => 0.0,
+        }
+        let now = match obj_get(req, "now") {
+            .Some(v) => match v { .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }, .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => 0.0 },
+            .None => 0.0,
+        }
+        let st = compat_admin_and_account.admin_console_slot_state(cu, now, rem, get_bool(req, "recovering", false))
+        w.begin_object()
+        w.key("state")
+        w.str(st)
+        w.end_object()
+        return w.finish()
+    }
     "{\"error\":\"unknown_op\"}"
 }
 

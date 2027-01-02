@@ -661,6 +661,23 @@ def _dispatch(req: dict[str, Any]) -> dict[str, Any]:
         }):
             return {"emails": sorted(mod_app._env_admin_emails())}
 
+    if op == "chat_capability_ready":
+        tk = int(req.get("total_keys", 0))
+        hk = int(req.get("total_healthy_keys", 0))
+        su = req.get("stealth_webhook_url", "")
+        saved_sq = mod_app.squad
+        saved_url = mod_app.STEALTH_WEBHOOK_URL
+        class _FS:
+            def stats(self):
+                return {"total_keys": tk, "total_healthy_keys": hk}
+        try:
+            mod_app.squad = _FS()
+            mod_app.STEALTH_WEBHOOK_URL = su
+            return {"chat_ready": mod_app._chat_capability_ready()}
+        finally:
+            mod_app.squad = saved_sq
+            mod_app.STEALTH_WEBHOOK_URL = saved_url
+
     if op == "agent_tools_flags":
         with _with_env({
             "SUPREMEAI_AGENT_TOOLS": req.get("flag_env", ""),

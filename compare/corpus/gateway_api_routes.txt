@@ -49,3 +49,11 @@
 {"op":"agent_stream","has_base":true,"status_code":503,"err_detail":"boom"}
 {"op":"agent_stream","has_base":true,"status_code":403,"err_detail":"denied"}
 {"op":"agent_stream","has_base":true,"status_code":200}
+{"op":"patch_conv_validate","has_title":false,"has_metadata":false,"storage_ready":true}
+{"op":"patch_conv_validate","has_title":true,"has_metadata":false,"storage_ready":true}
+{"op":"patch_conv_validate","has_title":false,"has_metadata":true,"storage_ready":false}
+{"op":"turnstile_gate","enforce_env":"false","secret_env":"s","token":"","transport_error":false,"success":false}
+{"op":"turnstile_gate","enforce_env":"true","secret_env":"s","token":"","transport_error":false,"success":false}
+{"op":"turnstile_gate","enforce_env":"true","secret_env":"s","token":"t","transport_error":true,"success":false}
+{"op":"turnstile_gate","enforce_env":"true","secret_env":"s","token":"t","transport_error":false,"success":false}
+{"op":"turnstile_gate","enforce_env":"true","secret_env":"s","token":"t","transport_error":false,"success":true}

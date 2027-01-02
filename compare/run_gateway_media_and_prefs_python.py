@@ -207,6 +207,18 @@ def main() -> None:
             print(_dumps(ig.build_response(imgs, created=int(req.get("created", 1700000000)))))
             continue
 
+        if op == "code_to_image_validate":
+            prompt = (req.get("prompt") or "").strip()
+            aspect_raw = req.get("aspect_ratio")
+            if not prompt:
+                print(_dumps({"ok": False, "status_code": 400, "prompt": "", "aspect_ratio": None, "detail": "prompt is required."}))
+            elif len(prompt) > 1000:
+                print(_dumps({"ok": False, "status_code": 400, "prompt": "", "aspect_ratio": None, "detail": "prompt is too long."}))
+            else:
+                aspect = aspect_raw if aspect_raw in {"1:1", "16:9", "9:16"} else None
+                print(_dumps({"ok": True, "status_code": 200, "prompt": prompt, "aspect_ratio": aspect, "detail": ""}))
+            continue
+
         if op == "telegram_allowed_chats":
             os.environ["TELEGRAM_ALLOWED_CHAT_IDS"] = req.get("raw", "")
             res = tw._allowed_chat_ids()

@@ -286,6 +286,29 @@ def main() -> int:
                 "dispatch_ref": str(b.get("ref", "main")),
                 "merge_method": str(b.get("merge_method", "squash")),
             }))
+
+        elif op == "tower_step_up_header":
+            code = (
+                (req.get("x_mcp_step_up") or "").strip()
+                or (req.get("x_mcp_totp") or "").strip()
+                or (req.get("x_step_up_code") or "").strip()
+            )
+            out.append(_dump({"code": code}))
+
+        elif op == "admin_slot_state":
+            cu = float(req.get("cooldown_until", 0.0))
+            now = float(req.get("now", 0.0))
+            rem = req.get("remaining_free")
+            rec = bool(req.get("recovering", False))
+            if now < cu:
+                st = "cooling_down"
+            elif rem is not None and int(rem) <= 0:
+                st = "quota_exhausted"
+            elif rec:
+                st = "recovering"
+            else:
+                st = "healthy"
+            out.append(_dump({"state": st}))
         else:
             raise ValueError(f"unknown op: {op}")
 

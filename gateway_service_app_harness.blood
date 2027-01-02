@@ -479,6 +479,19 @@ priv fn dispatch(line: str) -> str {
         return w.finish()
     }
 
+    if op == "chat_capability_ready" {
+        let ready = gateway_service_app.chat_capability_ready(
+            get_i64(req, "total_keys", 0),
+            get_i64(req, "total_healthy_keys", 0),
+            get_str(req, "stealth_webhook_url", ""),
+        )
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("chat_ready", ready)
+        w.end_object()
+        return w.finish()
+    }
+
     if op == "agent_tools_flags" {
         let flag_env = get_str(req, "flag_env", "")
         let core_url = get_str(req, "core_api_url", "")
