@@ -11,7 +11,7 @@ test "policy engine default coder override UB and silent non-provider deny UB" {
         require_health_status: [], require_security_clearance: "",
         priority: 1, enabled: true,
     }]
-    let r2 = evaluate_and_enforce("ci", "groq", "test", 0.0, "healthy", "low", move custom)
+    let r2 = evaluate_and_enforce("ci", "groq", "test", 0.0, "healthy", "low", custom)
     assert r2.allowed && r2.enforced
 }
 

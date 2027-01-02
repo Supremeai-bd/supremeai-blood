@@ -666,7 +666,7 @@ pub fn SeamState.update_routing(mut s: SeamState, new_chain: Vec<str>) -> Vec<st
     s.routing_version = s.routing_version + 1
     // Preserves upstream UB: `fallback_chain or self._current.fallback_chain` keeps old chain on []!
     if new_chain.len() > 0 {
-        s.fallback_chain = new_chain
+        s.fallback_chain = new_chain.clone()
     }
     s.fallback_chain.clone()
 }

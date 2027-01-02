@@ -5,10 +5,10 @@ test "immutable safety action cannot be overridden and max_retries ratchet" {
     assert p.mode == "manual_only" && p.immutable
     let st = PolicyStore.new()
     let l1: Vec<IntKV> = [IntKV { k: "max_retries", v: 1 }]
-    PolicyStore.update_admin(mut st, false, true, false, true, [], [], move l1)
+    PolicyStore.update_admin(mut st, false, true, false, true, [], [], l1)
     assert PolicyStore.get_limit(st, "max_retries") == 1
     let l2: Vec<IntKV> = [IntKV { k: "max_retries", v: 2 }]
-    PolicyStore.update_admin(mut st, false, true, false, true, [], [], move l2)
+    PolicyStore.update_admin(mut st, false, true, false, true, [], [], l2)
     assert PolicyStore.get_limit(st, "max_retries") == 1
 }
 

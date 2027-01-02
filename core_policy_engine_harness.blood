@@ -144,7 +144,7 @@ priv fn handle_line(mut ps: core_policy_engine.PolicyStore, mut ss: core_policy_
         let d = core_policy_engine.choose_execution(
             get_str(req, "task_class", "lightweight"),
             get_bool(req, "cache_hit", false),
-            move provs,
+            provs,
             get_bool(req, "client_available", false),
             get_bool(req, "byoc_available", false),
             get_bool(req, "urgent", false),
@@ -213,7 +213,7 @@ priv fn handle_line(mut ps: core_policy_engine.PolicyStore, mut ss: core_policy_
             mut ps,
             has_bool(req, "allow_read_only"), get_bool(req, "allow_read_only", true),
             has_bool(req, "allow_submissions"), get_bool(req, "allow_submissions", true),
-            move feats, move acts, move lims,
+            feats, acts, lims,
         )
         w.begin_object()
         w.key("max_retries")
@@ -273,7 +273,7 @@ priv fn handle_line(mut ps: core_policy_engine.PolicyStore, mut ss: core_policy_
             },
             .None => {},
         }
-        let r = core_policy_engine.resolve_profile_caps(move defs, get_str_vec(req, "chain"), move rf)
+        let r = core_policy_engine.resolve_profile_caps(defs, get_str_vec(req, "chain"), rf)
         w.begin_object()
         w.key("caps")
         w.begin_array()
@@ -319,7 +319,7 @@ priv fn handle_line(mut ps: core_policy_engine.PolicyStore, mut ss: core_policy_
         let d = core_policy_engine.SeamState.authorize(
             mut ss,
             get_str_vec(req, "deny"),
-            move def,
+            def,
             get_str(req, "subject", ""),
             get_str_vec(req, "scopes"),
             get_str(req, "granted_tier", "read-only"),
@@ -374,7 +374,7 @@ priv fn handle_line(mut ps: core_policy_engine.PolicyStore, mut ss: core_policy_
             get_str(req, "cfg_effect", ""),
             get_str(req, "cfg_scope", ""),
             get_str(req, "cfg_risk", ""),
-            move def,
+            def,
             get_str_vec(req, "scopes"),
         )
         w.begin_object()

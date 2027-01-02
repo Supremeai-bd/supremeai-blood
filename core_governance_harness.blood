@@ -136,7 +136,7 @@ priv fn handle_line(line: str) -> str {
             get_f64(req, "cost_per_call_usd", 0.0),
             get_str(req, "health_status", "healthy"),
             get_str(req, "security_clearance", "low"),
-            move rules,
+            rules,
         )
         w.begin_object()
         w.key("allowed")

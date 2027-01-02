@@ -188,7 +188,7 @@ pub fn generate_with_consensus(
         }
     }
     if cons.len() == 0 {
-        return ConsensusResult { code: code_kimi.clone(), confidence_milli: 0, differences: sort_strs(move all) }
+        return ConsensusResult { code: code_kimi.clone(), confidence_milli: 0, differences: sort_strs(all) }
     }
     let sorted_cons = sort_strs(cons)
     let joined = ""
@@ -205,7 +205,7 @@ pub fn generate_with_consensus(
     ConsensusResult {
         code: joined,
         confidence_milli: round_to_i64(conf * 1000.0),
-        differences: sort_strs(move diffs),
+        differences: sort_strs(diffs),
     }
 }
 
