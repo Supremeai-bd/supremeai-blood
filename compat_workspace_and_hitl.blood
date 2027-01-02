@@ -1,0 +1,865 @@
+/// Port of `apps/gateway/service/compat/{workspace.py, hitl.py, mcp_gateway.py, seam.py}`
+/// (supremeai @ 9d5065c).
+///
+/// Covers:
+/// - `workspace.py`: `_mask_api_secret`, `_validated_api_key_fields`, `_api_key_public_record`
+///   status/DTO derivation, `_browser_service_origin` URL normalization & localhost http guard,
+///   `_browser_owner_proof` HMAC-SHA256 signing & owner regex, `_not_on_this_service`.
+/// - `hitl.py`: `fe_hitl_register` (409 duplicate), `fe_hitl_pending`, `_fetch_pending_environment_ids`,
+///   `_resolve_hitl` (single-target validation, indeterminate 502 on non-2xx/exception, resolve state),
+///   `fe_hitl_sse_ticket` & `fe_stream_hitl` one-time ticket pruning and `< now` expiry.
+/// - `mcp_gateway.py`: case-sensitive `Bearer ` SHA-256 `[:16]` tenant id, vanity slug claim,
+///   MCP client create/list/delete/rotate (preserving upstream quirk where rotate does not check existence).
+namespace compat_workspace_and_hitl
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for ch in s.chars() {
+        let _ = ch
+        n = n + 1
+    }
+    n
+}
+
+priv fn take_first_chars(s: str, count: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for ch in s.chars() {
+        if i >= count { break }
+        std.text.push_char(mut out, ch)
+        i = i + 1
+    }
+    out
+}
+
+priv fn take_last_chars(s: str, count: u64) -> str {
+    let total = char_len(s)
+    if count >= total { return s.clone() }
+    let skip = total - count
+    let out = ""
+    let i: u64 = 0
+    for ch in s.chars() {
+        if i >= skip { std.text.push_char(mut out, ch) }
+        i = i + 1
+    }
+    out
+}
+
+priv fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_lower_hex(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+priv fn is_browser_id_char(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8)
+        || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8)
+        || b == 46u8
+        || b == 95u8
+        || b == 58u8
+        || b == 45u8
+}
+
+pub fn is_valid_browser_id(s: str) -> bool {
+    let bs: [u8] = s
+    if bs.len() == 0 || bs.len() > 128 { return false }
+    for i in 0u64..bs.len() {
+        if !is_browser_id_char(bs[i]) { return false }
+    }
+    true
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn json_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+            f != 0.0
+        },
+        .Str { value } => value != "",
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+priv fn py_str_simple(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } => "[]",
+        .Object { .. } => "{}",
+    }
+}
+
+priv fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let d = std.crypto.sha256(sb)
+    std.enc.hex_lower(d)
+}
+
+priv fn hmac_sha256_hex(key: str, msg: str) -> str {
+    let kb: [u8] = key
+    let mb: [u8] = msg
+    let d = std.crypto.hmac_sha256(kb, mb)
+    std.enc.hex_lower(d)
+}
+
+// ========================================================================= //
+// 1. workspace.py: API key masking, validation, DTO status, browser origin/proof
+// ========================================================================= //
+
+pub fn mask_api_secret(raw_value: str) -> str {
+    if char_len(raw_value) < 12 {
+        return "••••••••"
+    }
+    let pre = take_first_chars(raw_value, 4)
+    let suf = take_last_chars(raw_value, 4)
+    "${pre}••••••••${suf}"
+}
+
+pub fn not_on_this_service_detail(feature: str) -> str {
+    "${feature} is not implemented on this service."
+}
+
+priv fn is_valid_api_scope(s: str) -> bool {
+    s == "chat:write" || s == "models:read" || s == "knowledge:read" || s == "agents:invoke"
+}
+
+pub struct ValidatedApiKeyFields {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub name: str,
+    pub rate_limit: i64,
+    pub scopes: Vec<str>,
+}
+
+priv fn parse_py_int(v: std.json.Value) -> Option<i64> {
+    match v {
+        .Bool { value } => .Some(if value { 1 } else { 0 }),
+        .Number { value } => {
+            if value.text.contains(".") || value.text.contains("e") || value.text.contains("E") {
+                let f_opt: Option<f64> = try { .Some(std.num.parse_f64(value.text)?) } catch { std.Malformed { .. } => .None }
+                match f_opt {
+                    .Some(f) => .Some(f.to_i64()),
+                    .None => .None,
+                }
+            } else {
+                try { .Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            }
+        },
+        .Str { value } => {
+            let t = value.trim()
+            try { .Some(std.num.parse_i64(t)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+        },
+        .Null | .List { .. } | .Object { .. } => .None,
+    }
+}
+
+pub fn validated_api_key_fields(body: std.json.Value, existing: std.json.Value) -> ValidatedApiKeyFields {
+    let empty_scopes: Vec<str> = []
+    let ex_name: std.json.Value = match obj_get(existing, "name") {
+        .Some(v) => v,
+        .None => std.json.Value.Str { value: "" },
+    }
+    let raw_name: std.json.Value = match obj_get(body, "name") {
+        .Some(v) => v,
+        .None => ex_name,
+    }
+    let name = py_str_simple(raw_name).trim()
+    if name == "" || char_len(name) > 100 {
+        return ValidatedApiKeyFields {
+            ok: false, status_code: 422,
+            detail: "Key name must be between 1 and 100 characters.",
+            name: "", rate_limit: 0, scopes: empty_scopes,
+        }
+    }
+
+    let ex_rl: std.json.Value = match obj_get(existing, "rateLimitRpm") {
+        .Some(v) => v,
+        .None => try { std.json.Value.parse("120")? } catch { std.json.Bad { .. } => std.json.Value.Null },
+    }
+    let body_rl_opt = obj_get(body, "rateLimitRpm")
+    let raw_rl: std.json.Value = match body_rl_opt {
+        .Some(v) => v.clone(),
+        .None => ex_rl,
+    }
+    let rl_opt = parse_py_int(raw_rl)
+    let rate_limit = match rl_opt {
+        .Some(n) => n,
+        .None => {
+            return ValidatedApiKeyFields {
+                ok: false, status_code: 422,
+                detail: "Invalid key rate limit.",
+                name: "", rate_limit: 0, scopes: empty_scopes,
+            }
+        },
+    }
+    let body_rl_is_bool = match obj_get(body, "rateLimitRpm") {
+        .Some(v) => match v { .Bool { .. } => true, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false },
+        .None => false,
+    }
+    if body_rl_is_bool || rate_limit < 1 || rate_limit > 60000 {
+        return ValidatedApiKeyFields {
+            ok: false, status_code: 422,
+            detail: "Key rate limit must be between 1 and 60000 RPM.",
+            name: "", rate_limit: 0, scopes: empty_scopes,
+        }
+    }
+
+    let scopes_val: std.json.Value = match obj_get(body, "scopes") {
+        .Some(v) => v,
+        .None => match obj_get(body, "permissions") {
+            .Some(v) => v,
+            .None => match obj_get(existing, "scopes") {
+                .Some(v) => v,
+                .None => try { std.json.Value.parse("[\"chat:write\",\"models:read\"]")? } catch { std.json.Bad { .. } => std.json.Value.Null },
+            },
+        },
+    }
+    let dedup: Vec<str> = []
+    match scopes_val {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                match items.get(i) {
+                    .Str { value } => {
+                        if !is_valid_api_scope(value) {
+                            return ValidatedApiKeyFields {
+                                ok: false, status_code: 422,
+                                detail: "One or more API key scopes are invalid.",
+                                name: "", rate_limit: 0, scopes: empty_scopes,
+                            }
+                        }
+                        let seen = false
+                        for j in 0u64..dedup.len() {
+                            if dedup[j] == value { seen = true; break }
+                        }
+                        if !seen { dedup.push(value.clone()) }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {
+                        return ValidatedApiKeyFields {
+                            ok: false, status_code: 422,
+                            detail: "One or more API key scopes are invalid.",
+                            name: "", rate_limit: 0, scopes: empty_scopes,
+                        }
+                    },
+                }
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+            return ValidatedApiKeyFields {
+                ok: false, status_code: 422,
+                detail: "One or more API key scopes are invalid.",
+                name: "", rate_limit: 0, scopes: empty_scopes,
+            }
+        },
+    }
+
+    ValidatedApiKeyFields {
+        ok: true, status_code: 200, detail: "",
+        name: name, rate_limit: rate_limit, scopes: dedup,
+    }
+}
+
+priv fn is_managed_key_record(rec: std.json.Value) -> bool {
+    let prov = match obj_get(rec, "provider") {
+        .Some(v) => if json_truthy(v) { py_str_simple(v).trim().lower() } else { "supremeai" },
+        .None => "supremeai",
+    }
+    if prov != "supremeai" { return false }
+
+    let rid = match obj_get(rec, "id") {
+        .Some(v) => if json_truthy(v) { py_str_simple(v) } else { "" },
+        .None => "",
+    }
+    let rb: [u8] = rid
+    if rb.len() != 34 || rb[0] != 107u8 || rb[1] != 95u8 { return false }
+    for i in 2u64..34u64 { if !is_lower_hex(rb[i]) { return false } }
+
+    let th_ok = match obj_get(rec, "token_hash") {
+        .Some(v) => match v {
+            .Str { value } => {
+                let tb: [u8] = value
+                let ok = tb.len() == 64
+                if ok {
+                    for i in 0u64..64u64 { if !is_lower_hex(tb[i]) { ok = false; break } }
+                }
+                ok
+            },
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !th_ok { return false }
+
+    let exp_ok = match obj_get(rec, "expires_at") {
+        .Some(v) => match v { .Number { .. } => true, .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false },
+        .None => false,
+    }
+    if !exp_ok { return false }
+
+    let scopes_ok = match obj_get(rec, "scopes") {
+        .Some(v) => match v {
+            .List { items } => {
+                let ok = true
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { .. } => {},
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => { ok = false; break },
+                    }
+                }
+                ok
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !scopes_ok { return false }
+
+    let rl_ok = match obj_get(rec, "rateLimitRpm") {
+        .Some(v) => match v {
+            .Number { value } => {
+                if value.text.contains(".") || value.text.contains("e") || value.text.contains("E") {
+                    false
+                } else {
+                    let n = try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => -1, std.Overflow { .. } => -1 }
+                    n >= 1 && n <= 60000
+                }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+    if !rl_ok { return false }
+
+    match obj_get(rec, "secret_ciphertext") {
+        .Some(v) => !json_truthy(v),
+        .None => true,
+    }
+}
+
+pub struct PublicApiKeyStatus {
+    pub status: str,
+    pub health_status: str,
+    pub has_secret: bool,
+    pub managed: bool,
+}
+
+pub fn api_key_public_status(rec: std.json.Value, now: f64) -> PublicApiKeyStatus {
+    let managed = is_managed_key_record(rec)
+    let raw_status = match obj_get(rec, "status") {
+        .Some(v) => match v { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" },
+        .None => "",
+    }
+    let exp_expired = match obj_get(rec, "expires_at") {
+        .Some(v) => match v {
+            .Number { value } => {
+                let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => now + 1.0 }
+                f <= now
+            },
+            .Bool { value } => (if value { 1.0 } else { 0.0 }) <= now,
+            .Null | .Str { .. } | .List { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+
+    let status = if raw_status == "revoked" {
+        "revoked"
+    } else if !managed {
+        "unsupported"
+    } else if raw_status == "expired" || exp_expired {
+        "expired"
+    } else if raw_status == "active" {
+        "active"
+    } else {
+        "unsupported"
+    }
+
+    let hs = if managed {
+        match obj_get(rec, "healthStatus") {
+            .Some(v) => if json_truthy(v) { py_str_simple(v) } else { "untested" },
+            .None => "untested",
+        }
+    } else {
+        "untested"
+    }
+
+    let has_ct = match obj_get(rec, "secret_ciphertext") { .Some(v) => json_truthy(v), .None => false }
+    let has_th = match obj_get(rec, "token_hash") { .Some(v) => json_truthy(v), .None => false }
+
+    PublicApiKeyStatus {
+        status: status,
+        health_status: hs,
+        has_secret: has_ct || has_th,
+        managed: managed,
+    }
+}
+
+pub struct BrowserOriginResult {
+    pub ok: bool,
+    pub status_code: i64,
+    pub origin: str,
+    pub detail: str,
+}
+
+priv fn slice_ascii(s: str, start: u64, end: u64) -> str {
+    let bs: [u8] = s
+    let buf = std.bytes.Bytes.new()
+    let i = start
+    while i < end && i < bs.len() {
+        buf.push_byte(bs[i])
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+pub fn browser_service_origin(raw_env: str) -> BrowserOriginResult {
+    let raw = raw_env.trim()
+    let err = BrowserOriginResult {
+        ok: false, status_code: 503, origin: "",
+        detail: "Browser automation origin is invalid on this gateway.",
+    }
+    if raw == "" || raw.contains("?") || raw.contains("#") {
+        return err
+    }
+    // Find "://"
+    let bs: [u8] = raw
+    let sep: Option<u64> = .None
+    if bs.len() >= 3 {
+        let i: u64 = 0
+        while i + 2 < bs.len() {
+            if bs[i] == 58u8 && bs[i + 1] == 47u8 && bs[i + 2] == 47u8 {
+                sep = .Some(i)
+                break
+            }
+            i = i + 1
+        }
+    }
+    let sep_idx = match sep { .Some(x) => x, .None => return err }
+    let scheme = slice_ascii(raw, 0, sep_idx).lower()
+    if scheme != "http" && scheme != "https" {
+        return err
+    }
+    let rest_start = sep_idx + 3
+    let path_start = bs.len()
+    for i in rest_start..bs.len() {
+        if bs[i] == 47u8 {
+            path_start = i
+            break
+        }
+    }
+    let netloc = slice_ascii(raw, rest_start, path_start)
+    if netloc == "" || netloc.contains("@") {
+        return err
+    }
+    // Extract hostname from netloc (handle [::1]:port or host:port)
+    let nb: [u8] = netloc
+    let host = ""
+    if nb[0] == 91u8 {
+        let close: Option<u64> = .None
+        for i in 1u64..nb.len() {
+            if nb[i] == 93u8 { close = .Some(i); break }
+        }
+        match close {
+            .Some(ci) => { host = slice_ascii(netloc, 1, ci).lower() },
+            .None => return err,
+        }
+    } else {
+        let colon: Option<u64> = .None
+        for i in 0u64..nb.len() {
+            if nb[i] == 58u8 { colon = .Some(i); break }
+        }
+        host = match colon {
+            .Some(ci) => slice_ascii(netloc, 0, ci).lower(),
+            .None => netloc.lower(),
+        }
+    }
+    if host == "" { return err }
+
+    let out_scheme = if scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+        "https"
+    } else {
+        scheme
+    }
+    let path = utils_env.rstrip_slash(slice_ascii(raw, path_start, bs.len()))
+    BrowserOriginResult {
+        ok: true, status_code: 200,
+        origin: "${out_scheme}://${netloc}${path}",
+        detail: "",
+    }
+}
+
+pub struct BrowserProofResult {
+    pub ok: bool,
+    pub status_code: i64,
+    pub owner: str,
+    pub proof: str,
+    pub detail: str,
+}
+
+pub fn browser_owner_proof(
+    owner: str,
+    browser_token: str,
+    stealth_secret: str,
+    master_key: str,
+    signing_secret: str,
+    now_i64: i64,
+) -> BrowserProofResult {
+    if !is_valid_browser_id(owner) {
+        return BrowserProofResult {
+            ok: false, status_code: 401, owner: "", proof: "",
+            detail: "A verified browser owner is required.",
+        }
+    }
+    let chosen = if browser_token != "" {
+        browser_token.clone()
+    } else if stealth_secret != "" {
+        stealth_secret.clone()
+    } else if master_key != "" {
+        master_key.clone()
+    } else {
+        signing_secret.clone()
+    }
+    let secret = chosen.trim()
+    if secret == "" {
+        return BrowserProofResult {
+            ok: false, status_code: 503, owner: "", proof: "",
+            detail: "Browser service authentication is not configured on this gateway.",
+        }
+    }
+    let sig = hmac_sha256_hex(secret, "browser-owner-v1.${owner}.${now_i64}")
+    BrowserProofResult {
+        ok: true, status_code: 200,
+        owner: owner.clone(),
+        proof: "${now_i64}.${sig}",
+        detail: "",
+    }
+}
+
+// ========================================================================= //
+// 2. hitl.py: register, pending, env_id parsing, resolve, SSE tickets
+// ========================================================================= //
+
+pub struct HitlRecord {
+    pub id: str,
+    pub action_name: str,
+    pub status: str,
+    pub ctx: std.json.Value,
+    pub reject_reason: Option<str>,
+}
+
+pub struct SseTicket {
+    pub ticket: str,
+    pub expires_at: f64,
+}
+
+pub struct HitlStore {
+    pub records: Vec<HitlRecord>,
+    pub tickets: Vec<SseTicket>,
+}
+
+pub fn HitlStore.new() -> HitlStore {
+    let rs: Vec<HitlRecord> = []
+    let ts: Vec<SseTicket> = []
+    HitlStore { records: rs, tickets: ts }
+}
+
+pub fn HitlStore.reset(mut h: HitlStore) {
+    let rs: Vec<HitlRecord> = []
+    let ts: Vec<SseTicket> = []
+    h.records = rs
+    h.tickets = ts
+}
+
+pub struct HitlOpOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub record_status: str,
+    pub message: str,
+    pub gh_key: str,
+}
+
+pub fn HitlStore.register(mut h: HitlStore, id: str, action_name: str, ctx: std.json.Value) -> HitlOpOutcome {
+    for i in 0u64..h.records.len() {
+        if h.records[i].id == id {
+            return HitlOpOutcome {
+                ok: false, status_code: 409,
+                detail: "HITL record already exists",
+                record_status: h.records[i].status.clone(),
+                message: "", gh_key: "",
+            }
+        }
+    }
+    let eff_ctx = match ctx {
+        .Null => std.json.Value.Object { keys: [], values: [] },
+        .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => ctx.clone(),
+    }
+    h.records.push(HitlRecord {
+        id: id.clone(),
+        action_name: action_name.clone(),
+        status: "pending",
+        ctx: move eff_ctx,
+        reject_reason: .None,
+    })
+    HitlOpOutcome {
+        ok: true, status_code: 200, detail: "",
+        record_status: "pending", message: "", gh_key: "",
+    }
+}
+
+pub fn HitlStore.pending_ids(h: HitlStore) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..h.records.len() {
+        if h.records[i].status == "pending" {
+            out.push(h.records[i].id.clone())
+        }
+    }
+    out
+}
+
+pub struct EnvIdsResult {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub ids: Vec<i64>,
+}
+
+pub fn parse_pending_env_ids(gh_status: i64, payload: std.json.Value) -> EnvIdsResult {
+    let empty: Vec<i64> = []
+    if gh_status != 200 {
+        return EnvIdsResult { ok: false, status_code: 502, detail: "Could not verify pending deployment environments", ids: empty }
+    }
+    match payload {
+        .List { items } => {
+            let ids: Vec<i64> = []
+            for i in 0u64..items.len() {
+                let env_opt: Option<std.json.Value> = match items.get(i) {
+                    .Object { .. } => obj_get(items.get(i), "environment"),
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+                }
+                let id_opt: Option<std.json.Value> = match env_opt {
+                    .Some(ev) => match ev {
+                        .Object { .. } => obj_get(ev, "id"),
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+                    },
+                    .None => .None,
+                }
+                match id_opt {
+                    .Some(iv) => match iv {
+                        .Number { value } => {
+                            if value.text.contains(".") || value.text.contains("e") || value.text.contains("E") {
+                                return EnvIdsResult { ok: false, status_code: 502, detail: "Invalid pending deployment environments response", ids: empty }
+                            }
+                            let n = try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => -1, std.Overflow { .. } => -1 }
+                            if n <= 0 {
+                                return EnvIdsResult { ok: false, status_code: 502, detail: "Invalid pending deployment environments response", ids: empty }
+                            }
+                            ids.push(n)
+                        },
+                        .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                            return EnvIdsResult { ok: false, status_code: 502, detail: "Invalid pending deployment environments response", ids: empty }
+                        },
+                    },
+                    .None => {
+                        return EnvIdsResult { ok: false, status_code: 502, detail: "Invalid pending deployment environments response", ids: empty }
+                    },
+                }
+            }
+            EnvIdsResult { ok: true, status_code: 200, detail: "", ids: ids }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {
+            EnvIdsResult { ok: false, status_code: 502, detail: "Could not verify pending deployment environments", ids: empty }
+        },
+    }
+}
+
+priv fn is_valid_github_target(v: std.json.Value) -> bool {
+    match v {
+        .Null => true,
+        .Bool { .. } => false,
+        .Number { value } => {
+            let bs: [u8] = value.text
+            if bs.len() == 0 { return false }
+            for i in 0u64..bs.len() { if !is_ascii_digit(bs[i]) { return false } }
+            let n = try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+            n > 0
+        },
+        .Str { value } => {
+            let bs: [u8] = value
+            if bs.len() == 0 { return false }
+            for i in 0u64..bs.len() { if !is_ascii_digit(bs[i]) { return false } }
+            let n = try { std.num.parse_i64(value)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+            n > 0
+        },
+        .List { .. } | .Object { .. } => false,
+    }
+}
+
+pub fn HitlStore.resolve(
+    mut h: HitlStore,
+    rid: str,
+    decision: str,
+    reason: str,
+    gh_get_status: i64,
+    gh_get_payload: std.json.Value,
+    gh_post_status: i64,
+    gh_raises: bool,
+) -> HitlOpOutcome {
+    if decision != "approved" && decision != "rejected" {
+        return HitlOpOutcome { ok: false, status_code: 400, detail: "Invalid HITL decision", record_status: "", message: "", gh_key: "" }
+    }
+    let idx_opt: Option<u64> = .None
+    for i in 0u64..h.records.len() {
+        if h.records[i].id == rid { idx_opt = .Some(i); break }
+    }
+    let idx = match idx_opt {
+        .Some(i) => i,
+        .None => return HitlOpOutcome { ok: false, status_code: 404, detail: "HITL record not found", record_status: "", message: "", gh_key: "" },
+    }
+    if h.records[idx].status != "pending" {
+        return HitlOpOutcome { ok: false, status_code: 409, detail: "HITL record is not pending", record_status: h.records[idx].status.clone(), message: "", gh_key: "" }
+    }
+    let ctx = h.records[idx].ctx.clone()
+    let ctx_is_obj = match ctx { .Object { .. } => true, .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => false }
+    if !ctx_is_obj {
+        return HitlOpOutcome { ok: false, status_code: 422, detail: "Invalid HITL context", record_status: "pending", message: "", gh_key: "" }
+    }
+    let run_v: std.json.Value = match obj_get(ctx, "run_id") { .Some(v) => v, .None => std.json.Value.Null }
+    let pr_v: std.json.Value = match obj_get(ctx, "pr_number") { .Some(v) => v, .None => std.json.Value.Null }
+    let has_run = json_truthy(run_v)
+    let has_pr = json_truthy(pr_v)
+    if has_run && has_pr {
+        return HitlOpOutcome { ok: false, status_code: 422, detail: "Multiple GitHub targets require separate HITL records", record_status: "pending", message: "", gh_key: "" }
+    }
+    if !is_valid_github_target(run_v) || !is_valid_github_target(pr_v) {
+        return HitlOpOutcome { ok: false, status_code: 422, detail: "Invalid GitHub target identifier", record_status: "pending", message: "", gh_key: "" }
+    }
+
+    let gh_key = ""
+    let has_gh = false
+    if has_run {
+        gh_key = if decision == "approved" { "deployment_approval" } else { "deployment_rejection" }
+        let env_res = parse_pending_env_ids(gh_get_status, gh_get_payload)
+        if !env_res.ok {
+            return HitlOpOutcome { ok: false, status_code: env_res.status_code, detail: env_res.detail, record_status: "pending", message: "", gh_key: "" }
+        }
+        if env_res.ids.len() == 0 {
+            return HitlOpOutcome { ok: false, status_code: 409, detail: "No pending deployment environments found", record_status: "pending", message: "", gh_key: "" }
+        }
+        if gh_raises || gh_post_status < 200 || gh_post_status >= 300 {
+            h.records[idx].status = "indeterminate"
+            return HitlOpOutcome { ok: false, status_code: 502, detail: "GitHub action outcome unverified; reconcile manually", record_status: "indeterminate", message: "", gh_key: "" }
+        }
+        has_gh = true
+    } else if has_pr {
+        gh_key = "pr_review"
+        if gh_raises || gh_post_status < 200 || gh_post_status >= 300 {
+            h.records[idx].status = "indeterminate"
+            return HitlOpOutcome { ok: false, status_code: 502, detail: "GitHub action outcome unverified; reconcile manually", record_status: "indeterminate", message: "", gh_key: "" }
+        }
+        has_gh = true
+    }
+
+    h.records[idx].status = decision.clone()
+    if decision == "rejected" {
+        h.records[idx].reject_reason = .Some(reason.clone())
+    }
+    let msg = if has_gh {
+        "HITL record ${decision}"
+    } else {
+        "HITL record ${decision}; no external action was performed"
+    }
+    HitlOpOutcome {
+        ok: true, status_code: 200, detail: "",
+        record_status: decision.clone(), message: msg, gh_key: gh_key,
+    }
+}
+
+pub fn HitlStore.issue_sse_ticket(mut h: HitlStore, ticket: str, now: f64) -> u64 {
+    let kept: Vec<SseTicket> = []
+    for i in 0u64..h.tickets.len() {
+        if !(h.tickets[i].expires_at < now) && h.tickets[i].ticket != ticket {
+            kept.push(h.tickets[i].clone())
+        }
+    }
+    kept.push(SseTicket { ticket: ticket.clone(), expires_at: now + 60.0 })
+    h.tickets = kept
+    h.tickets.len()
+}
+
+pub fn HitlStore.consume_sse_ticket(mut h: HitlStore, ticket: str, now: f64) -> bool {
+    let found_exp = 0.0
+    let kept: Vec<SseTicket> = []
+    for i in 0u64..h.tickets.len() {
+        if h.tickets[i].ticket == ticket {
+            found_exp = h.tickets[i].expires_at
+        } else {
+            kept.push(h.tickets[i].clone())
+        }
+    }
+    h.tickets = kept
+    found_exp != 0.0 && !(found_exp < now)
+}
+
+// ========================================================================= //
+// 3. mcp_gateway.py: tenant hashing, slug claim, client CRUD
+// ========================================================================= //
+
+/// Exact upstream tenant derivation: case-sensitive `"Bearer "` prefix -> SHA-256[:16], else `"default_user"`.
+pub fn mcp_tenant_user_id(auth_header: str) -> str {
+    if auth_header.starts_with("Bearer ") {
+        return take_first_chars(sha256_hex(auth_header), 16)
+    }
+    "default_user"
+}
+
+pub struct SlugClaimOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub user_id: str,
+    pub slug: str,
+    pub gateway_url: str,
+}
+
+pub fn mcp_claim_slug(auth_header: str, slug_raw: str) -> SlugClaimOutcome {
+    let slug = slug_raw.trim().lower()
+    if slug == "" {
+        return SlugClaimOutcome {
+            ok: false, status_code: 400, detail: "Slug cannot be empty.",
+            user_id: "", slug: "", gateway_url: "",
+        }
+    }
+    let uid = mcp_tenant_user_id(auth_header)
+    SlugClaimOutcome {
+        ok: true, status_code: 200,
+        detail: "Personal MCP vanity slug claimed.",
+        user_id: uid,
+        slug: slug.clone(),
+        gateway_url: "https://${slug}.mcp.supremeai.ai/mcp",
+    }
+}

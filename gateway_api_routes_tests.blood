@@ -1,0 +1,22 @@
+namespace gateway_api_routes
+
+test "canonical user id avoids double usr prefix and lowercases uuid" {
+    assert canonical_user_id("usr-usr-0123456789ab") == "usr-0123456789ab"
+    assert canonical_user_id("usr-550E8400-E29B-41D4-A716-446655440000") == "550e8400-e29b-41d4-a716-446655440000"
+    assert canonical_user_id("usr-custom") == "usr-custom"
+    assert canonical_user_id("alice") == "usr-alice"
+}
+
+test "config layers allowlist and superadmin UI vs API gate" {
+    let st = ConfigLayersState.new()
+    let r0 = ConfigLayersState.set_override(mut st, "bad_key", std.json.Value.Bool { value: true })
+    assert !r0.ok && r0.status_code == 400
+    let r1 = ConfigLayersState.set_override(mut st, "max_context_tokens", std.json.Value.Bool { value: true })
+    assert r1.ok
+    assert ConfigLayersState.delete_override(mut st, "max_context_tokens")
+    assert !ConfigLayersState.delete_override(mut st, "max_context_tokens")
+
+    assert !require_superadmin_exact("secret", "")
+    assert model_bindings_ui_allowed("secret", "")
+    assert !model_bindings_ui_allowed("secret", "wrong")
+}

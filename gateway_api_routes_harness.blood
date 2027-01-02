@@ -1,0 +1,366 @@
+/// Parity harness for `gateway_api_routes` (M58).
+namespace gateway_api_routes_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_str_vec(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) { .Str { value } => out.push(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {} }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn handle_line(mut cfg: gateway_api_routes.ConfigLayersState, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "canonical_uid" {
+        w.begin_object()
+        w.key("uid")
+        w.str(gateway_api_routes.canonical_user_id(get_str(req, "client", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "register_validate" {
+        let r = gateway_api_routes.validate_register_input(
+            get_str(req, "email", ""),
+            get_str(req, "username", ""),
+            get_str(req, "password", ""),
+            get_str(req, "name", ""),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("email")
+        w.str(r.email)
+        w.key("name")
+        w.str(r.name)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "auth_me" {
+        let r = gateway_api_routes.resolve_auth_me_profile(
+            get_str(req, "client", ""),
+            get_str(req, "quota", ""),
+            get_str_vec(req, "admin_emails"),
+            get_str(req, "admin_login_email", ""),
+            get_str(req, "stored_email", ""),
+            get_str(req, "stored_name", ""),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("email")
+        w.str(r.email)
+        w.key("name")
+        w.str(r.name)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("role")
+        w.str(r.role)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.key("user_id")
+        w.str(r.user_id)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "logout_valid" {
+        w.begin_object()
+        w.key("valid")
+        w.bool(gateway_api_routes.logout_claims_valid(
+            get_bool(req, "has_claims", false),
+            get_bool(req, "has_exp", false),
+            get_str(req, "client", ""),
+            get_str(req, "entropy", ""),
+        ))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "l3_reset" {
+        gateway_api_routes.ConfigLayersState.reset(mut cfg)
+        return "{\"ok\":true}"
+    }
+    if op == "l3_set" {
+        let val: std.json.Value = match obj_get(req, "value") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = gateway_api_routes.ConfigLayersState.set_override(mut cfg, get_str(req, "key", ""), val)
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("key")
+        w.str(r.key)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "l3_delete" {
+        let rb = gateway_api_routes.ConfigLayersState.delete_override(mut cfg, get_str(req, "key", ""))
+        w.begin_object()
+        w.key("rolled_back")
+        w.bool(rb)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "append_msg" {
+        let cv: std.json.Value = match obj_get(req, "content") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = gateway_api_routes.validate_append_message(get_str(req, "role", ""), cv)
+        w.begin_object()
+        w.key("content")
+        w.str(r.content)
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("role")
+        w.str(r.role)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "superadmin_gates" {
+        let sk = get_str(req, "superadmin_key", "")
+        let xk = get_str(req, "x_superadmin_key", "")
+        w.begin_object()
+        w.key("api_ok")
+        w.bool(gateway_api_routes.require_superadmin_exact(sk, xk))
+        w.key("ui_ok")
+        w.bool(gateway_api_routes.model_bindings_ui_allowed(sk, xk))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "binding_put_key" {
+        let r = gateway_api_routes.check_binding_put_key(
+            get_str(req, "path_key", ""),
+            get_bool(req, "has_scope", false),
+            get_str(req, "scope", ""),
+            get_bool(req, "has_label", false),
+            get_str(req, "label", ""),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("label")
+        w.str(r.label)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("scope")
+        w.str(r.scope)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "slot_cooldown" {
+        w.begin_object()
+        w.key("remaining_s")
+        w.i64(gateway_api_routes.slot_cooldown_remaining_s(get_f64(req, "cooldown_until", 0.0), get_f64(req, "now", 0.0)))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "virtual_models" {
+        let ms = gateway_api_routes.virtual_models_catalog(get_i64(req, "healthy_total", 0))
+        w.begin_object()
+        w.key("models")
+        w.begin_array()
+        for i in 0u64..ms.len() {
+            w.begin_object()
+            w.key("healthy_keys")
+            w.i64(ms[i].healthy_keys)
+            w.key("id")
+            w.str(ms[i].id)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "stream_alias" {
+        let bv: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = gateway_api_routes.normalize_stream_chat_alias(bv)
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("first_content")
+        w.str(r.first_content)
+        w.key("model")
+        w.str(r.model)
+        w.key("msg_count")
+        w.i64(r.msg_count)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.key("stream")
+        w.bool(r.stream)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "pm_consent" {
+        w.begin_object()
+        w.key("valid")
+        w.bool(gateway_api_routes.personal_memory_consent_valid(get_bool(req, "enabled", false), get_str(req, "policy_version", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "redact_telemetry" {
+        let kept = gateway_api_routes.redact_telemetry_keys(get_str_vec(req, "keys"))
+        w.begin_object()
+        w.key("keys")
+        w.begin_array()
+        for i in 0u64..kept.len() { w.str(kept[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "sse_pref_gate" {
+        let r = gateway_api_routes.check_sse_pref_stream(
+            get_bool(req, "authed", false),
+            get_str(req, "caller_id", ""),
+            get_str(req, "path_user_id", ""),
+            get_i64(req, "active_count", 0),
+            get_i64(req, "max_per_user", 3),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "agent_stream" {
+        let r = gateway_api_routes.classify_agent_stream(
+            get_bool(req, "has_base", false),
+            get_str(req, "http_error_name", ""),
+            get_i64(req, "status_code", 200),
+            get_str(req, "err_detail", ""),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let cfg = gateway_api_routes.ConfigLayersState.new()
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut cfg, t))
+            out.push("\n")
+        }
+    }
+    out
+}

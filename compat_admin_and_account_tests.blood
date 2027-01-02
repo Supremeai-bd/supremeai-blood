@@ -1,0 +1,19 @@
+namespace compat_admin_and_account
+
+test "2fa downgrade guard and admin verify 503" {
+    let bio = try { std.json.Value.parse("{\"method\":\"biometric\",\"token\":\"123456\"}")? } catch { std.json.Bad { .. } => std.json.Value.Null }
+    let r = verify_2fa(bio, "JBSWY3DPEHPK3PXP", "", 1700000000)
+    assert r.status_code == 501 && !r.verified
+
+    let a0 = admin_auth_verify("secret", "", "", "")
+    assert a0.status_code == 503
+    let a1 = admin_auth_verify("  k2  ", "", "k2", "")
+    assert a1.status_code == 200 && a1.verified
+}
+
+test "safety mode and commit provenance" {
+    assert get_safety_mode("invalid") == "dry-run-hitl"
+    assert get_safety_mode("read-only") == "read-only"
+    let p = overview_commit_provenance("")
+    assert p.sha == "unknown" && p.provenance_missing
+}

@@ -1,0 +1,247 @@
+/// Parity harness for `compat_admin_and_account` (M56).
+namespace compat_admin_and_account_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn handle_line(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "verify_2fa" {
+        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = compat_admin_and_account.verify_2fa(
+            body,
+            get_str(req, "sup_secret", ""),
+            get_str(req, "admin_secret", ""),
+            get_i64(req, "now_s", 1700000000),
+        )
+        w.begin_object()
+        w.key("error")
+        w.str(r.error)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.key("trustedUntil")
+        if r.has_trusted_until { w.i64(r.trusted_until) } else { w.null() }
+        w.key("verified")
+        w.bool(r.verified)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "admin_auth_verify" {
+        let r = compat_admin_and_account.admin_auth_verify(
+            get_str(req, "passkey", ""),
+            get_str(req, "admin_passkey", ""),
+            get_str(req, "admin_login_password", ""),
+            get_str(req, "mcp_admin_key", ""),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.key("verified")
+        w.bool(r.verified)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "get_safety_mode" {
+        w.begin_object()
+        w.key("mode")
+        w.str(compat_admin_and_account.get_safety_mode(get_str(req, "stored", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "set_safety_mode" {
+        let r = compat_admin_and_account.set_safety_mode(get_str(req, "mode", ""))
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("mode")
+        w.str(r.mode)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "overview_commit" {
+        let p = compat_admin_and_account.overview_commit_provenance(get_str(req, "git_sha", ""))
+        w.begin_object()
+        w.key("provenanceMissing")
+        w.bool(p.provenance_missing)
+        w.key("sha")
+        w.str(p.sha)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "tower_config" {
+        let c = compat_admin_and_account.tower_approval_config(
+            get_str(req, "render_mcp", ""),
+            get_str(req, "mcp_tower", ""),
+            get_str(req, "mcp_admin_key", ""),
+            get_str(req, "mcp_api_key", ""),
+        )
+        w.begin_object()
+        w.key("base")
+        w.str(c.base)
+        w.key("token")
+        w.str(c.token)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "normalize_tower" {
+        let raw_v: std.json.Value = match obj_get(req, "raw") { .Some(v) => v, .None => std.json.Value.Null }
+        let items = compat_admin_and_account.normalize_tower_approvals(raw_v)
+        w.begin_object()
+        w.key("tickets")
+        w.begin_array()
+        for i in 0u64..items.len() {
+            w.begin_object()
+            w.key("actionType")
+            w.str(items[i].action_type)
+            w.key("blastRadius")
+            w.str(items[i].blast_radius)
+            w.key("createdAt")
+            w.str(items[i].created_at)
+            w.key("dryRunDiff")
+            w.str(items[i].dry_run_diff)
+            w.key("id")
+            w.str(items[i].id)
+            w.key("reason")
+            w.str(items[i].reason)
+            w.key("requestedBy")
+            w.str(items[i].requested_by)
+            w.key("riskLevel")
+            w.str(items[i].risk_level)
+            w.key("status")
+            w.str(items[i].status)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "cp_hitl_route" {
+        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => std.json.Value.Null }
+        let r = compat_admin_and_account.route_cp_hitl_resolve(get_str(req, "hid", ""), body, get_bool(req, "local_exists", false))
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("route")
+        w.str(r.route)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "chat_title" {
+        let msgs: std.json.Value = match obj_get(req, "messages") { .Some(v) => v, .None => std.json.Value.Null }
+        w.begin_object()
+        w.key("title")
+        w.str(compat_admin_and_account.chat_title_from_messages(msgs))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "gh_defaults" {
+        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => std.json.Value.Object { keys: [], values: [] } }
+        let d = compat_admin_and_account.github_action_defaults(body)
+        w.begin_object()
+        w.key("approve_body")
+        w.str(d.approve_body)
+        w.key("dispatch_ref")
+        w.str(d.dispatch_ref)
+        w.key("merge_method")
+        w.str(d.merge_method)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(t))
+            out.push("\n")
+        }
+    }
+    out
+}

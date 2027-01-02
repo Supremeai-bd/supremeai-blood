@@ -1,0 +1,35 @@
+{"op":"verify_2fa","body":[1,2],"sup_secret":"JBSWY3DPEHPK3PXP","now_s":1700000000}
+{"op":"verify_2fa","body":{"method":"biometric","token":"324550"},"sup_secret":"JBSWY3DPEHPK3PXP","now_s":1700000000}
+{"op":"verify_2fa","body":{"method":"TOTP","token":"324550"},"sup_secret":"JBSWY3DPEHPK3PXP","now_s":1700000000}
+{"op":"verify_2fa","body":{"method":"totp","token":"324550"},"sup_secret":"","admin_secret":"","now_s":1700000000}
+{"op":"verify_2fa","body":{"token":"000000"},"sup_secret":"JBSWY3DPEHPK3PXP","now_s":1700000000}
+{"op":"verify_2fa","body":{"otp":"324550"},"sup_secret":"","admin_secret":"JBSWY3DPEHPK3PXP","now_s":1700000000}
+{"op":"verify_2fa","body":{"token":"  324550  ","trustFor7Days":true},"sup_secret":"JBSWY3DPEHPK3PXP","now_s":1700000000}
+{"op":"admin_auth_verify","passkey":"abc","admin_passkey":"","admin_login_password":"","mcp_admin_key":""}
+{"op":"admin_auth_verify","passkey":"   ","admin_passkey":"p1"}
+{"op":"admin_auth_verify","passkey":"wrong","admin_passkey":"p1","mcp_admin_key":"m3"}
+{"op":"admin_auth_verify","passkey":"  m3  ","admin_passkey":"p1","mcp_admin_key":"  m3  "}
+{"op":"get_safety_mode","stored":"read-only"}
+{"op":"get_safety_mode","stored":"dry-run-hitl"}
+{"op":"get_safety_mode","stored":"operator-override"}
+{"op":"get_safety_mode","stored":"unknown"}
+{"op":"get_safety_mode","stored":""}
+{"op":"set_safety_mode","mode":"read-only"}
+{"op":"set_safety_mode","mode":"operator-override"}
+{"op":"set_safety_mode","mode":"unsafe"}
+{"op":"overview_commit","git_sha":""}
+{"op":"overview_commit","git_sha":"9d5065c1234567"}
+{"op":"overview_commit","git_sha":"abc"}
+{"op":"tower_config","render_mcp":" https://tower.example/// ","mcp_tower":"https://b","mcp_admin_key":" k1 ","mcp_api_key":"k2"}
+{"op":"tower_config","render_mcp":"","mcp_tower":"https://b/","mcp_admin_key":"","mcp_api_key":"k2"}
+{"op":"normalize_tower","raw":{"pending":[{"id":"REQ-1","tool":"deploy","summary":"push prod","actor":"bot","status":"PENDING","risk":"CRITICAL","target":"/prod"},{"requestId":"  REQ-2 ","action":"restart","description":"svc"},{"id":"   "},"not-a-dict"]}}
+{"op":"normalize_tower","raw":[{"requestId":"REQ-9","reason":"direct list"}]}
+{"op":"cp_hitl_route","hid":"REQ-1","body":{"decision":"maybe"},"local_exists":false}
+{"op":"cp_hitl_route","hid":"REQ-1","body":{"decision":"approved"},"local_exists":false}
+{"op":"cp_hitl_route","hid":"REQ-1","body":{"decision":"approved"},"local_exists":true}
+{"op":"cp_hitl_route","hid":"h1","body":{"decision":"rejected"},"local_exists":true}
+{"op":"chat_title","messages":[]}
+{"op":"chat_title","messages":[{"role":"user","content":""}]}
+{"op":"chat_title","messages":[{"role":"user","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}
+{"op":"gh_defaults","body":{}}
+{"op":"gh_defaults","body":{"ref":"release","body":"LGTM","merge_method":"rebase"}}
