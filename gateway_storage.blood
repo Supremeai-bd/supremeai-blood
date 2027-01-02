@@ -961,7 +961,7 @@ pub fn Storage.save_user_preferences(mut s: Storage, user_id: str, patch: std.js
                 for j in 0u64..hidden.len() {
                     if hidden[j] == tool_id { exists = true; break }
                 }
-                if !exists { hidden.push(tool_id.clone()) }
+                if !exists { hidden.push(tool_id) }
             } else if action == "unhide_tool" && tool_id != "" {
                 let kept: Vec<str> = []
                 for j in 0u64..hidden.len() {
@@ -1041,7 +1041,7 @@ pub fn Storage.save_user_passkey(
                     last_used_at: now,
                     revoked: s.passkeys[i].revoked,
                 }
-                s.passkeys[i] = row.clone()
+                s.passkeys[i] = row
                 return PasskeyRow {
                     credential_id: credential_id.clone(),
                     user_id: user_id.clone(),
@@ -1379,7 +1379,7 @@ pub fn Storage.save_user_store_records(
         if !existed {
             staged.push(UserStoreRow {
                 table_name: table_name.clone(),
-                id: rec_id.clone(),
+                id: rec_id,
                 user_id: user_id.clone(),
                 data_json: data_json.clone(),
                 created_at: now,
