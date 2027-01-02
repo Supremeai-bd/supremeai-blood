@@ -1,0 +1,31 @@
+{"op":"check_budget","has_db":false,"estimated":999.0}
+{"op":"check_budget","has_db":true,"doc_exists":false,"estimated":0.1}
+{"op":"check_budget","has_db":true,"doc_exists":true,"monthly_limit":10.0,"spent":9.5,"estimated":0.6}
+{"op":"check_budget","has_db":true,"doc_exists":true,"monthly_limit":10.0,"spent":9.5,"estimated":0.5}
+{"op":"check_budget","has_db":true,"db_raises":true,"estimated":0.1}
+{"op":"validate_budget","tier":"free","redis_raises":true,"spent":100.0}
+{"op":"validate_budget","tier":"unknown","redis_raises":true,"spent":100.0}
+{"op":"validate_budget","tier":"economy","redis_raises":true,"spent":0.0}
+{"op":"validate_budget","tier":"economy","redis_raises":false,"spent":0.18}
+{"op":"validate_budget","tier":"economy","redis_raises":false,"spent":0.19}
+{"op":"validate_budget","tier":"economy","redis_raises":false,"spent":0.2}
+{"op":"validate_budget","tier":"premium","redis_raises":false,"spent":4.5}
+{"op":"validate_budget","tier":"premium","redis_raises":false,"spent":4.51}
+{"op":"unattributed_budget","cap":0.0,"get_raises":true,"estimated":5.0}
+{"op":"unattributed_budget","cap":1.0,"get_raises":true,"estimated":0.1}
+{"op":"unattributed_budget","cap":1.0,"spent":0.9,"estimated":0.2}
+{"op":"unattributed_budget","cap":1.0,"incr_raises":true,"spent":0.5,"estimated":0.1}
+{"op":"unattributed_budget","cap":1.0,"spent":0.5,"estimated":0.5}
+{"op":"consensus","kimi":"","deepseek":"","gpt":""}
+{"op":"consensus","kimi":"a\nb","deepseek":"c","gpt":"d"}
+{"op":"consensus","kimi":"x\ny","deepseek":"","claude":"x\ny","gpt":"x\ny"}
+{"op":"consensus","kimi":"a\nb\nc\nd\ne","deepseek":"a\nb\nc\nd\nf","gpt":"a\nb\nc\nd\ng"}
+{"op":"score","output":"clean answer","patterns":["bad/repo"],"ai_reliability":0.9,"external_score":1.0}
+{"op":"score","output":"uses BAD/REPO path","patterns":["bad/repo"],"ai_reliability":0.9,"external_score":1.0}
+{"op":"score","output":"clean","patterns":[],"ai_reliability":0.4,"external_score":1.0}
+{"op":"human_review","output_type":"python_code","overall":0.99}
+{"op":"human_review","output_type":"text","overall":0.65}
+{"op":"human_review","output_type":"text","overall":0.85}
+{"op":"human_review","output_type":"text","overall":0.85,"ai_reliability":0.4}
+{"op":"validate_output","output":"clean text","patterns":["p0","p1"],"threshold":0.7}
+{"op":"validate_output","output":"contains P1 only","patterns":["p0","p1"],"threshold":0.7}

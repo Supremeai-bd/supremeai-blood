@@ -1,0 +1,32 @@
+{"op":"eval_policy","agent_role":"auditor","provider":"anthropic_tools","task_type":"review","cost_per_call_usd":0.01,"health_status":"healthy"}
+{"op":"eval_policy","agent_role":"auditor","provider":"groq","task_type":"review","cost_per_call_usd":0.01,"health_status":"unhealthy"}
+{"op":"eval_policy","agent_role":"auditor","provider":"groq","task_type":"review","cost_per_call_usd":0.01,"health_status":"degraded"}
+{"op":"eval_policy","agent_role":"coder","provider":"groq","task_type":"code","cost_per_call_usd":0.04,"health_status":"healthy"}
+{"op":"eval_policy","agent_role":"coder","provider":"groq","task_type":"code","cost_per_call_usd":0.08,"health_status":"healthy"}
+{"op":"eval_policy","agent_role":"coder","provider":"groq","task_type":"constitutional_change","cost_per_call_usd":0.01,"health_status":"healthy","security_clearance":"high"}
+{"op":"eval_policy","agent_role":"ci","provider":"groq","task_type":"deploy","cost_per_call_usd":0.0,"health_status":"healthy","rules":[{"rule_id":"deny-ci","name":"Deny CI","scope":"agent","action":"deny","agent_roles":["ci"],"priority":1,"enabled":true},{"rule_id":"disabled-deny","name":"Off","scope":"provider","action":"deny","providers":["groq"],"priority":2,"enabled":false}]}
+{"op":"routing_decision","action":"latency_weight_adjustment","reason":"test","approval_id":""}
+{"op":"routing_decision","action":"model_selection","reason":"test","approval_id":""}
+{"op":"routing_decision","action":"constitutional_change","reason":"test","approval_id":""}
+{"op":"routing_decision","action":"constitutional_change","reason":"test","approval_id":"apr-42"}
+{"op":"routing_decision","action":"unknown_future_action","reason":"test","approval_id":""}
+{"op":"is_blocked_result","result":"allow"}
+{"op":"is_blocked_result","result":"deny"}
+{"op":"is_blocked_result","result":"pending_approval"}
+{"op":"eu_classify","desc":""}
+{"op":"eu_classify","desc":"Citizen social scoring chatbot for recruitment"}
+{"op":"eu_classify","desc":"Subliminal manipulative ad optimizer"}
+{"op":"eu_classify","desc":"Automated recruitment screening of job applicants"}
+{"op":"eu_classify","desc":"Customer support chatbot assistant"}
+{"op":"eu_classify","desc":"AI-generated image tool"}
+{"op":"eu_classify","desc":"Simple spam filter for email"}
+{"op":"eu_penalty","tier":"prohibited","turnover":0.0,"is_repeated":true}
+{"op":"eu_penalty","tier":"prohibited","turnover":0.0,"is_repeated":false}
+{"op":"eu_penalty","tier":"prohibited","turnover":100.0,"is_repeated":false}
+{"op":"eu_penalty","tier":"prohibited","turnover":1000000000.0,"is_repeated":true}
+{"op":"eu_penalty","tier":"high","turnover":100000000.0,"is_repeated":false}
+{"op":"eu_penalty","tier":"limited","turnover":2000000000.0,"is_repeated":true}
+{"op":"eu_penalty","tier":"minimal","turnover":-500.0,"is_repeated":true}
+{"op":"eu_doc_gap","docs":[]}
+{"op":"eu_doc_gap","docs":["Data governance plan","Accuracy metrics report","Logging design"]}
+{"op":"eu_doc_gap","docs":["General description","Instructions for use","Design, architecture","Data: sources","Metrics: accuracy","Human oversight","Logging","Post-market monitoring","Conformity assessment","Changes since v1"]}

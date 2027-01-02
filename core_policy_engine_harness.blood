@@ -1,0 +1,405 @@
+/// Parity harness for `core_policy_engine`.
+namespace core_policy_engine_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key { return .Some(values.get(i).clone()) }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn has_bool(v: std.json.Value, key: str) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { .. } => true, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false },
+        .None => false,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_str_vec(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) { .Str { value } => out.push(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {} }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_cap_def(v: std.json.Value) -> core_policy_engine.CapDef {
+    core_policy_engine.CapDef {
+        name: get_str(v, "name", ""),
+        required_scope: get_str(v, "required_scope", ""),
+        risk_level: get_str(v, "risk_level", "R0"),
+        sandbox_tier: get_str(v, "sandbox_tier", "read-only"),
+        destructive: get_bool(v, "destructive", false),
+        admin_only: get_bool(v, "admin_only", false),
+    }
+}
+
+priv fn handle_line(mut ps: core_policy_engine.PolicyStore, mut ss: core_policy_engine.SeamState, line: str) -> str {
+    let parsed: Option<std.json.Value> = try { .Some(std.json.Value.parse(line)?) } catch { std.json.Bad { .. } => .None }
+    let req = match move parsed { .Some(v) => move v, .None => return "{\"error\":\"bad_json\"}" }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "action_def" {
+        let ad = core_policy_engine.get_action_definition(get_str(req, "name", ""), get_str(req, "configured_mode", ""))
+        w.begin_object()
+        w.key("description")
+        w.str(ad.description)
+        w.key("immutable")
+        w.bool(ad.immutable)
+        w.key("mode")
+        w.str(ad.mode)
+        w.key("name")
+        w.str(ad.name)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "choose_exec" {
+        let provs: Vec<core_policy_engine.ProviderBudget> = []
+        match obj_get(req, "providers") {
+            .Some(pv) => match pv {
+                .List { items } => {
+                    for i in 0u64..items.len() {
+                        let it = items.get(i)
+                        provs.push(core_policy_engine.ProviderBudget {
+                            name: get_str(it, "name", ""),
+                            remaining_ratio: get_f64(it, "remaining_ratio", 0.0),
+                            healthy: get_bool(it, "healthy", true),
+                            supports_task: get_bool(it, "supports_task", true),
+                            authorized: get_bool(it, "authorized", true),
+                        })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let d = core_policy_engine.choose_execution(
+            get_str(req, "task_class", "lightweight"),
+            get_bool(req, "cache_hit", false),
+            move provs,
+            get_bool(req, "client_available", false),
+            get_bool(req, "byoc_available", false),
+            get_bool(req, "urgent", false),
+        )
+        w.begin_object()
+        w.key("degraded")
+        w.bool(d.degraded)
+        w.key("mode")
+        w.str(d.mode)
+        w.key("provider")
+        w.str(d.provider)
+        w.key("reason")
+        w.str(d.reason)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "policy_reset" {
+        ps = core_policy_engine.PolicyStore.new()
+        return "{\"ok\":true}"
+    }
+    if op == "policy_admin_update" {
+        let feats: Vec<core_policy_engine.BoolKV> = []
+        match obj_get(req, "features") {
+            .Some(fv) => match fv {
+                .Object { keys, values } => {
+                    for i in 0u64..keys.len() {
+                        let bv = match values.get(i) { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false }
+                        feats.push(core_policy_engine.BoolKV { k: keys.get(i).clone(), v: bv })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        let acts: Vec<core_policy_engine.StrKV> = []
+        match obj_get(req, "actions") {
+            .Some(av) => match av {
+                .Object { keys, values } => {
+                    for i in 0u64..keys.len() {
+                        let sv = match values.get(i) { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" }
+                        acts.push(core_policy_engine.StrKV { k: keys.get(i).clone(), v: sv })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        let lims: Vec<core_policy_engine.IntKV> = []
+        match obj_get(req, "limits") {
+            .Some(lv) => match lv {
+                .Object { keys, values } => {
+                    for i in 0u64..keys.len() {
+                        let iv: i64 = match values.get(i) {
+                            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 },
+                            .Bool { value } => if value { 1 } else { 0 },
+                            .Null | .Str { .. } | .List { .. } | .Object { .. } => 0,
+                        }
+                        lims.push(core_policy_engine.IntKV { k: keys.get(i).clone(), v: iv })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        core_policy_engine.PolicyStore.update_admin(
+            mut ps,
+            has_bool(req, "allow_read_only"), get_bool(req, "allow_read_only", true),
+            has_bool(req, "allow_submissions"), get_bool(req, "allow_submissions", true),
+            move feats, move acts, move lims,
+        )
+        w.begin_object()
+        w.key("max_retries")
+        w.i64(core_policy_engine.PolicyStore.get_limit(ps, "max_retries"))
+        w.key("max_sessions")
+        w.i64(core_policy_engine.PolicyStore.get_limit(ps, "max_sessions"))
+        w.key("version")
+        w.i64(ps.version)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "policy_user_update" {
+        core_policy_engine.PolicyStore.update_user(mut ps, core_policy_engine.UserRuleSet {
+            user_id: get_str(req, "user_id", ""),
+            has_task_mode: false, task_mode: "",
+            has_allow_submissions: has_bool(req, "allow_submissions"),
+            allow_submissions: get_bool(req, "allow_submissions", true),
+            has_allow_uploads: false, allow_uploads: true,
+            has_allow_read_only: has_bool(req, "allow_read_only"),
+            allow_read_only: get_bool(req, "allow_read_only", true),
+        })
+        w.begin_object()
+        w.key("version")
+        w.i64(ps.version)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "eval_goal" {
+        let d = core_policy_engine.evaluate_goal(ps, get_str(req, "goal", ""), get_str(req, "user_id", ""))
+        w.begin_object()
+        w.key("action")
+        w.str(d.action)
+        w.key("allowed")
+        w.bool(d.allowed)
+        w.key("message")
+        w.str(d.message)
+        w.key("risk")
+        w.str(d.risk)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "profile_caps" {
+        let defs: Vec<core_policy_engine.ProfileDef> = [
+            core_policy_engine.ProfileDef { name: "base", caps: ["read", "search"] },
+            core_policy_engine.ProfileDef { name: "cli", caps: ["search", "write", "shell"] },
+        ]
+        let rf: Vec<core_policy_engine.StrKV> = []
+        match obj_get(req, "risk_filter") {
+            .Some(rv) => match rv {
+                .Object { keys, values } => {
+                    for i in 0u64..keys.len() {
+                        let sv = match values.get(i) { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" }
+                        rf.push(core_policy_engine.StrKV { k: keys.get(i).clone(), v: sv })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        let r = core_policy_engine.resolve_profile_caps(move defs, get_str_vec(req, "chain"), move rf)
+        w.begin_object()
+        w.key("caps")
+        w.begin_array()
+        for i in 0u64..r.caps.len() { w.str(r.caps[i]) }
+        w.end_array()
+        w.key("error")
+        w.str(r.error)
+        w.key("ok")
+        w.bool(r.ok)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "default_catalog" {
+        let ids = core_policy_engine.default_catalog_ids()
+        w.begin_object()
+        w.key("ids")
+        w.begin_array()
+        for i in 0u64..ids.len() { w.str(ids[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "seam_issue" {
+        let tok = core_policy_engine.SeamState.issue_token(
+            mut ss,
+            get_str(req, "capability", ""),
+            get_str(req, "subject", ""),
+            get_i64(req, "time_ns", 1000),
+            get_f64(req, "now_mono", 100.0),
+            get_f64(req, "ttl_s", 120.0),
+        )
+        w.begin_object()
+        w.key("token")
+        w.str(tok)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "seam_auth" {
+        let def = match obj_get(req, "def") {
+            .Some(dv) => parse_cap_def(dv),
+            .None => core_policy_engine.CapDef { name: "", required_scope: "", risk_level: "R0", sandbox_tier: "read-only", destructive: false, admin_only: false },
+        }
+        let d = core_policy_engine.SeamState.authorize(
+            mut ss,
+            get_str_vec(req, "deny"),
+            move def,
+            get_str(req, "subject", ""),
+            get_str_vec(req, "scopes"),
+            get_str(req, "granted_tier", "read-only"),
+            get_str(req, "token", ""),
+            get_f64(req, "now_mono", 100.0),
+        )
+        w.begin_object()
+        w.key("allowed")
+        w.bool(d.allowed)
+        w.key("reason")
+        w.str(d.reason)
+        w.key("requires_one_time_approval")
+        w.bool(d.requires_one_time_approval)
+        w.key("risk_level")
+        w.str(d.risk_level)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "plan_op" {
+        let r = core_policy_engine.SeamState.plan_op(mut ss, get_str(req, "action", ""), get_str(req, "plan_id", ""))
+        w.begin_object()
+        w.key("error_kind")
+        w.str(r.error_kind)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("state")
+        w.str(r.state)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "routing_update" {
+        let ch = core_policy_engine.SeamState.update_routing(mut ss, get_str_vec(req, "fallback_chain"))
+        w.begin_object()
+        w.key("fallback_chain")
+        w.begin_array()
+        for i in 0u64..ch.len() { w.str(ch[i]) }
+        w.end_array()
+        w.key("version")
+        w.i64(ss.routing_version)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "ssot_decide" {
+        let def = match obj_get(req, "def") {
+            .Some(dv) => parse_cap_def(dv),
+            .None => core_policy_engine.CapDef { name: "", required_scope: "", risk_level: "R0", sandbox_tier: "read-only", destructive: false, admin_only: false },
+        }
+        let d = core_policy_engine.ssot_decide(
+            get_bool(req, "fail_closed", true),
+            get_bool(req, "client_raises", false),
+            get_bool(req, "has_cfg", false),
+            get_str(req, "cfg_effect", ""),
+            get_str(req, "cfg_scope", ""),
+            get_str(req, "cfg_risk", ""),
+            move def,
+            get_str_vec(req, "scopes"),
+        )
+        w.begin_object()
+        w.key("allowed")
+        w.bool(d.allowed)
+        w.key("reason")
+        w.str(d.reason)
+        w.key("risk_level")
+        w.str(d.risk_level)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let ps = core_policy_engine.PolicyStore.new()
+    let ss = core_policy_engine.SeamState.new()
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut ps, mut ss, t))
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -1,0 +1,239 @@
+/// Parity harness for `core_cost_and_output_guard`.
+namespace core_cost_and_output_guard_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key { return .Some(values.get(i).clone()) }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value.clone(), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn has_str(v: std.json.Value, key: str) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { .. } => true, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false },
+        .None => false,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn has_num(v: std.json.Value, key: str) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Number { .. } => true, .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => false },
+        .None => false,
+    }
+}
+
+priv fn get_str_vec(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) { .Str { value } => out.push(value.clone()), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {} }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn handle_line(line: str) -> str {
+    let parsed: Option<std.json.Value> = try { .Some(std.json.Value.parse(line)?) } catch { std.json.Bad { .. } => .None }
+    let req = match move parsed { .Some(v) => move v, .None => return "{\"error\":\"bad_json\"}" }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "check_budget" {
+        let r = core_cost_and_output_guard.check_budget(
+            get_bool(req, "has_db", true),
+            get_bool(req, "doc_exists", true),
+            get_bool(req, "db_raises", false),
+            get_f64(req, "monthly_limit", 0.0),
+            get_f64(req, "spent", 0.0),
+            get_f64(req, "estimated", 0.0),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("error_kind")
+        w.str(r.error_kind)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "validate_budget" {
+        w.begin_object()
+        w.key("allowed")
+        w.bool(core_cost_and_output_guard.validate_budget(
+            get_str(req, "tier", "free"),
+            get_bool(req, "redis_raises", false),
+            get_f64(req, "spent", 0.0),
+        ))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "unattributed_budget" {
+        let r = core_cost_and_output_guard.check_unattributed_budget(
+            get_f64(req, "cap", 1.0),
+            get_bool(req, "get_raises", false),
+            get_bool(req, "incr_raises", false),
+            get_f64(req, "spent", 0.0),
+            get_f64(req, "estimated", 0.0),
+        )
+        w.begin_object()
+        w.key("detail")
+        w.str(r.detail)
+        w.key("error_kind")
+        w.str(r.error_kind)
+        w.key("ok")
+        w.bool(r.ok)
+        w.key("status_code")
+        w.i64(r.status_code)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "consensus" {
+        let r = core_cost_and_output_guard.generate_with_consensus(
+            get_str(req, "kimi", ""),
+            get_str(req, "deepseek", ""),
+            get_str(req, "gpt", ""),
+            has_str(req, "claude"),
+            get_str(req, "claude", ""),
+        )
+        w.begin_object()
+        w.key("code")
+        w.str(r.code)
+        w.key("confidence_milli")
+        w.i64(r.confidence_milli)
+        w.key("differences")
+        w.begin_array()
+        for i in 0u64..r.differences.len() { w.str(r.differences[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "score" {
+        let r = core_cost_and_output_guard.score_confidence(
+            get_str(req, "output", ""),
+            get_str_vec(req, "patterns"),
+            get_f64(req, "factual_pen", 0.1),
+            get_f64(req, "rel_pen", 0.1),
+            get_f64(req, "ext_pen", 0.1),
+            get_f64(req, "ai_reliability", 0.9),
+            get_f64(req, "external_score", 1.0),
+        )
+        w.begin_object()
+        w.key("badge")
+        w.str(r.badge)
+        w.key("color")
+        w.str(r.color)
+        w.key("overall_milli")
+        w.i64(r.overall_milli)
+        w.key("should_warn")
+        w.bool(r.should_warn)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "human_review" {
+        w.begin_object()
+        w.key("requires_review")
+        w.bool(core_cost_and_output_guard.requires_human_review(
+            get_str(req, "output_type", "text"),
+            get_f64(req, "overall", 1.0),
+            has_num(req, "ai_reliability"),
+            get_f64(req, "ai_reliability", 1.0),
+        ))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "validate_output" {
+        let r = core_cost_and_output_guard.validate_output(
+            get_str(req, "output", ""),
+            get_str_vec(req, "patterns"),
+            get_f64(req, "threshold", 0.7),
+        )
+        w.begin_object()
+        w.key("badge")
+        w.str(r.badge)
+        w.key("consensus_score_milli")
+        w.i64(r.consensus_score_milli)
+        w.key("is_valid")
+        w.bool(r.is_valid)
+        w.key("issue")
+        w.str(r.issue)
+        w.key("overall_milli")
+        w.i64(r.overall_milli)
+        w.key("should_flag")
+        w.bool(r.should_flag)
+        w.key("should_warn_user")
+        w.bool(r.should_warn_user)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(t))
+            out.push("\n")
+        }
+    }
+    out
+}

@@ -69,3 +69,9 @@ suite learning_loop compare/corpus/learning_loop.txt compare/run_learning_loop_p
 
 # utils (api_key_resolver, client_ip XFF part; env table passed explicitly; _trusted_proxy_count is an argument).
 suite utils compare/corpus/utils.txt compare/run_utils_python.py utils_harness.main
+
+# Core Policy, Governance & Guard suites (Batch C1: 20 upstream apps/core/ files @ 9d5065c).
+suite core_url_and_secret_policy compare/corpus/core_url_and_secret_policy.txt compare/run_core_url_and_secret_policy_python.py core_url_and_secret_policy_harness.main
+suite core_policy_engine compare/corpus/core_policy_engine.txt compare/run_core_policy_engine_python.py core_policy_engine_harness.main
+suite core_governance compare/corpus/core_governance.txt compare/run_core_governance_python.py core_governance_harness.main
+suite core_cost_and_output_guard compare/corpus/core_cost_and_output_guard.txt compare/run_core_cost_and_output_guard_python.py core_cost_and_output_guard_harness.main
