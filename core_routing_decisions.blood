@@ -1107,14 +1107,17 @@ pub fn ai_route(task: str) -> AiRouteResult {
     else if task == "summarize" { provider = "google"; category = "fast" }
 
     let empty_patches: Vec<model_registry.Row> = []
-    let model = ""
-    let fallback: Vec<str> = []
     try {
         let rows = model_registry.build(empty_patches)?
-        model = model_registry.resolve_model(rows, provider, category)?
-        fallback = model_registry.fallback_chain(rows, provider)?
+        let model = model_registry.resolve_model(rows, provider, category)?
+        let fallback = model_registry.fallback_chain(rows, provider)?
+        AiRouteResult { task: task.clone(), provider, model, fallback }
     } catch {
-        model_registry.RegError { .. } => {},
+        model_registry.RegError { .. } => AiRouteResult {
+            task: task.clone(),
+            provider,
+            model: "registry_error",
+            fallback: [],
+        },
     }
-    AiRouteResult { task: task.clone(), provider, model, fallback }
 }
