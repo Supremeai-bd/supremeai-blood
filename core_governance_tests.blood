@@ -1,0 +1,22 @@
+namespace core_governance
+
+test "policy engine default coder override UB and silent non-provider deny UB" {
+    let r = evaluate_and_enforce("coder", "groq", "code", 0.08, "healthy", "high", default_policy_rules())
+    assert !r.allowed && r.denial_reason_kind == "cost"
+
+    let custom: Vec<PolicyRule> = [PolicyRule {
+        rule_id: "deny-ci", name: "Deny CI", scope: "agent", action: "deny",
+        agent_roles: ["ci"], task_types: [], providers: [],
+        has_max_cost_call: false, max_cost_per_call_usd: 0.0,
+        require_health_status: [], require_security_clearance: "",
+        priority: 1, enabled: true,
+    }]
+    let r2 = evaluate_and_enforce("ci", "groq", "test", 0.0, "healthy", "low", custom)
+    assert r2.allowed && r2.enforced
+}
+
+test "eu ai act risk pyramid and colon probe UB" {
+    assert classify_risk("social scoring chatbot for recruitment").tier == "prohibited"
+    let g = doc_gap_review(["Data governance", "Accuracy metrics", "Logging design"])
+    assert g.covered_count == 1
+}

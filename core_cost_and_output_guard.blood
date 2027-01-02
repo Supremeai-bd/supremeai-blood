@@ -1,0 +1,290 @@
+/// Port of `apps/core/cost_guard.py` and `apps/core/output_validator.py` (`supremeai @ 9d5065c`).
+namespace core_cost_and_output_guard
+
+priv fn round_to_i64(x: f64) -> i64 {
+    if x >= 0.0 { (x + 0.5).to_i64() } else { (x - 0.5).to_i64() }
+}
+
+priv fn lex_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] != bb[i] { return ab[i] < bb[i] }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn sort_strs(xs: Vec<str>) -> Vec<str> {
+    let out = xs.clone()
+    let n = out.len()
+    let i: u64 = 1
+    while i < n {
+        let key = out[i].clone()
+        let j = i
+        while j > 0 && lex_lt(key, out[j - 1]) {
+            out[j] = out[j - 1].clone()
+            j = j - 1
+        }
+        out[j] = key
+        i = i + 1
+    }
+    out
+}
+
+priv fn str_in_vec(xs: Vec<str>, needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn unique_lines(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s == "" { return out }
+    // Match Python str.splitlines() for \n and \r\n (dropping final empty after trailing newline)
+    let sb: [u8] = s
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < sb.len() {
+        if sb[i] == '\n' || sb[i] == '\r' {
+            let line = slice_bytes(s, start, i)
+            if !str_in_vec(out, line) { out.push(line) }
+            if sb[i] == '\r' && i + 1 < sb.len() && sb[i + 1] == '\n' {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    if start < sb.len() {
+        let line = slice_bytes(s, start, sb.len())
+        if !str_in_vec(out, line) { out.push(line) }
+    }
+    out
+}
+
+priv fn slice_bytes(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out = std.bytes.Bytes.new()
+    let i = start
+    while i < end && i < sb.len() {
+        out.push_byte(sb[i])
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+// ========================================================================= //
+// 1. cost_guard.py
+// ========================================================================= //
+
+pub struct BudgetOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub error_kind: str,  // "" | "HTTPException" | "RuntimeError"
+    pub detail: str,
+}
+
+pub fn check_budget(
+    has_db: bool,
+    doc_exists: bool,
+    db_raises: bool,
+    monthly_limit: f64,
+    spent_amount: f64,
+    estimated_cost: f64,
+) -> BudgetOutcome {
+    if !has_db {
+        return BudgetOutcome { ok: true, status_code: 200, error_kind: "", detail: "" }
+    }
+    if db_raises {
+        return BudgetOutcome { ok: false, status_code: 500, error_kind: "RuntimeError", detail: "CostGuard failed to verify budget: db boom" }
+    }
+    if !doc_exists {
+        return BudgetOutcome { ok: false, status_code: 402, error_kind: "HTTPException", detail: "Payment Required: No budget configured." }
+    }
+    if spent_amount + estimated_cost > monthly_limit {
+        return BudgetOutcome { ok: false, status_code: 402, error_kind: "HTTPException", detail: "Payment Required: Budget Exceeded" }
+    }
+    BudgetOutcome { ok: true, status_code: 200, error_kind: "", detail: "" }
+}
+
+priv fn tier_max_cost(tier: str) -> f64 {
+    if tier == "economy" { 0.02 }
+    else if tier == "premium" { 0.50 }
+    else { 0.0 }
+}
+
+pub fn validate_budget(tier: str, redis_raises: bool, spent: f64) -> bool {
+    let max_task_cost = tier_max_cost(tier)
+    if max_task_cost <= 0.0 { return true }
+    if redis_raises { return tier == "free" }
+    let cap = max_task_cost * 10.0
+    if spent >= cap { return false }
+    if spent + max_task_cost > cap { return false }
+    true
+}
+
+pub fn check_unattributed_budget(
+    cap: f64,
+    redis_get_raises: bool,
+    redis_incr_raises: bool,
+    spent: f64,
+    estimated_cost: f64,
+) -> BudgetOutcome {
+    if cap <= 0.0 {
+        return BudgetOutcome { ok: true, status_code: 200, error_kind: "", detail: "" }
+    }
+    if redis_get_raises {
+        return BudgetOutcome { ok: false, status_code: 402, error_kind: "HTTPException", detail: "Payment Required: Unattributed budget verification unavailable." }
+    }
+    if spent + estimated_cost > cap {
+        return BudgetOutcome { ok: false, status_code: 402, error_kind: "HTTPException", detail: "Payment Required: Unattributed daily budget exceeded." }
+    }
+    if redis_incr_raises {
+        return BudgetOutcome { ok: false, status_code: 402, error_kind: "HTTPException", detail: "Payment Required: Unattributed budget accounting unavailable." }
+    }
+    BudgetOutcome { ok: true, status_code: 200, error_kind: "", detail: "" }
+}
+
+// ========================================================================= //
+// 2. output_validator.py
+// ========================================================================= //
+
+pub struct ConsensusResult {
+    pub code: str,
+    pub confidence_milli: i64,
+    pub differences: Vec<str>,
+}
+
+pub fn generate_with_consensus(
+    code_kimi: str,
+    code_deepseek_raw: str,
+    code_gpt: str,
+    has_claude: bool,
+    code_claude: str,
+) -> ConsensusResult {
+    let code_deepseek = if has_claude && code_deepseek_raw == "" { code_claude.clone() } else { code_deepseek_raw.clone() }
+    if code_kimi == "" && code_deepseek == "" && code_gpt == "" {
+        return ConsensusResult { code: "", confidence_milli: 0, differences: [] }
+    }
+    let lk = unique_lines(code_kimi)
+    let ld = unique_lines(code_deepseek)
+    let lg = unique_lines(code_gpt)
+
+    let all: Vec<str> = []
+    for i in 0u64..lk.len() { if !str_in_vec(all, lk[i]) { all.push(lk[i].clone()) } }
+    for i in 0u64..ld.len() { if !str_in_vec(all, ld[i]) { all.push(ld[i].clone()) } }
+    for i in 0u64..lg.len() { if !str_in_vec(all, lg[i]) { all.push(lg[i].clone()) } }
+
+    let cons: Vec<str> = []
+    for i in 0u64..lk.len() {
+        let ln = lk[i].clone()
+        if str_in_vec(ld, ln) && str_in_vec(lg, ln) {
+            cons.push(ln)
+        }
+    }
+    if cons.len() == 0 {
+        return ConsensusResult { code: code_kimi.clone(), confidence_milli: 0, differences: sort_strs(all) }
+    }
+    let sorted_cons = sort_strs(cons)
+    let joined = ""
+    for i in 0u64..sorted_cons.len() {
+        if i > 0 { joined.push("\n") }
+        joined.push(sorted_cons[i])
+    }
+    let diffs: Vec<str> = []
+    for i in 0u64..all.len() {
+        if !str_in_vec(cons, all[i]) { diffs.push(all[i].clone()) }
+    }
+    // Preserves upstream UB: `len(consensus_lines) / 3.0` can exceed 1.0 when >= 4 lines agree!
+    let conf: f64 = if cons.len() == all.len() { 1.0 } else { cons.len().to_f64() / 3.0 }
+    ConsensusResult {
+        code: joined,
+        confidence_milli: round_to_i64(conf * 1000.0),
+        differences: sort_strs(diffs),
+    }
+}
+
+pub struct ScoreResult {
+    pub overall_milli: i64,
+    pub badge: str,
+    pub color: str,
+    pub should_warn: bool,
+}
+
+pub fn score_confidence(
+    output: str,
+    patterns: Vec<str>,
+    factual_pen: f64,
+    rel_pen: f64,
+    ext_pen: f64,
+    ai_reliability_in: f64,
+    external_score_in: f64,
+) -> ScoreResult {
+    let low = output.lower()
+    let flagged = false
+    for i in 0u64..patterns.len() {
+        if low.contains(patterns[i]) { flagged = true; break }
+    }
+    let f = if flagged { factual_pen } else { 1.0 }
+    let r = if flagged { rel_pen } else { ai_reliability_in }
+    let e = if flagged { ext_pen } else { external_score_in }
+    let overall = 0.3 * f + 0.2 * r + 0.3 * e + 0.2
+    let badge = if overall >= 0.9 { "HIGH_CONFIDENCE" } else if overall >= 0.7 { "MEDIUM_CONFIDENCE" } else { "LOW_CONFIDENCE" }
+    let color = if overall >= 0.9 { "green" } else if overall >= 0.7 { "yellow" } else { "red" }
+    let warn = overall < 0.7 || r < 0.5
+    ScoreResult {
+        overall_milli: round_to_i64(overall * 1000.0),
+        badge: badge,
+        color: color,
+        should_warn: warn,
+    }
+}
+
+pub fn requires_human_review(output_type: str, overall: f64, has_ai_rel: bool, ai_rel: f64) -> bool {
+    if output_type == "python_code" || output_type == "bash_script" || output_type == "sql_query" {
+        return true
+    }
+    if overall < 0.7 { return true }
+    let eff_rel = if has_ai_rel { ai_rel } else { 1.0 }
+    eff_rel < 0.5
+}
+
+pub struct ValidateResult {
+    pub is_valid: bool,
+    pub should_flag: bool,
+    pub consensus_score_milli: i64,
+    pub issue: str,
+    pub overall_milli: i64,
+    pub badge: str,
+    pub should_warn_user: bool,
+}
+
+pub fn validate_output(output: str, patterns: Vec<str>, threshold: f64) -> ValidateResult {
+    let low = output.lower()
+    let matched = false
+    for i in 0u64..patterns.len() {
+        if low.contains(patterns[i]) { matched = true; break }
+    }
+    let cs = if matched { 0.1 } else { 1.0 }
+    // Preserves upstream UB: self_reflect ALWAYS cites `patterns[0]` even when `patterns[1+]` matched!
+    let issue = if matched && patterns.len() > 0 {
+        "Hallucinated repo path detected: ${patterns[0]}"
+    } else {
+        ""
+    }
+    let sc = score_confidence(output, patterns, 0.1, 0.1, 0.1, 0.9, 1.0)
+    ValidateResult {
+        is_valid: !matched,
+        should_flag: cs < threshold,
+        consensus_score_milli: round_to_i64(cs * 1000.0),
+        issue: issue,
+        overall_milli: sc.overall_milli,
+        badge: sc.badge,
+        should_warn_user: sc.should_warn,
+    }
+}

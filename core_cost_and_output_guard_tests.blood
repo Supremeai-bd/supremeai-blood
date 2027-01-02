@@ -1,0 +1,15 @@
+namespace core_cost_and_output_guard
+
+test "consensus > 1.0 UB and self_reflect patterns[0] UB" {
+    let c = generate_with_consensus("a\nb\nc\nd\ne", "a\nb\nc\nd\nf", "a\nb\nc\nd\ng", false, "")
+    assert c.confidence_milli == 1333
+    let v = validate_output("matched second_bad path", ["first_bad", "second_bad"], 0.7)
+    assert !v.is_valid && v.issue == "Hallucinated repo path detected: first_bad"
+}
+
+test "cost guard daily cap and unattributed budget fail-closed" {
+    assert validate_budget("economy", false, 0.18)
+    assert !validate_budget("economy", false, 0.19)
+    let r = check_unattributed_budget(1.0, true, false, 0.0, 0.1)
+    assert !r.ok && r.status_code == 402
+}

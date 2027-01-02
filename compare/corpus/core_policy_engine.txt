@@ -1,0 +1,52 @@
+{"op":"action_def","name":" PAYMENT ","configured_mode":"allowed"}
+{"op":"action_def","name":"post","configured_mode":"allowed"}
+{"op":"action_def","name":"post","configured_mode":"bogus"}
+{"op":"action_def","name":"unknown_act","configured_mode":""}
+{"op":"choose_exec","task_class":"lightweight","cache_hit":true}
+{"op":"choose_exec","task_class":"local_safe","client_available":true}
+{"op":"choose_exec","task_class":"private_data","byoc_available":true}
+{"op":"choose_exec","task_class":"lightweight","providers":[{"name":"p1","remaining_ratio":0.25,"healthy":true},{"name":"p2","remaining_ratio":0.9,"healthy":false},{"name":"p3","remaining_ratio":0.2,"healthy":true}]}
+{"op":"choose_exec","task_class":"queued_heavy","providers":[{"name":"p1","remaining_ratio":0.5},{"name":"p2","remaining_ratio":0.5}]}
+{"op":"choose_exec","task_class":"research","providers":[],"byoc_available":true,"urgent":true}
+{"op":"choose_exec","task_class":"lightweight","providers":[],"byoc_available":true,"urgent":false}
+{"op":"choose_exec","task_class":"lightweight","providers":[],"byoc_available":false}
+{"op":"policy_reset"}
+{"op":"eval_goal","goal":"Read the docs"}
+{"op":"eval_goal","goal":"Inspect the payload"}
+{"op":"eval_goal","goal":"Submit the form"}
+{"op":"policy_admin_update","actions":{"post":"allowed","payment":"allowed"},"limits":{"max_retries":1,"max_sessions":5000}}
+{"op":"policy_admin_update","limits":{"max_retries":2}}
+{"op":"eval_goal","goal":"Post an update"}
+{"op":"policy_admin_update","allow_submissions":false}
+{"op":"eval_goal","goal":"Submit the form"}
+{"op":"policy_user_update","user_id":"u1","allow_submissions":true}
+{"op":"eval_goal","goal":"Submit the form","user_id":"u1"}
+{"op":"policy_admin_update","features":{"browser_tasks":false}}
+{"op":"eval_goal","goal":"Read the docs"}
+{"op":"policy_reset"}
+{"op":"policy_admin_update","allow_read_only":false}
+{"op":"eval_goal","goal":"Read the docs"}
+{"op":"profile_caps","chain":["base","cli"]}
+{"op":"profile_caps","chain":["base","cli"],"risk_filter":{"shell":"R2","write":"R1"}}
+{"op":"profile_caps","chain":["base","missing_prof"]}
+{"op":"default_catalog"}
+{"op":"seam_issue","capability":"run_cmd","subject":"u1","time_ns":42000,"now_mono":100.0,"ttl_s":60.0}
+{"op":"seam_auth","def":{"name":"run_cmd","required_scope":"exec","risk_level":"R2","sandbox_tier":"workspace-write","destructive":false,"admin_only":false},"subject":"u1","scopes":[],"granted_tier":"read-only","now_mono":110.0}
+{"op":"seam_auth","def":{"name":"run_cmd","required_scope":"exec","risk_level":"R2","sandbox_tier":"workspace-write","destructive":false,"admin_only":false},"subject":"u1","scopes":["exec"],"granted_tier":"read-only","now_mono":110.0}
+{"op":"seam_auth","def":{"name":"run_cmd","required_scope":"exec","risk_level":"R2","sandbox_tier":"workspace-write","destructive":false,"admin_only":false},"subject":"u2","scopes":["exec"],"granted_tier":"read-only","token":"871ec6be2ea853960d6fcd4e","now_mono":110.0}
+{"op":"seam_auth","def":{"name":"run_cmd","required_scope":"exec","risk_level":"R2","sandbox_tier":"workspace-write","destructive":false,"admin_only":false},"subject":"u1","scopes":["exec"],"granted_tier":"read-only","token":"871ec6be2ea853960d6fcd4e","now_mono":110.0}
+{"op":"seam_auth","def":{"name":"run_cmd","required_scope":"exec","risk_level":"R2","sandbox_tier":"workspace-write","destructive":false,"admin_only":false},"subject":"u1","scopes":["exec"],"granted_tier":"workspace-write","token":"871ec6be2ea853960d6fcd4e","now_mono":110.0}
+{"op":"seam_auth","deny":["run_cmd"],"def":{"name":"run_cmd","required_scope":"exec","risk_level":"R2","sandbox_tier":"workspace-write","destructive":false,"admin_only":false},"subject":"u1","scopes":["*"],"granted_tier":"danger-full-access","now_mono":110.0}
+{"op":"plan_op","action":"propose","plan_id":"p1"}
+{"op":"plan_op","action":"execute","plan_id":"p1"}
+{"op":"plan_op","action":"approve","plan_id":"p1"}
+{"op":"plan_op","action":"approve","plan_id":"p1"}
+{"op":"plan_op","action":"execute","plan_id":"p1"}
+{"op":"plan_op","action":"reject","plan_id":"p1"}
+{"op":"routing_update","fallback_chain":[]}
+{"op":"routing_update","fallback_chain":["deepseek"]}
+{"op":"ssot_decide","fail_closed":true,"client_raises":true,"def":{"name":"wipe","required_scope":"","risk_level":"R3","sandbox_tier":"read-only","destructive":true,"admin_only":true},"scopes":["admin"]}
+{"op":"ssot_decide","fail_closed":false,"client_raises":true,"def":{"name":"wipe","required_scope":"","risk_level":"R3","sandbox_tier":"read-only","destructive":true,"admin_only":true},"scopes":["admin"]}
+{"op":"ssot_decide","fail_closed":true,"has_cfg":true,"cfg_effect":"deny","cfg_risk":"R3","def":{"name":"wipe","required_scope":"","risk_level":"R3","sandbox_tier":"read-only","destructive":true,"admin_only":true},"scopes":["admin"]}
+{"op":"ssot_decide","fail_closed":true,"has_cfg":true,"cfg_effect":"allow","def":{"name":"wipe","required_scope":"","risk_level":"R3","sandbox_tier":"read-only","destructive":true,"admin_only":true},"scopes":[]}
+{"op":"ssot_decide","fail_closed":true,"has_cfg":false,"def":{"name":"wipe","required_scope":"","risk_level":"R3","sandbox_tier":"read-only","destructive":true,"admin_only":true},"scopes":[]}

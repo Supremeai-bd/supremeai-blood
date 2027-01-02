@@ -1,0 +1,22 @@
+namespace core_policy_engine
+
+test "immutable safety action cannot be overridden and max_retries ratchet" {
+    let p = get_action_definition("PAYMENT", "allowed")
+    assert p.mode == "manual_only" && p.immutable
+    let st = PolicyStore.new()
+    let l1: Vec<IntKV> = [IntKV { k: "max_retries", v: 1 }]
+    PolicyStore.update_admin(mut st, false, true, false, true, [], [], l1)
+    assert PolicyStore.get_limit(st, "max_retries") == 1
+    let l2: Vec<IntKV> = [IntKV { k: "max_retries", v: 2 }]
+    PolicyStore.update_admin(mut st, false, true, false, true, [], [], l2)
+    assert PolicyStore.get_limit(st, "max_retries") == 1
+}
+
+test "evaluate_goal pay substring UB and ssot admin_only bypass UB" {
+    let st = PolicyStore.new()
+    let d = evaluate_goal(st, "Inspect the payload", "")
+    assert !d.allowed && d.risk == "manual" && d.action == "payment"
+    let def = CapDef { name: "wipe", required_scope: "", risk_level: "R3", sandbox_tier: "read-only", destructive: true, admin_only: true }
+    let s = ssot_decide(true, false, true, "allow", "", "", def, [])
+    assert s.allowed
+}

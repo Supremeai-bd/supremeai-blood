@@ -1,0 +1,734 @@
+/// Port of all 7 files under `apps/core/policy/` (`supremeai @ 9d5065c`):
+/// - `action_policy.py`
+/// - `execution_policy.py`
+/// - `effective_policy.py`
+/// - `task_policy.py`
+/// - `profiles.py`
+/// - `capability_seam.py`
+/// - `ssot_provider.py`
+namespace core_policy_engine
+
+priv fn slice_bytes(s: str, start: u64, end: u64) -> str {
+    let sb: [u8] = s
+    let out = std.bytes.Bytes.new()
+    let i = start
+    while i < end && i < sb.len() {
+        out.push_byte(sb[i])
+        i = i + 1
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn hex_char(nibble: u8) -> u8 {
+    if nibble < 10u8 { 48u8 + nibble } else { 87u8 + nibble }
+}
+
+priv fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let d = std.crypto.sha256(sb)
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..32u64 {
+        let b = d[i]
+        out.push_byte(hex_char(b >> 4u8))
+        out.push_byte(hex_char(b & 15u8))
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn str_in_vec(xs: Vec<str>, needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+// ========================================================================= //
+// 1. action_policy.py
+// ========================================================================= //
+
+pub struct ActionDef {
+    pub name: str,
+    pub mode: str,
+    pub description: str,
+    pub immutable: bool,
+}
+
+pub fn is_immutable_safety_action(k: str) -> bool {
+    k == "payment" || k == "password_change" || k == "security_change"
+        || k == "credential_access" || k == "account_deletion" || k == "audit_bypass"
+}
+
+priv fn is_valid_action_mode(m: str) -> bool {
+    m == "allowed" || m == "approval_required" || m == "manual_only" || m == "disabled"
+}
+
+pub fn get_action_definition(name: str, configured_mode: str) -> ActionDef {
+    let key = name.lower().trim()
+    if key == "payment" { return ActionDef { name: "payment", mode: "manual_only", description: "Payments must be completed manually.", immutable: true } }
+    if key == "password_change" { return ActionDef { name: "password_change", mode: "manual_only", description: "Password changes must be completed manually.", immutable: true } }
+    if key == "security_change" { return ActionDef { name: "security_change", mode: "manual_only", description: "Security settings must be changed manually.", immutable: true } }
+    if key == "credential_access" { return ActionDef { name: "credential_access", mode: "manual_only", description: "Credentials are never collected or exposed.", immutable: true } }
+    if key == "account_deletion" { return ActionDef { name: "account_deletion", mode: "manual_only", description: "Account deletion must be completed manually.", immutable: true } }
+    if key == "audit_bypass" { return ActionDef { name: "audit_bypass", mode: "manual_only", description: "Audit records cannot be bypassed.", immutable: true } }
+
+    let base = if key == "navigate" {
+        ActionDef { name: "navigate", mode: "allowed", description: "Open a website.", immutable: false }
+    } else if key == "read" {
+        ActionDef { name: "read", mode: "allowed", description: "Read public information.", immutable: false }
+    } else if key == "screenshot" {
+        ActionDef { name: "screenshot", mode: "allowed", description: "Capture page evidence.", immutable: false }
+    } else if key == "extract" {
+        ActionDef { name: "extract", mode: "allowed", description: "Extract visible information.", immutable: false }
+    } else if key == "post" {
+        ActionDef { name: "post", mode: "approval_required", description: "Publish content after approval.", immutable: false }
+    } else if key == "send" {
+        ActionDef { name: "send", mode: "approval_required", description: "Send a message after approval.", immutable: false }
+    } else if key == "submit" {
+        ActionDef { name: "submit", mode: "approval_required", description: "Submit a form after approval.", immutable: false }
+    } else if key == "upload" {
+        ActionDef { name: "upload", mode: "approval_required", description: "Upload a file after approval.", immutable: false }
+    } else {
+        ActionDef { name: key, mode: "approval_required", description: "This action needs your approval.", immutable: false }
+    }
+
+    if configured_mode != "" && is_valid_action_mode(configured_mode) {
+        return ActionDef { name: base.name, mode: configured_mode.clone(), description: base.description, immutable: base.immutable }
+    }
+    base
+}
+
+// ========================================================================= //
+// 2. execution_policy.py
+// ========================================================================= //
+
+pub struct ProviderBudget {
+    pub name: str,
+    pub remaining_ratio: f64,
+    pub healthy: bool,
+    pub supports_task: bool,
+    pub authorized: bool,
+}
+
+pub struct ExecutionDecision {
+    pub mode: str,
+    pub provider: str,
+    pub reason: str,
+    pub degraded: bool,
+}
+
+pub fn choose_execution(
+    task_class: str,
+    cache_hit: bool,
+    providers: Vec<ProviderBudget>,
+    client_available: bool,
+    byoc_available: bool,
+    urgent: bool,
+) -> ExecutionDecision {
+    if cache_hit {
+        return ExecutionDecision { mode: "cache", provider: "", reason: "cache_hit", degraded: false }
+    }
+    if task_class == "local_safe" && client_available {
+        return ExecutionDecision { mode: "client", provider: "", reason: "local_safe_client_execution", degraded: false }
+    }
+    if task_class == "private_data" && byoc_available {
+        return ExecutionDecision { mode: "byoc", provider: "", reason: "explicit_user_owned_execution", degraded: false }
+    }
+    // Find first-best eligible provider (stable descending sort by remaining_ratio)
+    let best_idx: i64 = -1
+    let best_ratio: f64 = -1.0
+    for i in 0u64..providers.len() {
+        let p = providers[i].clone()
+        if p.healthy && p.supports_task && p.authorized && p.remaining_ratio > 0.0 {
+            if best_idx < 0 || p.remaining_ratio > best_ratio {
+                best_idx = i.to_i64()
+                best_ratio = p.remaining_ratio
+            }
+        }
+    }
+    if best_idx >= 0 {
+        let chosen = providers[best_idx.to_u64()].clone()
+        let degraded = chosen.remaining_ratio < 0.30
+        if task_class == "queued_heavy" || task_class == "browser_only" || task_class == "research" {
+            return ExecutionDecision { mode: "queued", provider: chosen.name, reason: "bounded_async_execution", degraded: degraded }
+        }
+        return ExecutionDecision { mode: "server", provider: chosen.name, reason: "authorized_quota_available", degraded: degraded }
+    }
+    if byoc_available && !urgent {
+        return ExecutionDecision { mode: "byoc", provider: "", reason: "provider_quota_exhausted", degraded: false }
+    }
+    if task_class == "research" {
+        return ExecutionDecision { mode: "research", provider: "", reason: "provider_supported_research_only", degraded: true }
+    }
+    ExecutionDecision { mode: "unavailable", provider: "", reason: "no_authorized_capacity", degraded: false }
+}
+
+// ========================================================================= //
+// 3. effective_policy.py + task_policy.py
+// ========================================================================= //
+
+pub struct StrKV {
+    pub k: str,
+    pub v: str,
+}
+
+pub struct IntKV {
+    pub k: str,
+    pub v: i64,
+}
+
+pub struct BoolKV {
+    pub k: str,
+    pub v: bool,
+}
+
+pub struct UserRuleSet {
+    pub user_id: str,
+    pub has_task_mode: bool,
+    pub task_mode: str,
+    pub has_allow_submissions: bool,
+    pub allow_submissions: bool,
+    pub has_allow_uploads: bool,
+    pub allow_uploads: bool,
+    pub has_allow_read_only: bool,
+    pub allow_read_only: bool,
+}
+
+pub struct PolicyStore {
+    pub version: i64,
+    pub task_mode: str,
+    pub allow_read_only: bool,
+    pub allow_submissions: bool,
+    pub allow_uploads: bool,
+    pub approval_terms: Vec<str>,
+    pub features: Vec<BoolKV>,
+    pub actions: Vec<StrKV>,
+    pub limits: Vec<IntKV>,
+    pub user_rules: Vec<UserRuleSet>,
+}
+
+pub fn PolicyStore.new() -> PolicyStore {
+    let at: Vec<str> = ["post", "publish", "send", "submit", "upload", "book"]
+    let feats: Vec<BoolKV> = [
+        BoolKV { k: "browser_tasks", v: true },
+        BoolKV { k: "social_tasks", v: true },
+        BoolKV { k: "dashboard_mutations", v: true },
+    ]
+    let acts: Vec<StrKV> = [
+        StrKV { k: "navigate", v: "allowed" },
+        StrKV { k: "read", v: "allowed" },
+        StrKV { k: "screenshot", v: "allowed" },
+        StrKV { k: "extract", v: "allowed" },
+        StrKV { k: "post", v: "approval_required" },
+        StrKV { k: "send", v: "approval_required" },
+        StrKV { k: "submit", v: "approval_required" },
+        StrKV { k: "upload", v: "approval_required" },
+    ]
+    let lims: Vec<IntKV> = [
+        IntKV { k: "max_sessions", v: 3 },
+        IntKV { k: "idle_timeout_seconds", v: 900 },
+        IntKV { k: "task_timeout_seconds", v: 300 },
+        IntKV { k: "max_task_steps", v: 12 },
+        IntKV { k: "max_retries", v: 2 },
+    ]
+    let ur: Vec<UserRuleSet> = []
+    PolicyStore {
+        version: 1,
+        task_mode: "approval_first",
+        allow_read_only: true,
+        allow_submissions: true,
+        allow_uploads: true,
+        approval_terms: move at,
+        features: move feats,
+        actions: move acts,
+        limits: move lims,
+        user_rules: move ur,
+    }
+}
+
+priv fn get_bool_kv(xs: Vec<BoolKV>, k: str, def: bool) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k { return xs[i].v }
+    }
+    def
+}
+
+priv fn set_bool_kv(mut xs: Vec<BoolKV>, k: str, v: bool) {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k { xs[i] = BoolKV { k: k.clone(), v: v }; return }
+    }
+    xs.push(BoolKV { k: k.clone(), v: v })
+}
+
+priv fn get_str_kv(xs: Vec<StrKV>, k: str) -> Option<str> {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k { return .Some(xs[i].v.clone()) }
+    }
+    .None
+}
+
+priv fn set_str_kv(mut xs: Vec<StrKV>, k: str, v: str) {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k { xs[i] = StrKV { k: k.clone(), v: v.clone() }; return }
+    }
+    xs.push(StrKV { k: k.clone(), v: v.clone() })
+}
+
+pub fn PolicyStore.get_limit(st: PolicyStore, k: str) -> i64 {
+    for i in 0u64..st.limits.len() {
+        if st.limits[i].k == k { return st.limits[i].v }
+    }
+    0
+}
+
+pub fn PolicyStore.update_admin(
+    mut st: PolicyStore,
+    has_allow_read_only: bool, allow_read_only: bool,
+    has_allow_submissions: bool, allow_submissions: bool,
+    feats: Vec<BoolKV>,
+    acts: Vec<StrKV>,
+    lims: Vec<IntKV>,
+) {
+    if has_allow_read_only { st.allow_read_only = allow_read_only }
+    if has_allow_submissions { st.allow_submissions = allow_submissions }
+    for i in 0u64..feats.len() {
+        set_bool_kv(mut st.features, feats[i].k, feats[i].v)
+    }
+    for i in 0u64..acts.len() {
+        if !is_immutable_safety_action(acts[i].k) {
+            set_str_kv(mut st.actions, acts[i].k, acts[i].v)
+        }
+    }
+    // Preserves upstream UB: max_retries is clamped against its OWN current value (one-way ratchet)!
+    for i in 0u64..lims.len() {
+        let lk = lims[i].k.clone()
+        let lv = lims[i].v
+        if lv > 0 {
+            for j in 0u64..st.limits.len() {
+                if st.limits[j].k == lk {
+                    let cap = if lk == "max_retries" { st.limits[j].v } else { 3600 }
+                    let nv = if lv < cap { lv } else { cap }
+                    st.limits[j] = IntKV { k: lk.clone(), v: nv }
+                    break
+                }
+            }
+        }
+    }
+    st.version = st.version + 1
+}
+
+pub fn PolicyStore.update_user(mut st: PolicyStore, ur: UserRuleSet) {
+    let found = false
+    for i in 0u64..st.user_rules.len() {
+        if st.user_rules[i].user_id == ur.user_id {
+            st.user_rules[i] = ur.clone()
+            found = true
+            break
+        }
+    }
+    if !found {
+        st.user_rules.push(ur.clone())
+    }
+    st.version = st.version + 1
+}
+
+pub struct TaskPolicyDecision {
+    pub allowed: bool,
+    pub risk: str,
+    pub message: str,
+    pub action: str,
+}
+
+pub fn evaluate_goal(st: PolicyStore, goal: str, user_id: str) -> TaskPolicyDecision {
+    let norm = goal.lower()
+    // Effective rules after optional user override
+    let eff_read = st.allow_read_only
+    let eff_sub = st.allow_submissions
+    if user_id != "" {
+        for i in 0u64..st.user_rules.len() {
+            if st.user_rules[i].user_id == user_id {
+                if st.user_rules[i].has_allow_read_only { eff_read = st.user_rules[i].allow_read_only }
+                if st.user_rules[i].has_allow_submissions { eff_sub = st.user_rules[i].allow_submissions }
+                break
+            }
+        }
+    }
+    if !get_bool_kv(st.features, "browser_tasks", true) {
+        return TaskPolicyDecision {
+            allowed: false, risk: "disabled",
+            message: "This task type is currently disabled by your workspace administrator.",
+            action: "read",
+        }
+    }
+    // Preserves upstream manual_terms order + substring matching ("pay" matches "display"!)
+    let man_terms: Vec<str> = ["payment", "pay", "password", "security setting", "delete account", "wire transfer"]
+    let man_acts: Vec<str> = ["payment", "payment", "password_change", "security_change", "account_deletion", "payment"]
+    for i in 0u64..man_terms.len() {
+        if norm.contains(man_terms[i]) {
+            let ad = get_action_definition(man_acts[i], "")
+            return TaskPolicyDecision {
+                allowed: false, risk: "manual",
+                message: "${ad.description} Please complete that step manually.",
+                action: man_acts[i].clone(),
+            }
+        }
+    }
+    for i in 0u64..st.approval_terms.len() {
+        let term = st.approval_terms[i].lower()
+        if norm.contains(term) {
+            let act_opt = get_str_kv(st.actions, term)
+            let is_in_actions = match act_opt { .Some(_) => true, .None => false }
+            let action_name = if is_in_actions || is_immutable_safety_action(term) { term } else { "submit" }
+            let cfg_mode = match get_str_kv(st.actions, action_name) { .Some(m) => m, .None => "" }
+            let ad = get_action_definition(action_name, cfg_mode)
+            if !eff_sub || ad.mode == "disabled" {
+                return TaskPolicyDecision {
+                    allowed: false, risk: "disabled",
+                    message: "This action is currently disabled by your workspace administrator.",
+                    action: action_name,
+                }
+            }
+            if ad.mode == "manual_only" {
+                return TaskPolicyDecision {
+                    allowed: false, risk: "manual",
+                    message: "${ad.description} Please complete that step manually.",
+                    action: action_name,
+                }
+            }
+            return TaskPolicyDecision {
+                allowed: true, risk: "approval",
+                message: "This action needs your approval immediately before it is submitted.",
+                action: action_name,
+            }
+        }
+    }
+    if !eff_read {
+        return TaskPolicyDecision {
+            allowed: false, risk: "disabled",
+            message: "Read-only browser tasks are currently disabled by your workspace administrator.",
+            action: "read",
+        }
+    }
+    TaskPolicyDecision {
+        allowed: true, risk: "low",
+        message: "SupremeAI can start with a safe read-only step and will pause before anything sensitive.",
+        action: "read",
+    }
+}
+
+// ========================================================================= //
+// 4. profiles.py: ProfileRegistry & default_catalog
+// ========================================================================= //
+
+pub struct ProfileDef {
+    pub name: str,
+    pub caps: Vec<str>,
+}
+
+pub struct ProfileResolveResult {
+    pub ok: bool,
+    pub error: str,
+    pub caps: Vec<str>,
+}
+
+pub fn resolve_profile_caps(
+    profiles: Vec<ProfileDef>,
+    chain: Vec<str>,
+    risk_filter: Vec<StrKV>,
+) -> ProfileResolveResult {
+    let caps: Vec<str> = []
+    for i in 0u64..chain.len() {
+        let nm = chain[i].clone()
+        let found = false
+        for j in 0u64..profiles.len() {
+            if profiles[j].name == nm {
+                found = true
+                for k in 0u64..profiles[j].caps.len() {
+                    let c = profiles[j].caps[k].clone()
+                    if !str_in_vec(caps, c) { caps.push(c) }
+                }
+                break
+            }
+        }
+        if !found {
+            return ProfileResolveResult { ok: false, error: "missing:${nm}", caps: [] }
+        }
+    }
+    if risk_filter.len() == 0 {
+        return ProfileResolveResult { ok: true, error: "", caps: move caps }
+    }
+    let filtered: Vec<str> = []
+    for i in 0u64..caps.len() {
+        let c = caps[i].clone()
+        let r = match get_str_kv(risk_filter, c) { .Some(v) => v, .None => "R0" }
+        if r == "R0" { filtered.push(c) }
+    }
+    ProfileResolveResult { ok: true, error: "", caps: move filtered }
+}
+
+pub fn default_catalog_ids() -> Vec<str> {
+    let ids: Vec<str> = ["github", "google-drive", "notion", "telegram", "web-search"]
+    ids
+}
+
+// ========================================================================= //
+// 5. capability_seam.py + ssot_provider.py
+// ========================================================================= //
+
+pub struct CapDef {
+    pub name: str,
+    pub required_scope: str,
+    pub risk_level: str,
+    pub sandbox_tier: str,
+    pub destructive: bool,
+    pub admin_only: bool,
+}
+
+pub struct CapDecision {
+    pub allowed: bool,
+    pub reason: str,
+    pub preview_only: bool,
+    pub requires_one_time_approval: bool,
+    pub risk_level: str,
+}
+
+priv fn tier_rank(t: str) -> i64 {
+    if t == "workspace-write" { 1 }
+    else if t == "danger-full-access" { 2 }
+    else { 0 }
+}
+
+pub fn static_provider_decide(
+    deny: Vec<str>,
+    def: CapDef,
+    scopes: Vec<str>,
+) -> CapDecision {
+    if str_in_vec(deny, def.name) {
+        return CapDecision {
+            allowed: false,
+            reason: "'${def.name}' dynamic policy দিয়ে deny করা (admin restriction)।",
+            preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+        }
+    }
+    if def.admin_only && !str_in_vec(scopes, "admin") {
+        return CapDecision {
+            allowed: false, reason: "Admin scope required।",
+            preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+        }
+    }
+    if def.required_scope != "" && !str_in_vec(scopes, def.required_scope) && !str_in_vec(scopes, "*") {
+        return CapDecision {
+            allowed: false,
+            reason: "Scope '${def.required_scope}' প্রয়োজন, subject-এর কাছে নেই।",
+            preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+        }
+    }
+    if def.risk_level == "R2" || def.risk_level == "R3" || def.destructive {
+        return CapDecision {
+            allowed: true,
+            reason: "অনুমোদিত, তবে একবারের approval token লাগবে।",
+            preview_only: false, requires_one_time_approval: true, risk_level: def.risk_level.clone(),
+        }
+    }
+    CapDecision {
+        allowed: true, reason: "অনুমোদিত।",
+        preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+    }
+}
+
+pub struct IssuedToken {
+    pub token: str,
+    pub capability: str,
+    pub subject: str,
+    pub expires: f64,
+    pub used: bool,
+}
+
+pub struct SeamState {
+    pub seed: str,
+    pub tokens: Vec<IssuedToken>,
+    pub plans: Vec<StrKV>,  // plan_id -> state
+    pub routing_version: i64,
+    pub fallback_chain: Vec<str>,
+}
+
+pub fn SeamState.new() -> SeamState {
+    let ts: Vec<IssuedToken> = []
+    let ps: Vec<StrKV> = []
+    let fc: Vec<str> = ["gpt-4o", "claude-3"]
+    SeamState { seed: "local-dev-seed", tokens: move ts, plans: move ps, routing_version: 1, fallback_chain: move fc }
+}
+
+pub fn SeamState.issue_token(mut s: SeamState, cap: str, subj: str, time_ns: i64, now_mono: f64, ttl_s: f64) -> str {
+    let raw = "${s.seed}|${cap}|${subj}|${time_ns}"
+    let tok = slice_bytes(sha256_hex(raw), 0, 24)
+    let entry = IssuedToken { token: tok.clone(), capability: cap.clone(), subject: subj.clone(), expires: now_mono + ttl_s, used: false }
+    let replaced = false
+    for i in 0u64..s.tokens.len() {
+        if s.tokens[i].token == tok { s.tokens[i] = entry.clone(); replaced = true; break }
+    }
+    if !replaced { s.tokens.push(entry) }
+    tok
+}
+
+pub fn SeamState.redeem_token(mut s: SeamState, tok: str, cap: str, subj: str, now_mono: f64) -> bool {
+    for i in 0u64..s.tokens.len() {
+        if s.tokens[i].token == tok {
+            if s.tokens[i].used || now_mono > s.tokens[i].expires { return false }
+            if s.tokens[i].capability != cap || s.tokens[i].subject != subj { return false }
+            s.tokens[i] = IssuedToken {
+                token: s.tokens[i].token.clone(),
+                capability: s.tokens[i].capability.clone(),
+                subject: s.tokens[i].subject.clone(),
+                expires: s.tokens[i].expires,
+                used: true,
+            }
+            return true
+        }
+    }
+    false
+}
+
+pub fn SeamState.authorize(
+    mut s: SeamState,
+    deny: Vec<str>,
+    def: CapDef,
+    subject: str,
+    scopes: Vec<str>,
+    granted_tier: str,
+    approval_token: str,
+    now_mono: f64,
+) -> CapDecision {
+    let dec = static_provider_decide(deny, def, scopes)
+    if !dec.allowed { return dec }
+    if tier_rank(granted_tier) < tier_rank(def.sandbox_tier) {
+        if approval_token != "" && SeamState.redeem_token(mut s, approval_token, def.name, subject, now_mono) {
+            return CapDecision {
+                allowed: true,
+                reason: "one-time approval দিয়ে sandbox tier escalation অনুমোদিত।",
+                preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+            }
+        }
+        return CapDecision {
+            allowed: false,
+            reason: "Sandbox tier '${def.sandbox_tier}' প্রয়োজন, granted '${granted_tier}'। one-time approval নিন।",
+            preview_only: false, requires_one_time_approval: true, risk_level: def.risk_level.clone(),
+        }
+    }
+    if dec.requires_one_time_approval {
+        if approval_token != "" && SeamState.redeem_token(mut s, approval_token, def.name, subject, now_mono) {
+            return CapDecision {
+                allowed: true, reason: "one-time approval token গৃহীত।",
+                preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+            }
+        }
+        return CapDecision {
+            allowed: false, reason: "এই capability-র জন্য one-time approval token প্রয়োজন।",
+            preview_only: false, requires_one_time_approval: true, risk_level: def.risk_level.clone(),
+        }
+    }
+    dec
+}
+
+pub struct PlanOpResult {
+    pub ok: bool,
+    pub state: str,
+    pub error_kind: str,
+}
+
+pub fn SeamState.plan_op(mut s: SeamState, op: str, plan_id: str) -> PlanOpResult {
+    if op == "propose" {
+        set_str_kv(mut s.plans, plan_id, "pending")
+        return PlanOpResult { ok: true, state: "pending", error_kind: "" }
+    }
+    let cur = match get_str_kv(s.plans, plan_id) {
+        .Some(v) => v,
+        .None => return PlanOpResult { ok: false, state: "", error_kind: "KeyError" },
+    }
+    if op == "approve" {
+        if cur != "pending" { return PlanOpResult { ok: false, state: cur, error_kind: "ValueError" } }
+        set_str_kv(mut s.plans, plan_id, "approved")
+        return PlanOpResult { ok: true, state: "approved", error_kind: "" }
+    }
+    if op == "reject" {
+        // Preserves upstream UB: reject does NOT check current state!
+        set_str_kv(mut s.plans, plan_id, "rejected")
+        return PlanOpResult { ok: true, state: "rejected", error_kind: "" }
+    }
+    if op == "execute" {
+        if cur != "approved" { return PlanOpResult { ok: false, state: cur, error_kind: "PermissionError" } }
+        set_str_kv(mut s.plans, plan_id, "executed")
+        return PlanOpResult { ok: true, state: "executed", error_kind: "" }
+    }
+    PlanOpResult { ok: false, state: cur, error_kind: "ValueError" }
+}
+
+pub fn SeamState.update_routing(mut s: SeamState, new_chain: Vec<str>) -> Vec<str> {
+    s.routing_version = s.routing_version + 1
+    // Preserves upstream UB: `fallback_chain or self._current.fallback_chain` keeps old chain on []!
+    if new_chain.len() > 0 {
+        s.fallback_chain = new_chain.clone()
+    }
+    s.fallback_chain.clone()
+}
+
+pub fn ssot_decide(
+    fail_closed: bool,
+    client_raises: bool,
+    has_cfg: bool,
+    cfg_effect: str,
+    cfg_scope: str,
+    cfg_risk: str,
+    def: CapDef,
+    scopes: Vec<str>,
+) -> CapDecision {
+    let eff_has_cfg = has_cfg
+    if client_raises {
+        if fail_closed {
+            return CapDecision {
+                allowed: false, reason: "SSOT unavailable — fail-closed deny।",
+                preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+            }
+        }
+        eff_has_cfg = false
+    }
+    if eff_has_cfg {
+        let eff = cfg_effect.lower()
+        let rl = if cfg_risk != "" { cfg_risk.clone() } else { def.risk_level.clone() }
+        if eff == "deny" {
+            return CapDecision {
+                allowed: false, reason: "SSOT dynamic policy: deny।",
+                preview_only: false, requires_one_time_approval: false, risk_level: rl,
+            }
+        }
+        if eff == "allow" {
+            let need = if cfg_scope != "" { cfg_scope.clone() } else { def.required_scope.clone() }
+            if need != "" && !str_in_vec(scopes, need) && !str_in_vec(scopes, "*") {
+                return CapDecision {
+                    allowed: false, reason: "Scope '${need}' প্রয়োজন (SSOT)।",
+                    preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+                }
+            }
+            // Preserves upstream UB: effect=="allow" skips def.admin_only!
+            return CapDecision {
+                allowed: true, reason: "SSOT dynamic policy: allow।",
+                preview_only: false, requires_one_time_approval: false, risk_level: rl,
+            }
+        }
+    }
+    if def.admin_only && !str_in_vec(scopes, "admin") {
+        return CapDecision {
+            allowed: false, reason: "Admin scope required।",
+            preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+        }
+    }
+    if def.required_scope != "" && !str_in_vec(scopes, def.required_scope) && !str_in_vec(scopes, "*") {
+        return CapDecision {
+            allowed: false, reason: "Scope '${def.required_scope}' প্রয়োজন।",
+            preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+        }
+    }
+    CapDecision {
+        allowed: true, reason: "Baseline অনুমোদিত (SSOT-তে dynamic rule নেই)।",
+        preview_only: false, requires_one_time_approval: false, risk_level: def.risk_level.clone(),
+    }
+}

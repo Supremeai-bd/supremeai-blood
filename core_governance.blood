@@ -1,0 +1,442 @@
+/// Port of all 5 files under `apps/core/governance/` (`supremeai @ 9d5065c`):
+/// - `policy_types.py`
+/// - `policy_rules.py`
+/// - `policy_engine.py`
+/// - `routing_tiers.py`
+/// - `eu_ai_act.py`
+namespace core_governance
+
+priv fn str_in_vec(xs: Vec<str>, needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn round_to_i64(x: f64) -> i64 {
+    if x >= 0.0 {
+        (x + 0.5).to_i64()
+    } else {
+        (x - 0.5).to_i64()
+    }
+}
+
+// ========================================================================= //
+// 1. policy_types.py + policy_rules.py + policy_engine.py
+// ========================================================================= //
+
+pub struct PolicyRule {
+    pub rule_id: str,
+    pub name: str,
+    pub scope: str,
+    pub action: str,
+    pub agent_roles: Vec<str>,
+    pub task_types: Vec<str>,
+    pub providers: Vec<str>,
+    pub has_max_cost_call: bool,
+    pub max_cost_per_call_usd: f64,
+    pub require_health_status: Vec<str>,
+    pub require_security_clearance: str,
+    pub priority: i64,
+    pub enabled: bool,
+}
+
+pub fn default_policy_rules() -> Vec<PolicyRule> {
+    let rs: Vec<PolicyRule> = []
+    rs.push(PolicyRule {
+        rule_id: "deny-unhealthy-provider",
+        name: "Deny Unhealthy Provider",
+        scope: "provider",
+        action: "deny",
+        agent_roles: [],
+        task_types: [],
+        providers: [],
+        has_max_cost_call: false,
+        max_cost_per_call_usd: 0.0,
+        require_health_status: ["healthy", "degraded"],
+        require_security_clearance: "",
+        priority: 10,
+        enabled: true,
+    })
+    rs.push(PolicyRule {
+        rule_id: "cost-limit-default",
+        name: "Default Cost Limit",
+        scope: "global",
+        action: "allow",
+        agent_roles: [],
+        task_types: [],
+        providers: [],
+        has_max_cost_call: true,
+        max_cost_per_call_usd: 0.05,
+        require_health_status: [],
+        require_security_clearance: "",
+        priority: 50,
+        enabled: true,
+    })
+    rs.push(PolicyRule {
+        rule_id: "cost-limit-coder",
+        name: "Coder Cost Limit",
+        scope: "agent",
+        action: "allow",
+        agent_roles: ["coder"],
+        task_types: [],
+        providers: [],
+        has_max_cost_call: true,
+        max_cost_per_call_usd: 0.10,
+        require_health_status: [],
+        require_security_clearance: "",
+        priority: 40,
+        enabled: true,
+    })
+    rs.push(PolicyRule {
+        rule_id: "security-high-clearance",
+        name: "High Security Clearance Required",
+        scope: "global",
+        action: "require_approval",
+        agent_roles: [],
+        task_types: ["constitutional_change", "architecture_change"],
+        providers: [],
+        has_max_cost_call: false,
+        max_cost_per_call_usd: 0.0,
+        require_health_status: [],
+        require_security_clearance: "high",
+        priority: 20,
+        enabled: true,
+    })
+    rs.push(PolicyRule {
+        rule_id: "deny-blacklisted-provider",
+        name: "Deny Blacklisted Provider",
+        scope: "provider",
+        action: "deny",
+        agent_roles: [],
+        task_types: [],
+        providers: ["anthropic_tools"],
+        has_max_cost_call: false,
+        max_cost_per_call_usd: 0.0,
+        require_health_status: [],
+        require_security_clearance: "",
+        priority: 5,
+        enabled: true,
+    })
+    rs
+}
+
+pub fn get_active_rules(rules: Vec<PolicyRule>) -> Vec<PolicyRule> {
+    let active: Vec<PolicyRule> = []
+    for i in 0u64..rules.len() {
+        if rules[i].enabled { active.push(rules[i].clone()) }
+    }
+    // Stable insertion sort by priority ascending (matches Python sorted())
+    let n = active.len()
+    let i: u64 = 1
+    while i < n {
+        let key = active[i].clone()
+        let j = i
+        while j > 0 && active[j - 1].priority > key.priority {
+            active[j] = active[j - 1].clone()
+            j = j - 1
+        }
+        active[j] = key
+        i = i + 1
+    }
+    active
+}
+
+priv fn rule_matches(r: PolicyRule, agent_role: str, provider: str, task_type: str) -> bool {
+    if r.agent_roles.len() > 0 && !str_in_vec(r.agent_roles, agent_role) { return false }
+    if r.task_types.len() > 0 && !str_in_vec(r.task_types, task_type) { return false }
+    if r.providers.len() > 0 && !str_in_vec(r.providers, provider) { return false }
+    true
+}
+
+pub struct PolicyEvalResult {
+    pub allowed: bool,
+    pub enforced: bool,
+    pub matched_ids: Vec<str>,
+    pub denial_reason_kind: str,  // "" | "health" | "blacklist" | "cost"
+    pub has_cost_limit: bool,
+    pub cost_limit_cents: i64,
+    pub required_clearance: str,
+    pub requires_approval: bool,
+}
+
+pub fn evaluate_and_enforce(
+    agent_role: str,
+    provider: str,
+    task_type: str,
+    cost_per_call_usd: f64,
+    health_status: str,
+    security_clearance: str,
+    rules: Vec<PolicyRule>,
+) -> PolicyEvalResult {
+    let _ = security_clearance  // upstream UB: parameter accepted but completely ignored!
+    let active = get_active_rules(rules)
+    let matched: Vec<str> = []
+    let has_cl = false
+    let cl_usd: f64 = 0.0
+    let req_clear = ""
+    let req_app = false
+
+    for i in 0u64..active.len() {
+        let r = active[i].clone()
+        if !rule_matches(r, agent_role, provider, task_type) { continue }
+        matched.push(r.rule_id.clone())
+
+        if r.action == "deny" && r.require_health_status.len() > 0 {
+            if !str_in_vec(r.require_health_status, health_status) {
+                return PolicyEvalResult {
+                    allowed: false, enforced: false, matched_ids: move matched,
+                    denial_reason_kind: "health", has_cost_limit: false, cost_limit_cents: 0,
+                    required_clearance: "", requires_approval: false,
+                }
+            }
+            continue
+        }
+        if r.action == "deny" && r.providers.len() > 0 {
+            return PolicyEvalResult {
+                allowed: false, enforced: false, matched_ids: move matched,
+                denial_reason_kind: "blacklist", has_cost_limit: false, cost_limit_cents: 0,
+                required_clearance: "", requires_approval: false,
+            }
+        }
+        // Note: preserves upstream UB — a DENY rule with neither require_health_status nor providers falls through!
+        if r.action == "require_approval" {
+            req_app = true
+            if r.require_security_clearance != "" && r.require_security_clearance != "low" {
+                req_clear = r.require_security_clearance.clone()
+            }
+        }
+        if r.has_max_cost_call {
+            if cost_per_call_usd > r.max_cost_per_call_usd {
+                return PolicyEvalResult {
+                    allowed: false, enforced: false, matched_ids: move matched,
+                    denial_reason_kind: "cost", has_cost_limit: false, cost_limit_cents: 0,
+                    required_clearance: "", requires_approval: false,
+                }
+            }
+            if !has_cl || r.max_cost_per_call_usd < cl_usd {
+                has_cl = true
+                cl_usd = r.max_cost_per_call_usd
+            }
+        }
+    }
+    let enforced = !req_app
+    PolicyEvalResult {
+        allowed: true,
+        enforced: enforced,
+        matched_ids: move matched,
+        denial_reason_kind: "",
+        has_cost_limit: has_cl,
+        cost_limit_cents: if has_cl { round_to_i64(cl_usd * 100.0) } else { 0 },
+        required_clearance: req_clear,
+        requires_approval: req_app,
+    }
+}
+
+// ========================================================================= //
+// 2. routing_tiers.py: classify_tier, make_routing_decision, is_blocked
+// ========================================================================= //
+
+pub fn classify_tier(action: str) -> str {
+    if action == "latency_weight_adjustment" || action == "temporary_provider_health"
+        || action == "cost_optimization" || action == "retry_fallback" || action == "load_balancing"
+    {
+        return "automatic"
+    }
+    if action == "provider_preference" || action == "model_selection"
+        || action == "benchmark_routing" || action == "capacity_scaling"
+    {
+        return "governed_automatic"
+    }
+    if action == "constitutional_change" || action == "security_sensitive_provider"
+        || action == "permission_escalation" || action == "new_external_capability"
+        || action == "architecture_change" || action == "cost_limit_increase"
+        || action == "routing_weight_override"
+    {
+        return "admin_only"
+    }
+    "admin_only"
+}
+
+pub struct RoutingDecisionOut {
+    pub tier: str,
+    pub result: str,
+    pub reason: str,
+    pub blocked: bool,
+}
+
+pub fn make_routing_decision(action: str, reason: str, approval_id: str) -> RoutingDecisionOut {
+    let tier = classify_tier(action)
+    if tier == "admin_only" && approval_id == "" {
+        return RoutingDecisionOut {
+            tier: tier,
+            result: "pending_approval",
+            reason: "Tier-3 action requires admin approval: ${reason}",
+            blocked: true,
+        }
+    }
+    RoutingDecisionOut {
+        tier: tier,
+        result: "allow",
+        reason: reason.clone(),
+        blocked: false,
+    }
+}
+
+pub fn is_decision_result_blocked(result: str) -> bool {
+    // Preserves upstream UB: returns False even for result == "deny"!
+    result == "pending_approval"
+}
+
+// ========================================================================= //
+// 3. eu_ai_act.py: classify_risk, estimate_penalty, doc_gap_review
+// ========================================================================= //
+
+pub struct RiskAssessment {
+    pub tier: str,
+    pub matched_rule: str,
+    pub obligation_count: i64,
+}
+
+priv fn contains_any(low: str, phrases: Vec<str>) -> bool {
+    for i in 0u64..phrases.len() {
+        if low.contains(phrases[i]) { return true }
+    }
+    false
+}
+
+pub fn classify_risk(system_description: str) -> RiskAssessment {
+    let desc = system_description.trim()
+    if desc == "" {
+        return RiskAssessment { tier: "minimal", matched_rule: "no-description", obligation_count: 0 }
+    }
+    let low = desc.lower()
+    // Art. 5 prohibited
+    if contains_any(low, ["social scoring", "social score", "credit score of citizens"]) {
+        return RiskAssessment { tier: "prohibited", matched_rule: "art5.a", obligation_count: 2 }
+    }
+    if contains_any(low, ["subliminal", "manipulative technique that materially distorts"]) {
+        return RiskAssessment { tier: "prohibited", matched_rule: "art5.b", obligation_count: 2 }
+    }
+    if contains_any(low, ["predict the commission of criminal offences", "predictive policing of individuals"]) {
+        return RiskAssessment { tier: "prohibited", matched_rule: "art5.c", obligation_count: 2 }
+    }
+    if contains_any(low, ["facial recognition databases scraped", "untargeted scraping of facial images"]) {
+        return RiskAssessment { tier: "prohibited", matched_rule: "art5.d", obligation_count: 2 }
+    }
+    if contains_any(low, ["emotion inference in workplace", "emotion inference in education"]) {
+        return RiskAssessment { tier: "prohibited", matched_rule: "art5.e", obligation_count: 2 }
+    }
+    if contains_any(low, ["biometric categorisation of sensitive", "infer race, infer political opinions"]) {
+        return RiskAssessment { tier: "prohibited", matched_rule: "art5.f", obligation_count: 2 }
+    }
+    // Annex III high-risk
+    if contains_any(low, ["biometric identification", "remote biometric identification"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.1", obligation_count: 6 }
+    }
+    if contains_any(low, ["critical infrastructure", "safety component in the management of"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.2", obligation_count: 6 }
+    }
+    if contains_any(low, ["education and vocational training", "admission to educational"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.3", obligation_count: 6 }
+    }
+    if contains_any(low, ["employment", "worker management", "recruitment", "screening of job"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.4", obligation_count: 6 }
+    }
+    if contains_any(low, ["essential services", "creditworthiness", "life and health insurance"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.5", obligation_count: 6 }
+    }
+    if contains_any(low, ["law enforcement", "assessment of the risk of an offence"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.6", obligation_count: 6 }
+    }
+    if contains_any(low, ["migration", "asylum", "border control"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.7", obligation_count: 6 }
+    }
+    if contains_any(low, ["administration of justice", "democratic processes", "election"]) {
+        return RiskAssessment { tier: "high", matched_rule: "annex3.8", obligation_count: 6 }
+    }
+    // Art. 50 limited
+    if contains_any(low, ["chatbot", "conversational assistant", "interact with persons"]) {
+        return RiskAssessment { tier: "limited", matched_rule: "art50.1", obligation_count: 2 }
+    }
+    if contains_any(low, ["deepfake", "synthetic content", "ai-generated image", "ai-generated video"]) {
+        return RiskAssessment { tier: "limited", matched_rule: "art50.2", obligation_count: 2 }
+    }
+    if contains_any(low, ["emotion recognition", "biometric categorisation disclosed to"]) {
+        return RiskAssessment { tier: "limited", matched_rule: "art50.3", obligation_count: 2 }
+    }
+    RiskAssessment { tier: "minimal", matched_rule: "default", obligation_count: 1 }
+}
+
+pub struct PenaltyEstimate {
+    pub tier: str,
+    pub rule: str,
+    pub flat_cap_cents: i64,
+    pub turnover_cap_cents: i64,
+    pub worst_case_cents: i64,
+}
+
+pub fn estimate_penalty(tier: str, global_turnover_eur: f64, is_repeated: bool) -> PenaltyEstimate {
+    let rule = "art99.5 limited/minimal"
+    let cap_m: f64 = 7.5
+    let frac: f64 = 0.01
+    if tier == "prohibited" {
+        rule = "art99.3 prohibited"
+        cap_m = 35.0
+        frac = 0.07
+    } else if tier == "high" {
+        rule = "art99.4 high-risk obligations"
+        cap_m = 15.0
+        frac = 0.03
+    } else if tier == "limited" {
+        rule = "art99.5 incorrect information to authorities"
+        cap_m = 7.5
+        frac = 0.01
+    }
+    let flat_cap = cap_m * 1000000.0
+    let turn_eff = if global_turnover_eur > 0.0 { global_turnover_eur } else { 0.0 }
+    let turnover_cap = turn_eff * frac
+    let capped = if is_repeated {
+        if flat_cap > turnover_cap { flat_cap } else { turnover_cap }
+    } else {
+        let rhs = if turnover_cap != 0.0 { turnover_cap } else { flat_cap }
+        if flat_cap < rhs { flat_cap } else { rhs }
+    }
+    PenaltyEstimate {
+        tier: tier.clone(),
+        rule: rule,
+        flat_cap_cents: round_to_i64(flat_cap * 100.0),
+        turnover_cap_cents: round_to_i64(turnover_cap * 100.0),
+        worst_case_cents: round_to_i64(capped * 100.0),
+    }
+}
+
+pub struct DocGapReview {
+    pub covered_count: i64,
+    pub missing_count: i64,
+    pub coverage_bps: i64,  // round(ratio * 10000)
+}
+
+pub fn doc_gap_review(existing_docs: Vec<str>) -> DocGapReview {
+    let blob = ""
+    for i in 0u64..existing_docs.len() {
+        if i > 0 { blob.push(" ") }
+        blob.push(existing_docs[i])
+    }
+    let low = blob.lower()
+    // Exact 10 Annex IV keyword probes (preserving literal "data:" and "metrics:" colon UB!)
+    let probes: Vec<str> = [
+        "general description", "instructions for use", "design, architecture",
+        "data:", "metrics:", "human oversight", "logging", "post-market",
+        "conformity", "changes since",
+    ]
+    let cov: i64 = 0
+    for i in 0u64..probes.len() {
+        if low.contains(probes[i]) { cov = cov + 1 }
+    }
+    DocGapReview {
+        covered_count: cov,
+        missing_count: 10 - cov,
+        coverage_bps: cov * 1000,
+    }
+}
