@@ -91,7 +91,7 @@ priv fn norm_posix_path(raw: str) -> str {
         if seg.is_empty() || seg == "." { continue }
         if seg == ".." {
             if !stack.is_empty() && stack[stack.len() - 1] != ".." {
-                let _ = stack.pop()
+                let _ = try { stack.pop()? } catch { std.NotFound { .. } => "" }
             } else if !is_abs {
                 stack.push("..")
             }
