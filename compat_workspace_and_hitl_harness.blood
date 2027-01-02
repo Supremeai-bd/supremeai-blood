@@ -80,9 +80,7 @@ priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
 }
 
 priv fn empty_obj() -> std.json.Value {
-    let ks: Vec<str> = []
-    let vs: Vec<std.json.Value> = []
-    std.json.Value.Object { keys: ks, values: vs }
+    try { std.json.Value.parse("{}")? } catch { std.json.Bad { .. } => std.json.Value.Null }
 }
 
 priv fn handle_line(mut hs: compat_workspace_and_hitl.HitlStore, line: str) -> str {

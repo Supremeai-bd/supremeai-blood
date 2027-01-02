@@ -219,9 +219,10 @@ priv fn handle_line(line: str) -> str {
         return w.finish()
     }
     if op == "gh_defaults" {
-        let ks: Vec<str> = []
-        let vs: Vec<std.json.Value> = []
-        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => std.json.Value.Object { keys: ks, values: vs } }
+        let body: std.json.Value = match obj_get(req, "body") {
+            .Some(v) => v,
+            .None => try { std.json.Value.parse("{}")? } catch { std.json.Bad { .. } => std.json.Value.Null },
+        }
         let d = compat_admin_and_account.github_action_defaults(body)
         w.begin_object()
         w.key("approve_body")

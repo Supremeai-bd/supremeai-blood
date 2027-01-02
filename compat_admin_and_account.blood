@@ -280,8 +280,7 @@ pub struct TowerTicket {
 }
 
 priv fn empty_list() -> std.json.Value {
-    let xs: Vec<std.json.Value> = []
-    std.json.Value.List { items: xs }
+    try { std.json.Value.parse("[]")? } catch { std.json.Bad { .. } => std.json.Value.Null }
 }
 
 pub fn normalize_tower_approvals(raw: std.json.Value) -> Vec<TowerTicket> {
