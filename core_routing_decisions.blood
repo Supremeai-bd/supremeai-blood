@@ -299,7 +299,7 @@ pub fn DecisionEngineState.decide(
         }
     }
     let action = "proceed"
-    let confidence = 1.0
+    let confidence: f64 = 1.0
     let reason: Option<str> = Option.None
 
     let sb_false = match sandbox_passed { .Some(b) => !b, .None => false }
@@ -452,16 +452,16 @@ priv fn guess_filename(lang: str) -> str {
 }
 
 priv fn strip_right_punct(s: str) -> str {
-    let chars: Vec<u32> = []
+    let chars: Vec<std.text.Char> = []
     for ch in s.chars() { chars.push(ch) }
     let end = chars.len()
     while end > 0 {
-        let ch = chars[end - 1]
-        if ch == 0x3Fu32 || ch == 0x0964u32 || ch == 0x2Eu32 || ch == 0x21u32 { end = end - 1 } else { break }
+        let cp: u32 = chars[end - 1]
+        if cp == 0x3Fu32 || cp == 0x0964u32 || cp == 0x2Eu32 || cp == 0x21u32 { end = end - 1 } else { break }
     }
     while end > 0 {
-        let ch = chars[end - 1]
-        if ch == 0x20u32 || ch == 0x09u32 || ch == 0x0Au32 || ch == 0x0Du32 { end = end - 1 } else { break }
+        let cp: u32 = chars[end - 1]
+        if cp == 0x20u32 || cp == 0x09u32 || cp == 0x0Au32 || cp == 0x0Du32 { end = end - 1 } else { break }
     }
     let out = ""
     for i in 0u64..end { std.text.push_char(mut out, chars[i]) }
@@ -490,12 +490,12 @@ priv fn is_editor_request(compact: str) -> bool {
             body = std.text.trim(std.text.from_utf8_lossy(bb[6..bb.len()]))
         }
     }
-    let chars: Vec<u32> = []
+    let chars: Vec<std.text.Char> = []
     for ch in body.chars() { chars.push(ch) }
     let end = chars.len()
     while end > 0 {
-        let ch = chars[end - 1]
-        if ch == 0x2Eu32 || ch == 0x21u32 || ch == 0x3Fu32 || ch == 0x0964u32 { end = end - 1 } else { break }
+        let cp: u32 = chars[end - 1]
+        if cp == 0x2Eu32 || cp == 0x21u32 || cp == 0x3Fu32 || cp == 0x0964u32 { end = end - 1 } else { break }
     }
     let stem = ""
     for i in 0u64..end { std.text.push_char(mut stem, chars[i]) }
