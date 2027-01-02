@@ -279,6 +279,11 @@ pub struct TowerTicket {
     pub created_at: str,
 }
 
+priv fn empty_list() -> std.json.Value {
+    let xs: Vec<std.json.Value> = []
+    std.json.Value.List { items: xs }
+}
+
 pub fn normalize_tower_approvals(raw: std.json.Value) -> Vec<TowerTicket> {
     let out: Vec<TowerTicket> = []
     let rows_val: std.json.Value = match raw {
@@ -290,21 +295,21 @@ pub fn normalize_tower_approvals(raw: std.json.Value) -> Vec<TowerTicket> {
                 .Some(v) => if json_truthy(v) { v } else {
                     match p2 {
                         .Some(v2) => if json_truthy(v2) { v2 } else {
-                            match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { std.json.Value.List { items: [] } }, .None => std.json.Value.List { items: [] } }
+                            match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() }
                         },
-                        .None => match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { std.json.Value.List { items: [] } }, .None => std.json.Value.List { items: [] } },
+                        .None => match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() },
                     }
                 },
                 .None => match p2 {
                     .Some(v2) => if json_truthy(v2) { v2 } else {
-                        match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { std.json.Value.List { items: [] } }, .None => std.json.Value.List { items: [] } }
+                        match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() }
                     },
-                    .None => match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { std.json.Value.List { items: [] } }, .None => std.json.Value.List { items: [] } },
+                    .None => match p3 { .Some(v3) => if json_truthy(v3) { v3 } else { empty_list() }, .None => empty_list() },
                 },
             }
         },
         .List { .. } => raw.clone(),
-        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => std.json.Value.List { items: [] },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => empty_list(),
     }
     match rows_val {
         .List { items } => {

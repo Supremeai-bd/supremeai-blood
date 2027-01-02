@@ -628,8 +628,12 @@ pub fn HitlStore.register(mut h: HitlStore, id: str, action_name: str, ctx: std.
             }
         }
     }
-    let eff_ctx = match ctx {
-        .Null => std.json.Value.Object { keys: [], values: [] },
+    let eff_ctx: std.json.Value = match ctx {
+        .Null => {
+            let ks: Vec<str> = []
+            let vs: Vec<std.json.Value> = []
+            std.json.Value.Object { keys: ks, values: vs }
+        },
         .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => ctx.clone(),
     }
     h.records.push(HitlRecord {

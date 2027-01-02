@@ -79,6 +79,12 @@ priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
     }
 }
 
+priv fn empty_obj() -> std.json.Value {
+    let ks: Vec<str> = []
+    let vs: Vec<std.json.Value> = []
+    std.json.Value.Object { keys: ks, values: vs }
+}
+
 priv fn handle_line(mut hs: compat_workspace_and_hitl.HitlStore, line: str) -> str {
     let parsed: Option<std.json.Value> = try {
         .Some(std.json.Value.parse(line)?)
@@ -100,8 +106,8 @@ priv fn handle_line(mut hs: compat_workspace_and_hitl.HitlStore, line: str) -> s
         return w.finish()
     }
     if op == "validate_api_key" {
-        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => std.json.Value.Object { keys: [], values: [] } }
-        let ex: std.json.Value = match obj_get(req, "existing") { .Some(v) => v, .None => std.json.Value.Object { keys: [], values: [] } }
+        let body: std.json.Value = match obj_get(req, "body") { .Some(v) => v, .None => empty_obj() }
+        let ex: std.json.Value = match obj_get(req, "existing") { .Some(v) => v, .None => empty_obj() }
         let res = compat_workspace_and_hitl.validated_api_key_fields(body, ex)
         w.begin_object()
         w.key("detail")
@@ -122,7 +128,7 @@ priv fn handle_line(mut hs: compat_workspace_and_hitl.HitlStore, line: str) -> s
         return w.finish()
     }
     if op == "api_key_status" {
-        let rec: std.json.Value = match obj_get(req, "record") { .Some(v) => v, .None => std.json.Value.Object { keys: [], values: [] } }
+        let rec: std.json.Value = match obj_get(req, "record") { .Some(v) => v, .None => empty_obj() }
         let st = compat_workspace_and_hitl.api_key_public_status(rec, get_f64(req, "now", 1000.0))
         w.begin_object()
         w.key("has_secret")
