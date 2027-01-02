@@ -1,0 +1,334 @@
+/// Parity harness for `core_brain_router_and_security.blood`.
+namespace core_brain_router_and_security_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => Option.Some(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None, std.Overflow { .. } => Option.None },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn get_str_list_list(v: std.json.Value, key: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .List { items: inner } => {
+                            let row: Vec<str> = []
+                            for j in 0u64..inner.len() {
+                                match inner.get(j) {
+                                    .Str { value } => row.push(value.clone()),
+                                    .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                                }
+                            }
+                            out.push(row)
+                        },
+                        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_packet(v: std.json.Value) -> core_brain_router_and_security.TeachingPacket {
+    let ev: Vec<core_brain_router_and_security.EvidenceItem> = []
+    match obj_get(v, "evidence") {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    let it = items.get(i)
+                    ev.push(core_brain_router_and_security.EvidenceItem {
+                        kind: get_str(it, "kind", ""),
+                        reference: get_str(it, "reference", ""),
+                        sha256: get_str(it, "sha256", ""),
+                    })
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    core_brain_router_and_security.TeachingPacket {
+        teacher_agent: get_str(v, "teacher_agent", ""),
+        category: get_str(v, "category", ""),
+        goal: get_str(v, "goal", ""),
+        strategy_key: get_str(v, "strategy_key", ""),
+        strategy_steps: get_str_list(v, "strategy_steps"),
+        notes: get_str(v, "notes", ""),
+        evidence: ev,
+        consent_to_learn: get_bool(v, "consent_to_learn", false),
+    }
+}
+
+priv fn sort_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..xs.len() { out.push(xs[i].clone()) }
+    for i in 0u64..out.len() {
+        let min_i = i
+        let j = i + 1
+        while j < out.len() {
+            if out[j] < out[min_i] { min_i = j }
+            j = j + 1
+        }
+        if min_i != i {
+            let tmp = out[i].clone()
+            out[i] = out[min_i].clone()
+            out[min_i] = tmp
+        }
+    }
+    out
+}
+
+priv fn dispatch(g: core_brain_router_and_security.BrainGuard, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match parsed {
+        .Some(v) => v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "is_destructive" {
+        w.begin_object()
+        w.field_bool("destructive", core_brain_router_and_security.is_destructive_task(std.text.lower(get_str(req, "text", ""))))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_route_plan" {
+        let p = core_brain_router_and_security.build_route_plan(
+            get_str(req, "task", ""),
+            get_opt_str(req, "complexity_hint"),
+            get_opt_i64(req, "context_length"),
+            get_opt_str(req, "preferred_provider"),
+        )
+        w.begin_object()
+        w.key("budget")
+        w.begin_object()
+        w.field_i64("deadline_ms", p.budget.deadline_ms)
+        w.field_i64("max_context_tokens", p.budget.max_context_tokens)
+        w.field_i64("max_steps", p.budget.max_steps)
+        w.field_i64("max_tool_calls", p.budget.max_tool_calls)
+        w.end_object()
+        w.field_f64("classification_score", p.classification_score)
+        w.field_str("classifier", p.classifier)
+        w.field_str("complexity", p.complexity)
+        w.field_str("freshness", p.freshness)
+        w.field_str("intent", p.intent)
+        w.field_str("language", p.language)
+        w.field_bool("needs_web", p.needs_web)
+        w.field_str("provider_preference", p.provider_preference)
+        w.key("required_capabilities")
+        w.begin_array()
+        for i in 0u64..p.required_capabilities.len() { w.str(p.required_capabilities[i]) }
+        w.end_array()
+        w.field_bool("requires_confirmation", p.requires_confirmation)
+        w.field_i64("schema_version", p.schema_version)
+        w.field_str("security_boundary", p.security_boundary)
+        w.key("strategy")
+        w.begin_object()
+        w.field_str("key", p.strategy_key)
+        w.key("steps")
+        w.begin_array()
+        for i in 0u64..p.strategy_steps.len() { w.str(p.strategy_steps[i]) }
+        w.end_array()
+        w.end_object()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "normalize_host" {
+        let h = core_brain_router_and_security.normalize_target_host(get_opt_str(req, "value"))
+        w.begin_object()
+        w.key("host")
+        match h { .Some(s) => w.str(s), .None => w.null() }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "security_assessment" {
+        let allow = get_str_list(req, "allowlisted_hosts")
+        let d = g.evaluate_security_assessment(
+            get_str(req, "prompt", ""),
+            get_str(req, "task_type", "guidance"),
+            get_str(req, "target_environment", "unknown"),
+            get_opt_str(req, "target_host"),
+            get_bool(req, "authorization_confirmed", false),
+            get_str(req, "assessment_status", "unknown"),
+            get_i64(req, "confirmed_findings", 0),
+            allow.view_of(),
+        )
+        w.begin_object()
+        w.key("assessment_status")
+        match d.assessment_status { .Some(s) => w.str(s), .None => w.null() }
+        w.field_bool("authorization_required", d.authorization_required)
+        w.field_str("conclusion", d.conclusion)
+        w.key("confirmed_findings")
+        match d.confirmed_findings { .Some(n) => w.i64(n), .None => w.null() }
+        w.field_str("decision", d.decision)
+        w.field_str("dispatch_mode", d.dispatch_mode)
+        w.field_bool("execution_allowed", d.execution_allowed)
+        w.field_bool("human_approval_required", d.human_approval_required)
+        w.field_str("intent", d.intent)
+        w.field_str("target_environment", d.target_environment)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "trusted_verifiers" {
+        let vs = sort_strs(core_brain_router_and_security.trusted_verifier_allowlist(get_str(req, "env_csv", "")).view_of())
+        w.begin_object()
+        w.key("verifiers")
+        w.begin_array()
+        for i in 0u64..vs.len() { w.str(vs[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "verify_teaching" {
+        let pv = match obj_get(req, "packet") { .Some(x) => x, .None => std.json.Value.Null }
+        let pkt = parse_packet(pv)
+        let kg = get_str_list(req, "known_goals")
+        let ks = get_str_list(req, "known_strategies")
+        let ct = get_str_list(req, "candidate_keyed_terms")
+        let es = get_str_list_list(req, "existing_keyed_sets")
+        let res = g.verify_teaching_packet(
+            pkt, kg.view_of(), ks.view_of(), ct.view_of(), es, get_str(req, "trusted_env_csv", ""),
+        )
+        w.begin_object()
+        w.field_str("error", res.error)
+        w.key("gates")
+        w.begin_array()
+        for i in 0u64..res.gates.len() {
+            w.begin_object()
+            w.field_str("detail", res.gates[i].detail)
+            w.field_i64("gate", res.gates[i].gate)
+            w.field_str("name", res.gates[i].name)
+            w.field_bool("passed", res.gates[i].passed)
+            w.end_object()
+        }
+        w.end_array()
+        w.key("gates_sha256")
+        match res.gates_sha256 { .Some(s) => w.str(s), .None => w.null() }
+        w.key("goal_fingerprint")
+        match res.goal_fingerprint { .Some(s) => w.str(s), .None => w.null() }
+        w.field_str("status", res.status)
+        w.key("strategy_fingerprint")
+        match res.strategy_fingerprint { .Some(s) => w.str(s), .None => w.null() }
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let g = core_brain_router_and_security.BrainGuard.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            out.push(dispatch(g, line))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

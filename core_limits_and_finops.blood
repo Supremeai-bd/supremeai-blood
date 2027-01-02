@@ -1,0 +1,539 @@
+/// Port of `apps/core/limits/rate_limit_quota.py`, `apps/core/rate_limiting/window.py`,
+/// and `apps/core/finops/guard.py` (supremeai @ 52f465297).
+///
+/// Intentional upstream parity (logged as UB-191 in `UPSTREAM_BUGS.md`):
+/// - UB-191(a): `DailyQuotaLimiter.check_daily_quota` looks up `tier` case-sensitively
+///   without `.strip().lower()`, so `"ADMIN"` / `"Premium"` silently falls back to
+///   `anonymous` (50/day); `DailyCounter.hit` same-day pruning retains all entries when
+///   `len > max_keys` on a single day; `SlidingWindowHits.is_allowed(k, limit=0)` inserts
+///   an orphan empty bucket before rejecting.
+/// - UB-191(b): `finops.guard.check` returns `Decision(True)` (ALLOW!) whenever
+///   `not user_id` (empty user bypasses even `global_daily_tokens`!) OR on ANY exception
+///   (silent fail-open during Redis/limiter outage); `_is_exempt` omits `.strip()`;
+///   `validate_settings` silently drops unknown keys; `_merge` accepts unvalidated row types.
+namespace core_limits_and_finops
+
+pub const MAX_TIER_DAILY_LIMIT: i64 = 10000000
+pub const FINOPS_DEFAULT_USER_DAILY_TOKENS: i64 = 200000
+pub const FINOPS_DEFAULT_USER_RPM: i64 = 20
+pub const FINOPS_DEFAULT_GLOBAL_DAILY_TOKENS: i64 = 0
+pub const FINOPS_MAX_USER_DAILY_TOKENS: i64 = 50000000
+pub const FINOPS_MAX_USER_RPM: i64 = 10000
+pub const FINOPS_MAX_GLOBAL_DAILY_TOKENS: i64 = 5000000000
+
+pub struct EnvPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub struct DailyLimits {
+    pub anonymous: i64,
+    pub authenticated: i64,
+    pub premium: i64,
+    pub admin: i64,
+}
+
+pub struct DailyEntry {
+    pub key: str,
+    pub count: i64,
+}
+
+pub struct DailyCounter {
+    pub max_keys: u64,
+    pub entries: Vec<DailyEntry>,
+}
+
+pub struct WindowBucket {
+    pub key: str,
+    pub hits: Vec<f64>,
+}
+
+pub struct SlidingWindowHits {
+    pub window: f64,
+    pub max_keys: u64,
+    pub buckets: Vec<WindowBucket>,
+}
+
+pub struct FinopsSettings {
+    pub enforce: bool,
+    pub user_daily_tokens: i64,
+    pub user_rpm: i64,
+    pub global_daily_tokens: i64,
+}
+
+pub struct ValidateSettingsOutcome {
+    pub ok: bool,
+    pub error: str,
+    pub has_enforce: bool,
+    pub enforce: bool,
+    pub has_user_daily_tokens: bool,
+    pub user_daily_tokens: i64,
+    pub has_user_rpm: bool,
+    pub user_rpm: i64,
+    pub has_global_daily_tokens: bool,
+    pub global_daily_tokens: i64,
+}
+
+pub struct FinopsDecision {
+    pub allowed: bool,
+    pub reason: str,
+    pub retry_after: i64,
+    pub limit: i64,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn env_get(env: [EnvPair], name: str) -> str {
+    let i = env.len()
+    while i > 0 {
+        i = i - 1
+        if env[i].name == name {
+            return env[i].value.clone()
+        }
+    }
+    ""
+}
+
+priv fn parse_py_int(raw: str) -> Option<i64> {
+    let t = std.text.trim(raw)
+    if t.is_empty() {
+        return Option.None
+    }
+    let sb: [u8] = t
+    let start: u64 = 0
+    if sb[0] == '+' {
+        if sb.len() == 1 {
+            return Option.None
+        }
+        start = 1
+    }
+    let slice = std.text.from_utf8_lossy(sb[start..sb.len()])
+    try {
+        Option.Some(std.num.parse_i64(slice)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn is_json_int_token(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 {
+        return false
+    }
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        if b == '.' || b == 'e' || b == 'E' {
+            return false
+        }
+    }
+    true
+}
+
+// ========================================================================= //
+// 1. rate_limit_quota.py: _daily_limits_from_env & tier resolution
+// ========================================================================= //
+
+priv fn resolve_tier_env(env: [EnvPair], env_name: str, fallback: i64) -> i64 {
+    let raw = std.text.trim(env_get(env, env_name))
+    if raw.is_empty() {
+        return fallback
+    }
+    match parse_py_int(raw) {
+        .Some(v) => if v >= 1 && v <= MAX_TIER_DAILY_LIMIT { v } else { fallback },
+        .None => fallback,
+    }
+}
+
+pub fn daily_limits_from_env(env: [EnvPair]) -> DailyLimits {
+    DailyLimits {
+        anonymous: resolve_tier_env(env, "SUPREMEAI_TIER_DAILY_LIMIT_ANONYMOUS", 50),
+        authenticated: resolve_tier_env(env, "SUPREMEAI_TIER_DAILY_LIMIT_AUTHENTICATED", 500),
+        premium: resolve_tier_env(env, "SUPREMEAI_TIER_DAILY_LIMIT_PREMIUM", 5000),
+        admin: resolve_tier_env(env, "SUPREMEAI_TIER_DAILY_LIMIT_ADMIN", 999999),
+    }
+}
+
+/// Exact tier limit lookup (UB-191a: case-sensitive without `.strip().lower()`).
+pub fn tier_daily_limit(limits: DailyLimits, tier: str) -> i64 {
+    if tier == "anonymous" {
+        limits.anonymous
+    } else if tier == "authenticated" {
+        limits.authenticated
+    } else if tier == "premium" {
+        limits.premium
+    } else if tier == "admin" {
+        limits.admin
+    } else {
+        limits.anonymous
+    }
+}
+
+// ========================================================================= //
+// 2. rate_limiting/window.py: DailyCounter & SlidingWindowHits
+// ========================================================================= //
+
+pub fn DailyCounter.new(max_keys: u64) -> DailyCounter {
+    DailyCounter { max_keys, entries: [] }
+}
+
+pub fn DailyCounter.hit(mut dc: DailyCounter, user_id: str, today: str, limit: i64) -> bool {
+    let key = "${user_id}:${today}"
+    let suffix = ":${today}"
+    if dc.entries.len() > dc.max_keys {
+        let kept: Vec<DailyEntry> = []
+        for i in 0u64..dc.entries.len() {
+            if dc.entries[i].key.ends_with(suffix) {
+                kept.push(DailyEntry {
+                    key: dc.entries[i].key.clone(),
+                    count: dc.entries[i].count,
+                })
+            }
+        }
+        dc.entries = kept
+    }
+    let found: Option<u64> = Option.None
+    for i in 0u64..dc.entries.len() {
+        if dc.entries[i].key == key {
+            found = Option.Some(i)
+            break
+        }
+    }
+    let current: i64 = match found {
+        .Some(idx) => {
+            let nxt = dc.entries[idx].count + 1
+            dc.entries[idx].count = nxt
+            nxt
+        },
+        .None => {
+            dc.entries.push(DailyEntry { key: move key, count: 1 })
+            1
+        },
+    }
+    current <= limit
+}
+
+pub fn DailyCounter.len(dc: DailyCounter) -> u64 {
+    dc.entries.len()
+}
+
+pub fn SlidingWindowHits.new(window: f64, max_keys: u64) -> SlidingWindowHits {
+    SlidingWindowHits { window, max_keys, buckets: [] }
+}
+
+priv fn clone_f64_vec(xs: [f64]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0u64..xs.len() {
+        out.push(xs[i])
+    }
+    out
+}
+
+pub fn SlidingWindowHits.is_allowed(mut sw: SlidingWindowHits, key: str, limit: i64, now: f64) -> bool {
+    // 1. _cleanup(key, now)
+    let kept_after_cleanup: Vec<WindowBucket> = []
+    for i in 0u64..sw.buckets.len() {
+        if sw.buckets[i].key == key {
+            let fresh: Vec<f64> = []
+            for j in 0u64..sw.buckets[i].hits.len() {
+                let ts = sw.buckets[i].hits[j]
+                if now - ts < sw.window {
+                    fresh.push(ts)
+                }
+            }
+            if !fresh.is_empty() {
+                kept_after_cleanup.push(WindowBucket {
+                    key: sw.buckets[i].key.clone(),
+                    hits: fresh,
+                })
+            }
+        } else {
+            kept_after_cleanup.push(WindowBucket {
+                key: sw.buckets[i].key.clone(),
+                hits: clone_f64_vec(sw.buckets[i].hits.view_of()),
+            })
+        }
+    }
+    sw.buckets = kept_after_cleanup
+
+    // 2. _sweep_expired(now) when len > max_keys
+    if sw.buckets.len() > sw.max_keys {
+        let swept: Vec<WindowBucket> = []
+        for i in 0u64..sw.buckets.len() {
+            let blen = sw.buckets[i].hits.len()
+            let expired = if blen == 0 {
+                true
+            } else {
+                now - sw.buckets[i].hits[blen - 1] >= sw.window
+            }
+            if !expired {
+                swept.push(WindowBucket {
+                    key: sw.buckets[i].key.clone(),
+                    hits: clone_f64_vec(sw.buckets[i].hits.view_of()),
+                })
+            }
+        }
+        sw.buckets = swept
+    }
+
+    // 3. setdefault(key, []) — reproduces UB-191a orphan empty bucket on limit <= 0
+    let idx: Option<u64> = Option.None
+    for i in 0u64..sw.buckets.len() {
+        if sw.buckets[i].key == key {
+            idx = Option.Some(i)
+            break
+        }
+    }
+    let b_idx: u64 = match idx {
+        .Some(i) => i,
+        .None => {
+            let n = sw.buckets.len()
+            sw.buckets.push(WindowBucket { key: key.clone(), hits: [] })
+            n
+        },
+    }
+    if sw.buckets[b_idx].hits.len().to_i64() >= limit {
+        return false
+    }
+    sw.buckets[b_idx].hits.push(now)
+    true
+}
+
+pub fn SlidingWindowHits.key_count(sw: SlidingWindowHits) -> u64 {
+    sw.buckets.len()
+}
+
+// ========================================================================= //
+// 3. finops/guard.py: seconds_to_midnight, validate_settings, check, messages
+// ========================================================================= //
+
+priv fn floor_i64(q: f64) -> i64 {
+    let t = q.to_i64()
+    if q < 0.0 && q != t.to_f64() { t - 1 } else { t }
+}
+
+pub fn seconds_to_midnight_utc(now: f64) -> i64 {
+    let day = 86400.0
+    let q = floor_i64(now / day).to_f64()
+    let rem = now - (q * day)
+    let left = (day - rem).to_i64()
+    if left < 60 { 60 } else { left }
+}
+
+priv fn is_exempt_role(role: str) -> bool {
+    let low = std.text.lower(role)
+    low == "admin" || low == "owner" || low == "service"
+}
+
+priv fn validate_int_setting(
+    payload: std.json.Value,
+    key: str,
+    lo: i64,
+    hi: i64,
+) -> (bool, Option<i64>, str) {
+    match obj_get(payload, key) {
+        .None => (true, Option.None, ""),
+        .Some(v) => match v {
+            .Number { value } => {
+                if !is_json_int_token(value.text) {
+                    return (false, Option.None, "${key} must be an integer ${lo}\u{2013}${hi} (0 = off)")
+                }
+                let parsed: Option<i64> = try {
+                    Option.Some(std.num.parse_i64(value.text)?)
+                } catch {
+                    std.Malformed { .. } => Option.None,
+                    std.Overflow { .. } => Option.None,
+                }
+                match parsed {
+                    .Some(iv) => {
+                        if iv >= lo && iv <= hi {
+                            (true, Option.Some(iv), "")
+                        } else {
+                            (false, Option.None, "${key} must be an integer ${lo}\u{2013}${hi} (0 = off)")
+                        }
+                    },
+                    .None => (false, Option.None, "${key} must be an integer ${lo}\u{2013}${hi} (0 = off)"),
+                }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                (false, Option.None, "${key} must be an integer ${lo}\u{2013}${hi} (0 = off)")
+            },
+        },
+    }
+}
+
+pub fn validate_settings(payload: std.json.Value) -> ValidateSettingsOutcome {
+    let has_enf = false
+    let enf_val = false
+    match obj_get(payload, "enforce") {
+        .None => {},
+        .Some(ev) => match ev {
+            .Bool { value } => {
+                has_enf = true
+                enf_val = value
+            },
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => {
+                return ValidateSettingsOutcome {
+                    ok: false, error: "enforce must be true/false",
+                    has_enforce: false, enforce: false,
+                    has_user_daily_tokens: false, user_daily_tokens: 0,
+                    has_user_rpm: false, user_rpm: 0,
+                    has_global_daily_tokens: false, global_daily_tokens: 0,
+                }
+            },
+        },
+    }
+
+    let (ok_udt, opt_udt, err_udt) = validate_int_setting(payload, "user_daily_tokens", 0, FINOPS_MAX_USER_DAILY_TOKENS)
+    if !ok_udt {
+        return ValidateSettingsOutcome {
+            ok: false, error: err_udt,
+            has_enforce: false, enforce: false,
+            has_user_daily_tokens: false, user_daily_tokens: 0,
+            has_user_rpm: false, user_rpm: 0,
+            has_global_daily_tokens: false, global_daily_tokens: 0,
+        }
+    }
+    let (ok_rpm, opt_rpm, err_rpm) = validate_int_setting(payload, "user_rpm", 0, FINOPS_MAX_USER_RPM)
+    if !ok_rpm {
+        return ValidateSettingsOutcome {
+            ok: false, error: err_rpm,
+            has_enforce: false, enforce: false,
+            has_user_daily_tokens: false, user_daily_tokens: 0,
+            has_user_rpm: false, user_rpm: 0,
+            has_global_daily_tokens: false, global_daily_tokens: 0,
+        }
+    }
+    let (ok_gdt, opt_gdt, err_gdt) = validate_int_setting(payload, "global_daily_tokens", 0, FINOPS_MAX_GLOBAL_DAILY_TOKENS)
+    if !ok_gdt {
+        return ValidateSettingsOutcome {
+            ok: false, error: err_gdt,
+            has_enforce: false, enforce: false,
+            has_user_daily_tokens: false, user_daily_tokens: 0,
+            has_user_rpm: false, user_rpm: 0,
+            has_global_daily_tokens: false, global_daily_tokens: 0,
+        }
+    }
+
+    let has_udt = opt_udt is .Some(_)
+    let udt_val = match opt_udt { .Some(x) => x, .None => 0 }
+    let has_rpm = opt_rpm is .Some(_)
+    let rpm_val = match opt_rpm { .Some(x) => x, .None => 0 }
+    let has_gdt = opt_gdt is .Some(_)
+    let gdt_val = match opt_gdt { .Some(x) => x, .None => 0 }
+
+    if !has_enf && !has_udt && !has_rpm && !has_gdt {
+        return ValidateSettingsOutcome {
+            ok: false, error: "no settings to update",
+            has_enforce: false, enforce: false,
+            has_user_daily_tokens: false, user_daily_tokens: 0,
+            has_user_rpm: false, user_rpm: 0,
+            has_global_daily_tokens: false, global_daily_tokens: 0,
+        }
+    }
+    ValidateSettingsOutcome {
+        ok: true, error: "",
+        has_enforce: has_enf, enforce: enf_val,
+        has_user_daily_tokens: has_udt, user_daily_tokens: udt_val,
+        has_user_rpm: has_rpm, user_rpm: rpm_val,
+        has_global_daily_tokens: has_gdt, global_daily_tokens: gdt_val,
+    }
+}
+
+pub fn merge_settings(row: std.json.Value) -> FinopsSettings {
+    let enf = match obj_get(row, "enforce") {
+        .Some(v) => match v { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => true },
+        .None => true,
+    }
+    let udt = match obj_get(row, "user_daily_tokens") {
+        .Some(v) => match v {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => FINOPS_DEFAULT_USER_DAILY_TOKENS, std.Overflow { .. } => FINOPS_DEFAULT_USER_DAILY_TOKENS },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => FINOPS_DEFAULT_USER_DAILY_TOKENS,
+        },
+        .None => FINOPS_DEFAULT_USER_DAILY_TOKENS,
+    }
+    let rpm = match obj_get(row, "user_rpm") {
+        .Some(v) => match v {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => FINOPS_DEFAULT_USER_RPM, std.Overflow { .. } => FINOPS_DEFAULT_USER_RPM },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => FINOPS_DEFAULT_USER_RPM,
+        },
+        .None => FINOPS_DEFAULT_USER_RPM,
+    }
+    let gdt = match obj_get(row, "global_daily_tokens") {
+        .Some(v) => match v {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => FINOPS_DEFAULT_GLOBAL_DAILY_TOKENS, std.Overflow { .. } => FINOPS_DEFAULT_GLOBAL_DAILY_TOKENS },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => FINOPS_DEFAULT_GLOBAL_DAILY_TOKENS,
+        },
+        .None => FINOPS_DEFAULT_GLOBAL_DAILY_TOKENS,
+    }
+    FinopsSettings { enforce: enf, user_daily_tokens: udt, user_rpm: rpm, global_daily_tokens: gdt }
+}
+
+/// Port of `finops.guard.check()` pure decision tree (reproducing UB-191b).
+pub fn finops_check(
+    settings: FinopsSettings,
+    user_id: str,
+    role: str,
+    rpm_allowed: bool,
+    budget_allowed: bool,
+    redis_available: bool,
+    global_used: i64,
+    backend_error: bool,
+    now: f64,
+) -> FinopsDecision {
+    if backend_error {
+        return FinopsDecision { allowed: true, reason: "", retry_after: 0, limit: 0 }
+    }
+    if !settings.enforce || is_exempt_role(role) || user_id.is_empty() {
+        return FinopsDecision { allowed: true, reason: "", retry_after: 0, limit: 0 }
+    }
+    if settings.user_rpm > 0 && !rpm_allowed {
+        return FinopsDecision {
+            allowed: false, reason: "rate_limited", retry_after: 60, limit: settings.user_rpm,
+        }
+    }
+    if settings.user_daily_tokens > 0 && !budget_allowed {
+        return FinopsDecision {
+            allowed: false, reason: "user_daily_tokens",
+            retry_after: seconds_to_midnight_utc(now), limit: settings.user_daily_tokens,
+        }
+    }
+    if settings.global_daily_tokens > 0 && redis_available && global_used >= settings.global_daily_tokens {
+        return FinopsDecision {
+            allowed: false, reason: "global_daily_tokens",
+            retry_after: seconds_to_midnight_utc(now), limit: settings.global_daily_tokens,
+        }
+    }
+    FinopsDecision { allowed: true, reason: "", retry_after: 0, limit: 0 }
+}
+
+pub fn limit_message(reason: str) -> str {
+    if reason == "rate_limited" {
+        "Too many messages per minute \u{2014} please wait a moment."
+    } else if reason == "user_daily_tokens" {
+        "Today's usage limit is reached \u{2014} it resets at midnight UTC."
+    } else if reason == "global_daily_tokens" {
+        "The platform's daily capacity is reached \u{2014} it resets at midnight UTC."
+    } else {
+        "Usage limit reached."
+    }
+}

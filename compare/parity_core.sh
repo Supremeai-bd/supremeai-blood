@@ -75,3 +75,8 @@ suite core_url_and_secret_policy compare/corpus/core_url_and_secret_policy.txt c
 suite core_policy_engine compare/corpus/core_policy_engine.txt compare/run_core_policy_engine_python.py core_policy_engine_harness.main
 suite core_governance compare/corpus/core_governance.txt compare/run_core_governance_python.py core_governance_harness.main
 suite core_cost_and_output_guard compare/corpus/core_cost_and_output_guard.txt compare/run_core_cost_and_output_guard_python.py core_cost_and_output_guard_harness.main
+
+# Core Limits/FinOps & Brain Verifier/Planner suites (Phase 3.1 + 3.4 @ 52f465297).
+suite core_limits_and_finops compare/corpus/core_limits_and_finops.txt compare/run_core_limits_and_finops_python.py core_limits_and_finops_harness.main
+suite core_brain_router_and_security compare/corpus/core_brain_router_and_security.txt compare/run_core_brain_router_and_security_python.py core_brain_router_and_security_harness.main
+suite core_brain_planner_and_contracts compare/corpus/core_brain_planner_and_contracts.txt compare/run_core_brain_planner_and_contracts_python.py core_brain_planner_and_contracts_harness.main

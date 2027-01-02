@@ -1,0 +1,697 @@
+/// Port of `apps/core/services/brain/{brain_capability_contract,brain_dynamic_planner,golden_goal_contract}.py`
+/// (supremeai @ 52f465297).
+///
+/// Intentional upstream parity (logged as UB-193 in `UPSTREAM_BUGS.md`):
+/// - UB-193(a): `validate_catalog_binding` uses Python truthiness `bool(catalog_revision) != bool(snapshot_id)`,
+///   so `catalog_revision=0` is treated identically to `None`.
+/// - UB-193(b): `build_dynamic_plan` filters `previous_attempts` to `live_names` BEFORE counting
+///   `observed_failures` and `adaptation_count`, so removing a failed capability from the snapshot
+///   resets `adaptation_count`; selecting a `risk="destructive"` step sets `status="approval_required"`
+///   WITHOUT zeroing `budget.max_tool_calls` (unlike the top-level `security_boundary == "destructive"` branch).
+namespace core_brain_planner_and_contracts
+
+pub const MAX_ADAPTATIONS: i64 = 2
+pub const MAX_PLAN_STEPS: u64 = 3
+pub const MAX_OBSERVED_ATTEMPTS: u64 = 3
+
+pub struct CapField {
+    pub name: str,
+    pub field_type: str,
+    pub required: bool,
+    pub description: str,
+}
+
+pub struct DiscoveredCapability {
+    pub name: str,
+    pub domain: str,
+    pub risk: str,
+    pub summary: str,
+    pub description: str,
+    pub parameters: Vec<CapField>,
+    pub outputs: Vec<CapField>,
+}
+
+pub struct PreviousAttempt {
+    pub capability_name: str,
+    pub outcome: str,
+}
+
+pub struct PlanBudget {
+    pub max_steps: i64,
+    pub max_tool_calls: i64,
+    pub deadline_ms: i64,
+}
+
+pub struct InputBinding {
+    pub input_name: str,
+    pub from_step: str,
+    pub output_name: str,
+}
+
+pub struct DynamicPlanStep {
+    pub step_id: str,
+    pub capability_name: str,
+    pub risk: str,
+    pub required_inputs: Vec<str>,
+    pub input_bindings: Vec<InputBinding>,
+    pub expected_outputs: Vec<str>,
+    pub depends_on: Vec<str>,
+    pub approval_required: bool,
+}
+
+pub struct DynamicPlan {
+    pub status: str,
+    pub steps: Vec<DynamicPlanStep>,
+    pub alternatives: Vec<str>,
+    pub adaptation_count: i64,
+    pub budget: PlanBudget,
+}
+
+pub struct BindingCheck {
+    pub ok: bool,
+    pub error: str,
+}
+
+pub struct CapabilityDiscovery {
+    pub status: str,
+    pub catalog_revision: Option<i64>,
+    pub snapshot_id: Option<str>,
+    pub capability_names: Vec<str>,
+}
+
+pub struct GoalCaseValidation {
+    pub ok: bool,
+    pub error: str,
+}
+
+pub struct GoalCaseResult {
+    pub uncertainty_status: str,
+    pub criteria_source: str,
+    pub failures: Vec<str>,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn vec_has(xs: [str], needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn sort_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..xs.len() { out.push(xs[i].clone()) }
+    for i in 0u64..out.len() {
+        let m = i
+        let j = i + 1
+        while j < out.len() {
+            if out[j] < out[m] { m = j }
+            j = j + 1
+        }
+        if m != i {
+            let tmp = out[i].clone()
+            out[i] = out[m].clone()
+            out[m] = tmp
+        }
+    }
+    out
+}
+
+priv fn is_stop_word(w: str) -> bool {
+    let stops: Vec<str> = [
+        "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "for",
+        "from", "how", "i", "in", "is", "it", "me", "my", "of", "on", "or",
+        "please", "the", "this", "to", "with", "you", "your", "চাই", "করুন",
+        "করে", "করো", "কি", "এবং", "একটা", "এটা", "আমার", "আমাকে", "জন্য", "হবে",
+    ]
+    vec_has(stops.view_of(), w)
+}
+
+priv fn is_all_decimal(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 { return false }
+    for i in 0u64..sb.len() {
+        if sb[i] < '0' || sb[i] > '9' { return false }
+    }
+    true
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for _c in s.chars() { n = n + 1 }
+    n
+}
+
+priv fn is_planner_token_char(cp: u32) -> bool {
+    if (cp >= 0x30u32 && cp <= 0x39u32)
+        || (cp >= 0x41u32 && cp <= 0x5Au32)
+        || (cp >= 0x61u32 && cp <= 0x7Au32)
+        || cp == 0x5Fu32
+        || cp == 0x2Du32
+        || (cp >= 0x0980u32 && cp <= 0x09FFu32)
+    {
+        return true
+    }
+    cp >= 0x00C0u32 && cp != 0x00D7u32 && cp != 0x00F7u32 && !(cp >= 0x2000u32 && cp <= 0x206Fu32)
+}
+
+priv fn extract_terms(text: str) -> Vec<str> {
+    let low = std.text.lower(text)
+    let out: Vec<str> = []
+    let cur = ""
+    for ch in low.chars() {
+        let cp: u32 = ch
+        if is_planner_token_char(cp) {
+            std.text.push_char(mut cur, ch)
+        } else if !cur.is_empty() {
+            if char_len(cur) >= 2 && !is_stop_word(cur) && !is_all_decimal(cur) && !vec_has(out.view_of(), cur) {
+                out.push(move cur)
+            }
+            cur = ""
+        }
+    }
+    if !cur.is_empty() && char_len(cur) >= 2 && !is_stop_word(cur) && !is_all_decimal(cur) && !vec_has(out.view_of(), cur) {
+        out.push(move cur)
+    }
+    out
+}
+
+priv fn overlap_count(a: [str], b: [str]) -> i64 {
+    let n: i64 = 0
+    for i in 0u64..a.len() {
+        if vec_has(b, a[i]) { n = n + 1 }
+    }
+    n
+}
+
+// ========================================================================= //
+// 1. brain_capability_contract.py
+// ========================================================================= //
+
+pub fn validate_catalog_binding(
+    tenant_id: Option<str>,
+    catalog_revision: Option<i64>,
+    snapshot_id: Option<str>,
+    capability_count: u64,
+) -> BindingCheck {
+    let has_tenant = match tenant_id { .Some(t) => !t.is_empty(), .None => false }
+    // Reproduces UB-193a: Python bool(catalog_revision) treats 0 as False!
+    let rev_truthy = match catalog_revision { .Some(r) => r != 0, .None => false }
+    let snap_truthy = match snapshot_id { .Some(s) => !s.is_empty(), .None => false }
+    let has_snap = capability_count > 0 || rev_truthy || snap_truthy
+
+    if has_snap && !has_tenant {
+        return BindingCheck {
+            ok: false,
+            error: "permission-filtered capability metadata requires trusted tenant context",
+        }
+    }
+    if rev_truthy != snap_truthy {
+        return BindingCheck {
+            ok: false,
+            error: "catalog revision and snapshot id must be supplied together",
+        }
+    }
+    if capability_count > 0 && !snap_truthy {
+        return BindingCheck {
+            ok: false,
+            error: "capability metadata requires a catalog snapshot",
+        }
+    }
+    BindingCheck { ok: true, error: "" }
+}
+
+pub fn build_capability_discovery(
+    tenant_id: Option<str>,
+    catalog_revision: Option<i64>,
+    snapshot_id: Option<str>,
+    capability_names: Vec<str>,
+) -> CapabilityDiscovery {
+    let has_tenant = match tenant_id { .Some(t) => !t.is_empty(), .None => false }
+    if !has_tenant {
+        return CapabilityDiscovery {
+            status: "tenant_context_required",
+            catalog_revision: Option.None,
+            snapshot_id: Option.None,
+            capability_names: [],
+        }
+    }
+    if catalog_revision is .None || snapshot_id is .None {
+        return CapabilityDiscovery {
+            status: "catalog_unavailable",
+            catalog_revision: Option.None,
+            snapshot_id: Option.None,
+            capability_names: [],
+        }
+    }
+    let st = if capability_names.is_empty() { "no_relevant_match" } else { "matches_found" }
+    CapabilityDiscovery {
+        status: st,
+        catalog_revision,
+        snapshot_id,
+        capability_names,
+    }
+}
+
+// ========================================================================= //
+// 2. brain_dynamic_planner.py
+// ========================================================================= //
+
+priv fn schema_bindings(source: DiscoveredCapability, target: DiscoveredCapability) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..target.parameters.len() {
+        let inp = target.parameters[i]
+        if !inp.required { continue }
+        let inp_t = std.text.lower(inp.field_type)
+        if inp_t == "unknown" { continue }
+        for j in 0u64..source.outputs.len() {
+            let outp = source.outputs[j]
+            if outp.name == inp.name && outp.required && std.text.lower(outp.field_type) == inp_t {
+                out.push(inp.name.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn cap_metadata_text(cap: DiscoveredCapability) -> str {
+    let s = "${cap.name} ${cap.domain} ${cap.summary} ${cap.description}"
+    for i in 0u64..cap.parameters.len() {
+        s.push(" ${cap.parameters[i].name} ${cap.parameters[i].field_type} ${cap.parameters[i].description}")
+    }
+    for i in 0u64..cap.outputs.len() {
+        s.push(" ${cap.outputs[i].name} ${cap.outputs[i].field_type} ${cap.outputs[i].description}")
+    }
+    s
+}
+
+priv fn clamp_min_i64(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+priv fn clamp_max0(a: i64) -> i64 {
+    if a < 0 { 0 } else { a }
+}
+
+pub fn build_dynamic_plan(
+    goal: str,
+    capabilities: Vec<DiscoveredCapability>,
+    budget: PlanBudget,
+    requires_confirmation: bool,
+    security_boundary: str,
+    previous_attempts: Vec<PreviousAttempt>,
+    prior_adaptation_count: i64,
+    remaining_budget: Option<PlanBudget>,
+    clarification_provided: bool,
+) -> DynamicPlan {
+    let live_names: Vec<str> = []
+    for i in 0u64..capabilities.len() {
+        live_names.push(capabilities[i].name.clone())
+    }
+    // Reproduces UB-193b: filter to live_names, keep last 3
+    let filtered: Vec<PreviousAttempt> = []
+    for i in 0u64..previous_attempts.len() {
+        if vec_has(live_names.view_of(), previous_attempts[i].capability_name) {
+            filtered.push(PreviousAttempt {
+                capability_name: previous_attempts[i].capability_name.clone(),
+                outcome: previous_attempts[i].outcome.clone(),
+            })
+        }
+    }
+    let start_idx: u64 = if filtered.len() > MAX_OBSERVED_ATTEMPTS {
+        filtered.len() - MAX_OBSERVED_ATTEMPTS
+    } else {
+        0
+    }
+    let attempts: Vec<PreviousAttempt> = []
+    for i in start_idx..filtered.len() {
+        attempts.push(PreviousAttempt {
+            capability_name: filtered[i].capability_name.clone(),
+            outcome: filtered[i].outcome.clone(),
+        })
+    }
+
+    let attempt_names: Vec<str> = []
+    let observed_failures: i64 = 0
+    let has_partial = false
+    for i in 0u64..attempts.len() {
+        attempt_names.push(attempts[i].capability_name.clone())
+        if attempts[i].outcome == "failure" { observed_failures = observed_failures + 1 }
+        if attempts[i].outcome == "partial" { has_partial = true }
+    }
+
+    let eff = match remaining_budget {
+        .None => PlanBudget {
+            max_steps: clamp_max0(budget.max_steps - attempts.len().to_i64()),
+            max_tool_calls: clamp_max0(budget.max_tool_calls - attempts.len().to_i64()),
+            deadline_ms: clamp_max0(budget.deadline_ms),
+        },
+        .Some(rb) => PlanBudget {
+            max_steps: clamp_min_i64(clamp_max0(budget.max_steps), clamp_max0(rb.max_steps)),
+            max_tool_calls: clamp_min_i64(clamp_max0(budget.max_tool_calls), clamp_max0(rb.max_tool_calls)),
+            deadline_ms: clamp_min_i64(clamp_max0(budget.deadline_ms), clamp_max0(rb.deadline_ms)),
+        },
+    }
+
+    let adapt_raw = if prior_adaptation_count > observed_failures { prior_adaptation_count } else { observed_failures }
+    let adapt_nn = clamp_max0(adapt_raw)
+    let adaptation_count = clamp_min_i64(adapt_nn, MAX_ADAPTATIONS)
+
+    if security_boundary == "destructive" || requires_confirmation {
+        return DynamicPlan {
+            status: "approval_required",
+            steps: [],
+            alternatives: [],
+            adaptation_count,
+            budget: PlanBudget { max_steps: eff.max_steps, max_tool_calls: 0, deadline_ms: eff.deadline_ms },
+        }
+    }
+    if !attempts.is_empty() && attempts[attempts.len() - 1].outcome == "success" {
+        return DynamicPlan {
+            status: "awaiting_verification",
+            steps: [],
+            alternatives: [],
+            adaptation_count,
+            budget: eff,
+        }
+    }
+    if has_partial && !clarification_provided {
+        return DynamicPlan {
+            status: "clarification_required",
+            steps: [],
+            alternatives: [],
+            adaptation_count,
+            budget: eff,
+        }
+    }
+    if adaptation_count >= MAX_ADAPTATIONS || eff.max_tool_calls <= 0 || eff.max_steps <= 0 || eff.deadline_ms <= 0 {
+        return DynamicPlan {
+            status: "blocked",
+            steps: [],
+            alternatives: [],
+            adaptation_count,
+            budget: eff,
+        }
+    }
+
+    let goal_terms = extract_terms(goal)
+    let ranked_idx: Vec<u64> = []
+    let ranked_score: Vec<i64> = []
+    for i in 0u64..capabilities.len() {
+        if vec_has(attempt_names.view_of(), capabilities[i].name) { continue }
+        let m_terms = extract_terms(cap_metadata_text(capabilities[i]))
+        let sc = overlap_count(goal_terms.view_of(), m_terms.view_of())
+        if sc > 0 {
+            ranked_idx.push(i)
+            ranked_score.push(sc)
+        }
+    }
+    // Sort ranked by (-score, name)
+    for i in 0u64..ranked_idx.len() {
+        let best = i
+        let j = i + 1
+        while j < ranked_idx.len() {
+            let better = if ranked_score[j] != ranked_score[best] {
+                ranked_score[j] > ranked_score[best]
+            } else {
+                capabilities[ranked_idx[j]].name < capabilities[ranked_idx[best]].name
+            }
+            if better { best = j }
+            j = j + 1
+        }
+        if best != i {
+            let ti = ranked_idx[i]
+            ranked_idx[i] = ranked_idx[best]
+            ranked_idx[best] = ti
+            let ts = ranked_score[i]
+            ranked_score[i] = ranked_score[best]
+            ranked_score[best] = ts
+        }
+    }
+
+    if ranked_idx.is_empty() {
+        let st = if attempts.is_empty() { "no_match" } else { "blocked" }
+        return DynamicPlan { status: st, steps: [], alternatives: [], adaptation_count, budget: eff }
+    }
+
+    // Compute outgoing count among ranked
+    let outgoing: Vec<i64> = []
+    for i in 0u64..ranked_idx.len() {
+        let cnt: i64 = 0
+        for j in 0u64..ranked_idx.len() {
+            if i == j { continue }
+            if !schema_bindings(capabilities[ranked_idx[i]], capabilities[ranked_idx[j]]).is_empty() {
+                cnt = cnt + 1
+            }
+        }
+        outgoing.push(cnt)
+    }
+
+    // Pick seed minimizing (-bool(outgoing), -relevance, -outgoing, name)
+    let seed_r: u64 = 0
+    for i in 1u64..ranked_idx.len() {
+        let has_o_i = if outgoing[i] > 0 { 1 } else { 0 }
+        let has_o_s = if outgoing[seed_r] > 0 { 1 } else { 0 }
+        let better = if has_o_i != has_o_s {
+            has_o_i > has_o_s
+        } else if ranked_score[i] != ranked_score[seed_r] {
+            ranked_score[i] > ranked_score[seed_r]
+        } else if outgoing[i] != outgoing[seed_r] {
+            outgoing[i] > outgoing[seed_r]
+        } else {
+            capabilities[ranked_idx[i]].name < capabilities[ranked_idx[seed_r]].name
+        }
+        if better { seed_r = i }
+    }
+
+    let selected: Vec<u64> = [ranked_idx[seed_r]]
+    let lim_a = clamp_min_i64(MAX_PLAN_STEPS.to_i64(), eff.max_steps)
+    let lim = clamp_min_i64(lim_a, eff.max_tool_calls).to_u64()
+
+    while selected.len() < lim {
+        let best_r: Option<u64> = Option.None
+        for i in 0u64..ranked_idx.len() {
+            let ci = ranked_idx[i]
+            let already = false
+            for s in 0u64..selected.len() {
+                if selected[s] == ci { already = true; break }
+            }
+            if already { continue }
+            let linked = false
+            for s in 0u64..selected.len() {
+                if !schema_bindings(capabilities[selected[s]], capabilities[ci]).is_empty() {
+                    linked = true
+                    break
+                }
+            }
+            if !linked { continue }
+            match best_r {
+                .None => best_r = Option.Some(i),
+                .Some(br) => {
+                    let better = if ranked_score[i] != ranked_score[br] {
+                        ranked_score[i] > ranked_score[br]
+                    } else {
+                        capabilities[ci].name < capabilities[ranked_idx[br]].name
+                    }
+                    if better { best_r = Option.Some(i) }
+                },
+            }
+        }
+        match best_r {
+            .Some(br) => selected.push(ranked_idx[br]),
+            .None => break,
+        }
+    }
+
+    let steps: Vec<DynamicPlanStep> = []
+    let needs_approval = false
+    for idx in 0u64..selected.len() {
+        let cap = capabilities[selected[idx]]
+        let bindings: Vec<InputBinding> = []
+        let deps_raw: Vec<str> = []
+        for p in 0u64..idx {
+            let prior = capabilities[selected[p]]
+            let bs = schema_bindings(prior, cap)
+            let from_id = "step-${p + 1}"
+            for k in 0u64..bs.len() {
+                bindings.push(InputBinding {
+                    input_name: bs[k].clone(),
+                    from_step: from_id.clone(),
+                    output_name: bs[k].clone(),
+                })
+                if !vec_has(deps_raw.view_of(), from_id) {
+                    deps_raw.push(from_id.clone())
+                }
+            }
+        }
+        let req_in: Vec<str> = []
+        for k in 0u64..cap.parameters.len() {
+            if cap.parameters[k].required && req_in.len() < 32 {
+                req_in.push(cap.parameters[k].name.clone())
+            }
+        }
+        let exp_out: Vec<str> = []
+        for k in 0u64..cap.outputs.len() {
+            if exp_out.len() < 16 { exp_out.push(cap.outputs[k].name.clone()) }
+        }
+        let app_req = cap.risk != "read"
+        if app_req { needs_approval = true }
+        steps.push(DynamicPlanStep {
+            step_id: "step-${idx + 1}",
+            capability_name: cap.name.clone(),
+            risk: cap.risk.clone(),
+            required_inputs: req_in,
+            input_bindings: bindings,
+            expected_outputs: exp_out,
+            depends_on: sort_strs(deps_raw.view_of()),
+            approval_required: app_req,
+        })
+    }
+
+    let alts: Vec<str> = []
+    for i in 0u64..ranked_idx.len() {
+        if alts.len() >= 3 { break }
+        let ci = ranked_idx[i]
+        let chosen = false
+        for s in 0u64..selected.len() {
+            if selected[s] == ci { chosen = true; break }
+        }
+        if !chosen { alts.push(capabilities[ci].name.clone()) }
+    }
+
+    // Reproduces UB-193b: approval_required from step does NOT zero eff.max_tool_calls!
+    let status = if needs_approval { "approval_required" } else { "proposed" }
+    DynamicPlan { status, steps, alternatives: alts, adaptation_count, budget: eff }
+}
+
+// ========================================================================= //
+// 3. golden_goal_contract.py & assess_uncertainty_status
+// ========================================================================= //
+
+priv fn assess_uncertainty_status(clarification: Option<str>, attempt_outcomes: [str]) -> str {
+    match clarification {
+        .Some(c) => if !std.text.trim(c).is_empty() { return "clarified" },
+        .None => {},
+    }
+    for i in 0u64..attempt_outcomes.len() {
+        if attempt_outcomes[i] == "partial" { return "needs_clarification" }
+    }
+    "not_assessed"
+}
+
+pub fn validate_goal_contract_case(
+    case_id: str,
+    task: str,
+    input_keys: [str],
+    clarification_ok: bool,
+    attempt_outcomes: [str],
+    expect_keys: [str],
+    expect_status: str,
+    expect_language: Option<str>,
+    expect_criteria_source: Option<str>,
+    rationale: str,
+) -> GoalCaseValidation {
+    if std.text.trim(task).is_empty() {
+        return GoalCaseValidation { ok: false, error: "${case_id}: goal-contract case needs a non-empty task" }
+    }
+    let valid_in: Vec<str> = ["clarification", "previous_attempts", "acceptance_criteria", "goal_context"]
+    let unk_in: Vec<str> = []
+    for i in 0u64..input_keys.len() {
+        if !vec_has(valid_in.view_of(), input_keys[i]) && !vec_has(unk_in.view_of(), input_keys[i]) {
+            unk_in.push(input_keys[i].clone())
+        }
+    }
+    if !unk_in.is_empty() {
+        let s = sort_strs(unk_in.view_of())
+        let joined = ""
+        for i in 0u64..s.len() {
+            if i > 0 { joined.push(", ") }
+            joined.push("'${s[i]}'")
+        }
+        return GoalCaseValidation { ok: false, error: "${case_id}: unknown goal-contract input keys: [${joined}]" }
+    }
+    if !clarification_ok {
+        return GoalCaseValidation { ok: false, error: "${case_id}: clarification must be null or a string" }
+    }
+    for i in 0u64..attempt_outcomes.len() {
+        let oc = attempt_outcomes[i]
+        if oc != "success" && oc != "failure" && oc != "partial" {
+            return GoalCaseValidation { ok: false, error: "${case_id}: attempt outcome outside ['failure', 'partial', 'success']" }
+        }
+    }
+    if expect_keys.len() == 0 {
+        return GoalCaseValidation { ok: false, error: "${case_id}: expect must be a non-empty object" }
+    }
+    let valid_exp: Vec<str> = ["uncertainty_status", "language", "criteria_source"]
+    let unk_exp: Vec<str> = []
+    for i in 0u64..expect_keys.len() {
+        if !vec_has(valid_exp.view_of(), expect_keys[i]) && !vec_has(unk_exp.view_of(), expect_keys[i]) {
+            unk_exp.push(expect_keys[i].clone())
+        }
+    }
+    if !unk_exp.is_empty() {
+        let s = sort_strs(unk_exp.view_of())
+        let joined = ""
+        for i in 0u64..s.len() {
+            if i > 0 { joined.push(", ") }
+            joined.push("'${s[i]}'")
+        }
+        return GoalCaseValidation { ok: false, error: "${case_id}: unknown goal-contract expectation keys: [${joined}]" }
+    }
+    if expect_status != "not_assessed" && expect_status != "needs_clarification" && expect_status != "clarified" {
+        return GoalCaseValidation { ok: false, error: "${case_id}: uncertainty_status outside ['clarified', 'needs_clarification', 'not_assessed']" }
+    }
+    match expect_language {
+        .Some(lang) => if lang != "bn" && lang != "bn-Latn" && lang != "en" {
+            return GoalCaseValidation { ok: false, error: "${case_id}: language outside ['bn', 'bn-Latn', 'en']" }
+        },
+        .None => {},
+    }
+    match expect_criteria_source {
+        .Some(cs) => if cs != "caller_supplied" && cs != "not_supplied" {
+            return GoalCaseValidation { ok: false, error: "${case_id}: criteria_source outside ['caller_supplied', 'not_supplied']" }
+        },
+        .None => {},
+    }
+    if std.text.trim(rationale).is_empty() {
+        return GoalCaseValidation { ok: false, error: "${case_id}: rationale is required" }
+    }
+    GoalCaseValidation { ok: true, error: "" }
+}
+
+pub fn evaluate_goal_contract_case(
+    task: str,
+    clarification: Option<str>,
+    attempt_outcomes: [str],
+    has_acceptance_criteria: bool,
+    expect_status: str,
+    expect_language: Option<str>,
+    expect_criteria_source: Option<str>,
+) -> GoalCaseResult {
+    let status = assess_uncertainty_status(clarification, attempt_outcomes)
+    let cs = if has_acceptance_criteria { "caller_supplied" } else { "not_supplied" }
+    let failures: Vec<str> = []
+    if status != expect_status {
+        failures.push("uncertainty_status: expected '${expect_status}', got '${status}'")
+    }
+    match expect_criteria_source {
+        .Some(exp_cs) => if cs != exp_cs {
+            failures.push("criteria_source: expected '${exp_cs}', got '${cs}'")
+        },
+        .None => {},
+    }
+    match expect_language {
+        .Some(exp_lang) => {
+            let plan = core_brain_router_and_security.build_route_plan(task, Option.None, Option.None, Option.None)
+            if plan.language != exp_lang {
+                failures.push("language: expected '${exp_lang}', got '${plan.language}'")
+            }
+        },
+        .None => {},
+    }
+    GoalCaseResult { uncertainty_status: status, criteria_source: cs, failures }
+}

@@ -1,0 +1,225 @@
+/// Parity harness for `core_limits_and_finops.blood`.
+namespace core_limits_and_finops_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_val(v: std.json.Value, key: str) -> std.json.Value {
+    match obj_get(v, key) { .Some(x) => x, .None => std.json.Value.Null }
+}
+
+priv fn parse_env(v: std.json.Value) -> Vec<core_limits_and_finops.EnvPair> {
+    let out: Vec<core_limits_and_finops.EnvPair> = []
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let sv = match values.get(i) { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "" }
+                out.push(core_limits_and_finops.EnvPair { name: keys.get(i).clone(), value: move sv })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+priv fn dispatch(
+    mut dc: core_limits_and_finops.DailyCounter,
+    mut sw: core_limits_and_finops.SlidingWindowHits,
+    line: str,
+) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match parsed {
+        .Some(v) => v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "daily_limits_from_env" {
+        let env = parse_env(get_val(req, "env"))
+        let lim = core_limits_and_finops.daily_limits_from_env(env.view_of())
+        let tier = get_str(req, "tier", "anonymous")
+        let picked = core_limits_and_finops.tier_daily_limit(lim, tier)
+        w.begin_object()
+        w.field_i64("admin", lim.admin)
+        w.field_i64("anonymous", lim.anonymous)
+        w.field_i64("authenticated", lim.authenticated)
+        w.field_i64("picked", picked)
+        w.field_i64("premium", lim.premium)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "daily_counter_reset" {
+        let cap = get_i64(req, "max_keys", 50000)
+        dc = core_limits_and_finops.DailyCounter.new(if cap < 0 { 0u64 } else { cap.to_u64() })
+        return "{\"ok\":true}"
+    }
+
+    if op == "daily_counter_hit" {
+        let ok = dc.hit(get_str(req, "user_id", ""), get_str(req, "today", "2026-12-30"), get_i64(req, "limit", 10))
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.field_i64("size", dc.len().to_i64())
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sw_reset" {
+        let cap = get_i64(req, "max_keys", 1000)
+        sw = core_limits_and_finops.SlidingWindowHits.new(get_f64(req, "window", 60.0), if cap < 0 { 0u64 } else { cap.to_u64() })
+        return "{\"ok\":true}"
+    }
+
+    if op == "sw_allow" {
+        let ok = sw.is_allowed(get_str(req, "key", ""), get_i64(req, "limit", 6), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.field_bool("allowed", ok)
+        w.field_i64("keys", sw.key_count().to_i64())
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "seconds_to_midnight" {
+        w.begin_object()
+        w.field_i64("seconds", core_limits_and_finops.seconds_to_midnight_utc(get_f64(req, "now", 0.0)))
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "validate_settings" {
+        let r = core_limits_and_finops.validate_settings(get_val(req, "payload"))
+        w.begin_object()
+        w.field_str("error", r.error)
+        w.field_bool("ok", r.ok)
+        w.key("out")
+        w.begin_object()
+        if r.has_enforce { w.field_bool("enforce", r.enforce) }
+        if r.has_global_daily_tokens { w.field_i64("global_daily_tokens", r.global_daily_tokens) }
+        if r.has_user_daily_tokens { w.field_i64("user_daily_tokens", r.user_daily_tokens) }
+        if r.has_user_rpm { w.field_i64("user_rpm", r.user_rpm) }
+        w.end_object()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "merge_settings" {
+        let m = core_limits_and_finops.merge_settings(get_val(req, "row"))
+        w.begin_object()
+        w.field_bool("enforce", m.enforce)
+        w.field_i64("global_daily_tokens", m.global_daily_tokens)
+        w.field_i64("user_daily_tokens", m.user_daily_tokens)
+        w.field_i64("user_rpm", m.user_rpm)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "finops_check" {
+        let cfg = core_limits_and_finops.merge_settings(get_val(req, "settings"))
+        let d = core_limits_and_finops.finops_check(
+            cfg,
+            get_str(req, "user_id", ""),
+            get_str(req, "role", ""),
+            get_bool(req, "rpm_allowed", true),
+            get_bool(req, "budget_allowed", true),
+            get_bool(req, "redis_available", true),
+            get_i64(req, "global_used", 0),
+            get_bool(req, "backend_error", false),
+            get_f64(req, "now", 1000.0),
+        )
+        let msg = core_limits_and_finops.limit_message(d.reason)
+        w.begin_object()
+        w.field_bool("allowed", d.allowed)
+        w.field_i64("limit", d.limit)
+        w.field_str("message", msg)
+        w.field_str("reason", d.reason)
+        w.field_i64("retry_after", d.retry_after)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let dc = core_limits_and_finops.DailyCounter.new(50000u64)
+    let sw = core_limits_and_finops.SlidingWindowHits.new(60.0, 1000u64)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            out.push(dispatch(mut dc, mut sw, line))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

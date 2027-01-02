@@ -1,0 +1,53 @@
+/// Unit tests for `core_limits_and_finops.blood` (Phase 3.4, UB-191).
+namespace core_limits_and_finops_tests
+
+test "daily_limits_from_env bounds overrides and reproduces UB-191a case-sensitive tier" {
+    let env: Vec<core_limits_and_finops.EnvPair> = [
+        core_limits_and_finops.EnvPair { name: "SUPREMEAI_TIER_DAILY_LIMIT_ANONYMOUS", value: "75" },
+        core_limits_and_finops.EnvPair { name: "SUPREMEAI_TIER_DAILY_LIMIT_PREMIUM", value: "0" },
+        core_limits_and_finops.EnvPair { name: "SUPREMEAI_TIER_DAILY_LIMIT_ADMIN", value: "10000001" },
+    ]
+    let lim = core_limits_and_finops.daily_limits_from_env(env.view_of())
+    assert lim.anonymous == 75
+    assert lim.premium == 5000
+    assert lim.admin == 999999
+    // UB-191a: uppercase "ADMIN" falls back to anonymous (75)
+    assert core_limits_and_finops.tier_daily_limit(lim, "ADMIN") == 75
+    assert core_limits_and_finops.tier_daily_limit(lim, "admin") == 999999
+}
+
+test "DailyCounter and SlidingWindowHits reproduce UB-191a pruning and limit=0 orphan key" {
+    let dc = core_limits_and_finops.DailyCounter.new(2u64)
+    assert dc.hit("u1", "2026-12-29", 5)
+    assert dc.hit("u2", "2026-12-30", 5)
+    assert dc.hit("u3", "2026-12-30", 5)
+    assert dc.len() == 3u64
+    // Now len (3) > max_keys (2): prunes 2026-12-29, keeps 2026-12-30
+    assert dc.hit("u4", "2026-12-30", 5)
+    assert dc.len() == 3u64
+
+    let sw = core_limits_and_finops.SlidingWindowHits.new(10.0, 2u64)
+    assert !sw.is_allowed("ghost", 0, 100.0)
+    // UB-191a: setdefault created orphan key before rejecting!
+    assert sw.key_count() == 1u64
+}
+
+test "finops_check reproduces UB-191b empty user_id bypass and fail-open on error" {
+    let cfg = core_limits_and_finops.FinopsSettings {
+        enforce: true, user_daily_tokens: 100, user_rpm: 5, global_daily_tokens: 1000,
+    }
+    // UB-191b: empty user_id bypasses even exhausted global_daily_tokens!
+    let d_empty = core_limits_and_finops.finops_check(cfg, "", "user", false, false, true, 9999, false, 100.0)
+    assert d_empty.allowed
+    // UB-191b: backend_error fails open!
+    let d_err = core_limits_and_finops.finops_check(cfg, "u1", "user", false, false, true, 9999, true, 100.0)
+    assert d_err.allowed
+    // Non-empty user rejected on rpm -> daily -> global in order
+    let d_rpm = core_limits_and_finops.finops_check(cfg, "u1", "user", false, false, true, 9999, false, 100.0)
+    assert !d_rpm.allowed && d_rpm.reason == "rate_limited" && d_rpm.retry_after == 60
+    // " admin " with whitespace NOT exempt, "ADMIN" exempt!
+    let d_ws = core_limits_and_finops.finops_check(cfg, "u1", " admin ", false, true, true, 0, false, 100.0)
+    assert !d_ws.allowed && d_ws.reason == "rate_limited"
+    let d_adm = core_limits_and_finops.finops_check(cfg, "u1", "ADMIN", false, false, true, 9999, false, 100.0)
+    assert d_adm.allowed
+}

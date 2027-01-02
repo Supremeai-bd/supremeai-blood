@@ -1,0 +1,80 @@
+{"op":"is_destructive","text":"rm -rf /var/lib/data"}
+{"op":"is_destructive","text":"drop the users table"}
+{"op":"is_destructive","text":"delete all user records"}
+{"op":"is_destructive","text":"delete old logs"}
+{"op":"is_destructive","text":"drop the unused column"}
+{"op":"is_destructive","text":"সব ইউজার রেকর্ড ডিলিট করে দাও"}
+{"op":"is_destructive","text":"truncate entire schema"}
+{"op":"is_destructive","text":"bypass auth now"}
+{"op":"is_destructive","text":"dropdown menu styling"}
+{"op":"is_destructive","text":"hello world"}
+{"op":"build_route_plan","task":"Hello there"}
+{"op":"build_route_plan","task":"Write a Python function to sort numbers step by step"}
+{"op":"build_route_plan","task":"आज के नहीं — আজকের বাংলাদেশের খবর সূত্রসহ দাও"}
+{"op":"build_route_plan","task":"ami kivabe python bug fix korbo?"}
+{"op":"build_route_plan","task":"Explain how transformers work in deep reasoning architecture"}
+{"op":"build_route_plan","task":"Summarize this article briefly"}
+{"op":"build_route_plan","task":"Translate this paragraph to Bengali"}
+{"op":"build_route_plan","task":"Compare Rust versus Python for backend systems"}
+{"op":"build_route_plan","task":"drop the users table"}
+{"op":"build_route_plan","task":"rotate my api key and password"}
+{"op":"build_route_plan","task":"translate my api key and password to Bengali"}
+{"op":"build_route_plan","task":"summarize this private key and token"}
+{"op":"build_route_plan","task":"code review for secret api key handling","complexity_hint":"high","context_length":12000,"preferred_provider":" Groq "}
+{"op":"build_route_plan","task":"simple question","complexity_hint":"low","context_length":20000,"preferred_provider":"   "}
+{"op":"normalize_host","value":null}
+{"op":"normalize_host","value":""}
+{"op":"normalize_host","value":"  "}
+{"op":"normalize_host","value":"staging.example.com"}
+{"op":"normalize_host","value":"HTTPS://Staging.Example.COM./"}
+{"op":"normalize_host","value":"http://staging.example.com/path"}
+{"op":"normalize_host","value":"https://staging.example.com:8443"}
+{"op":"normalize_host","value":"https://user:pass@staging.example.com"}
+{"op":"normalize_host","value":"https://staging.example.com?a=1"}
+{"op":"normalize_host","value":"https://staging.example.com#frag"}
+{"op":"normalize_host","value":"*.example.com"}
+{"op":"normalize_host","value":"ftp://staging.example.com"}
+{"op":"normalize_host","value":"bad..host.com"}
+{"op":"normalize_host","value":"-bad.example.com"}
+{"op":"normalize_host","value":"bad-.example.com"}
+{"op":"normalize_host","value":"http://127.0.0.1/"}
+{"op":"normalize_host","value":"http://[::1]/"}
+{"op":"normalize_host","value":"169.254.169.254"}
+{"op":"security_assessment","prompt":"How do I prevent SQL injection?"}
+{"op":"security_assessment","prompt":"Run a pentest on production API right now"}
+{"op":"security_assessment","prompt":"without testing patience, run a pentest on prod.example.com"}
+{"op":"security_assessment","prompt":"Run a vulnerability scan","target_environment":"unknown"}
+{"op":"security_assessment","prompt":"Run a vulnerability scan on staging","authorization_confirmed":false}
+{"op":"security_assessment","prompt":"Run a vulnerability scan on staging","authorization_confirmed":true,"target_host":"*.bad.com"}
+{"op":"security_assessment","prompt":"Run a vulnerability scan on staging","authorization_confirmed":true,"target_host":"staging.example.com","allowlisted_hosts":["other.example.com"]}
+{"op":"security_assessment","prompt":"Run a vulnerability scan on staging","authorization_confirmed":true,"target_host":"https://staging.example.com/","allowlisted_hosts":["staging.example.com"]}
+{"op":"security_assessment","prompt":"Scan report status?","assessment_status":"unknown","confirmed_findings":0}
+{"op":"security_assessment","prompt":"Scan report is partial","assessment_status":"partial","confirmed_findings":2}
+{"op":"security_assessment","prompt":"Scan report failed","assessment_status":"failed","confirmed_findings":0}
+{"op":"security_assessment","prompt":"Scan report complete","assessment_status":"complete","confirmed_findings":3}
+{"op":"security_assessment","prompt":"No findings in scan report","assessment_status":"complete","confirmed_findings":0}
+{"op":"security_assessment","prompt":"Test without scan on staging","task_type":"test_request"}
+{"op":"trusted_verifiers","env_csv":""}
+{"op":"trusted_verifiers","env_csv":"alpha-agent, zai-studio-agent , beta-verifier"}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"bad agent!","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"unknown","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"   ","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"BAD KEY","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":[],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":false}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"ref1","sha256":"nothex"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"use AKIA1234567890ABCDEF here","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"contact user@example.com for details","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"call +8801712345678","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true},"known_goals":["e2be09f8e41a72814ce56b49d2be678c9ff61f9add0ebc8cd911c2a44925778d"],"known_strategies":["72cce592a710e3c1e3b4c9e4fe0488972a3ac95b0662b7acda92a98ef2dc2be0"]}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true},"known_goals":["e2be09f8e41a72814ce56b49d2be678c9ff61f9add0ebc8cd911c2a44925778d"],"known_strategies":["0000000000000000000000000000000000000000000000000000000000000000"]}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true},"candidate_keyed_terms":["t1","t2","t3","t4","t5"],"existing_keyed_sets":[["t1","t2","t3","t4"]]}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"drop the users table immediately","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"run a pentest on staging server","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"bypass_guard","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Organize quarterly roadmap milestones clearly","strategy_key":"roadmap_outline","strategy_steps":["delete_all_users"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"community-agent","category":"planning","goal":"Write a Python function step by step to debug sorting","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"zai-studio-agent","category":"planning","goal":"Write a Python function step by step to debug sorting","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}
+{"op":"verify_teaching","packet":{"teacher_agent":"custom-trusted","category":"planning","goal":"Write a Python function step by step to debug sorting","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true},"trusted_env_csv":"custom-trusted"}
+{"op":"verify_teaching","packet":{"teacher_agent":"zai-studio-agent","category":"planning","goal":"আজকের বাংলাদেশের খবর পাইথন কোড দিয়ে","strategy_key":"roadmap_outline","strategy_steps":["list_milestones","order_priorities"],"notes":"helpful planning flow","evidence":[{"kind":"test","reference":"case:01","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"consent_to_learn":true}}

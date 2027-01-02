@@ -1,0 +1,71 @@
+/// Unit tests for `core_brain_router_and_security.blood` (Phase 3.1a, UB-192).
+namespace core_brain_router_and_security_tests
+
+test "build_route_plan reproduces UB-192a sensitive bypass on translate and destructive guard" {
+    let p_dest = core_brain_router_and_security.build_route_plan(
+        "drop the users table", Option.None, Option.None, Option.None,
+    )
+    assert p_dest.intent == "system_operation"
+    assert p_dest.security_boundary == "destructive"
+    assert p_dest.requires_confirmation
+    assert p_dest.budget.max_tool_calls == 0
+
+    // UB-192a: translate branch does NOT check _SENSITIVE_MARKERS!
+    let p_tr = core_brain_router_and_security.build_route_plan(
+        "translate my api key and password to Bengali", Option.None, Option.None, Option.None,
+    )
+    assert p_tr.intent == "translate"
+    assert p_tr.security_boundary == "none"
+    assert !p_tr.requires_confirmation
+}
+
+test "security_policy reproduces UB-192b negated test cue downgrade and loopback host" {
+    try {
+        let g = core_brain_router_and_security.BrainGuard.new()?
+        let empty: Vec<str> = []
+        // UB-192b: "without testing" disables active pentest cue even on production!
+        let d = g.evaluate_security_assessment(
+            "without testing patience, run a pentest on prod.example.com",
+            "guidance", "unknown", Option.None, false, "unknown", 0, empty.view_of(),
+        )
+        assert d.decision == "guidance_only"
+        // UB-192b: loopback IP accepted by normalize_target_host
+        assert core_brain_router_and_security.normalize_target_host(Option.Some("http://127.0.0.1/")) == Option.Some("127.0.0.1")
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "teaching_verifier 4-gate promotion and UB-192c independent dedup sets" {
+    try {
+        let g = core_brain_router_and_security.BrainGuard.new()?
+        let pkt = core_brain_router_and_security.TeachingPacket {
+            teacher_agent: "zai-studio-agent",
+            category: "planning",
+            goal: "Organize quarterly roadmap milestones clearly",
+            strategy_key: "roadmap_outline",
+            strategy_steps: ["list_milestones", "order_priorities"],
+            notes: "clean baseline gap",
+            evidence: [],
+            consent_to_learn: true,
+        }
+        let empty_s: Vec<str> = []
+        let empty_es: Vec<Vec<str>> = []
+        let ok = g.verify_teaching_packet(pkt, empty_s.view_of(), empty_s.view_of(), empty_s.view_of(), empty_es, "")
+        assert ok.status == "verified_live"
+        assert ok.gates.len() == 4
+        assert ok.gates_sha256 is .Some(_)
+
+        // UB-192c: independent sets treat known goal + independently known strategy as duplicate!
+        let gfp = match ok.goal_fingerprint { .Some(s) => s, .None => "" }
+        let sfp = match ok.strategy_fingerprint { .Some(s) => s, .None => "" }
+        let kg: Vec<str> = [gfp]
+        let ks: Vec<str> = [sfp]
+        let empty_es2: Vec<Vec<str>> = []
+        let dup = g.verify_teaching_packet(pkt, kg.view_of(), ks.view_of(), empty_s.view_of(), empty_es2, "")
+        assert dup.status == "rejected"
+        assert dup.gates[0].detail.contains("duplicate packet")
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}

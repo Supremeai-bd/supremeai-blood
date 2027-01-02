@@ -1,0 +1,77 @@
+/// Unit tests for `core_brain_planner_and_contracts.blood` (Phase 3.1b, UB-193).
+namespace core_brain_planner_and_contracts_tests
+
+test "validate_catalog_binding reproduces UB-193a revision 0 truthiness bug" {
+    let b0 = core_brain_planner_and_contracts.validate_catalog_binding(
+        Option.Some("tenant-1"), Option.Some(0), Option.None, 0u64,
+    )
+    assert b0.ok
+    let b1 = core_brain_planner_and_contracts.validate_catalog_binding(
+        Option.Some("tenant-1"), Option.Some(1), Option.None, 0u64,
+    )
+    assert !b1.ok && b1.error.contains("supplied together")
+}
+
+test "build_dynamic_plan chains producer->consumer and reproduces UB-193b dropped-attempt reset" {
+    let producer = core_brain_planner_and_contracts.DiscoveredCapability {
+        name: "fetch_invoice", domain: "billing", risk: "read",
+        summary: "fetch invoice record", description: "reads invoice pdf",
+        parameters: [],
+        outputs: [core_brain_planner_and_contracts.CapField {
+            name: "invoice_id", field_type: "string", required: true, description: "id",
+        }],
+    }
+    let consumer = core_brain_planner_and_contracts.DiscoveredCapability {
+        name: "void_invoice", domain: "billing", risk: "destructive",
+        summary: "void invoice record", description: "cancels invoice",
+        parameters: [core_brain_planner_and_contracts.CapField {
+            name: "invoice_id", field_type: "string", required: true, description: "id",
+        }],
+        outputs: [],
+    }
+    let bud = core_brain_planner_and_contracts.PlanBudget { max_steps: 3, max_tool_calls: 3, deadline_ms: 15000 }
+    // UB-193b: failed attempt for non-live capability is dropped, so adaptation_count stays 0!
+    let dropped_attempts: Vec<core_brain_planner_and_contracts.PreviousAttempt> = [
+        core_brain_planner_and_contracts.PreviousAttempt { capability_name: "removed_cap", outcome: "failure" },
+        core_brain_planner_and_contracts.PreviousAttempt { capability_name: "removed_cap", outcome: "failure" },
+    ]
+    let plan = core_brain_planner_and_contracts.build_dynamic_plan(
+        "fetch and void invoice record",
+        [producer, consumer],
+        bud,
+        false,
+        "none",
+        dropped_attempts,
+        0,
+        Option.None,
+        false,
+    )
+    assert plan.status == "approval_required"
+    assert plan.adaptation_count == 0
+    assert plan.steps.len() == 2
+    assert plan.steps[0].capability_name == "fetch_invoice"
+    assert plan.steps[1].capability_name == "void_invoice"
+    assert plan.steps[1].depends_on.len() == 1 && plan.steps[1].depends_on[0] == "step-1"
+    // UB-193b: destructive step sets approval_required WITHOUT zeroing max_tool_calls!
+    assert plan.budget.max_tool_calls == 3
+}
+
+test "assess_uncertainty_status language-independent round-trip" {
+    let part: Vec<str> = ["partial"]
+    let r1 = core_brain_planner_and_contracts.evaluate_goal_contract_case(
+        "Build staging plan", Option.None, part.view_of(), false,
+        "needs_clarification", Option.Some("en"), Option.Some("not_supplied"),
+    )
+    assert r1.uncertainty_status == "needs_clarification" && r1.failures.is_empty()
+    let r2 = core_brain_planner_and_contracts.evaluate_goal_contract_case(
+        "Build staging plan", Option.Some("confirm scope"), part.view_of(), true,
+        "clarified", Option.Some("en"), Option.Some("caller_supplied"),
+    )
+    assert r2.uncertainty_status == "clarified" && r2.failures.is_empty()
+    let ok: Vec<str> = ["success"]
+    let r3 = core_brain_planner_and_contracts.evaluate_goal_contract_case(
+        "Build staging plan", Option.None, ok.view_of(), false,
+        "not_assessed", Option.None, Option.None,
+    )
+    assert r3.uncertainty_status == "not_assessed" && r3.failures.is_empty()
+}

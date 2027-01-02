@@ -1,0 +1,366 @@
+/// Parity harness for `core_brain_planner_and_contracts.blood`.
+namespace core_brain_planner_and_contracts_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => Option.Some(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None, std.Overflow { .. } => Option.None },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn parse_fields(v: std.json.Value) -> Vec<core_brain_planner_and_contracts.CapField> {
+    let out: Vec<core_brain_planner_and_contracts.CapField> = []
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            for i in 0u64..n {
+                let fv = values.get(i)
+                out.push(core_brain_planner_and_contracts.CapField {
+                    name: keys.get(i).clone(),
+                    field_type: get_str(fv, "type", "string"),
+                    required: get_bool(fv, "required", false),
+                    description: get_str(fv, "description", ""),
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+priv fn parse_caps(v: std.json.Value) -> Vec<core_brain_planner_and_contracts.DiscoveredCapability> {
+    let out: Vec<core_brain_planner_and_contracts.DiscoveredCapability> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                let c = items.get(i)
+                let pv = match obj_get(c, "parameters") { .Some(x) => x, .None => std.json.Value.Null }
+                let ov = match obj_get(c, "outputs") { .Some(x) => x, .None => std.json.Value.Null }
+                out.push(core_brain_planner_and_contracts.DiscoveredCapability {
+                    name: get_str(c, "name", ""),
+                    domain: get_str(c, "domain", ""),
+                    risk: get_str(c, "risk", "read"),
+                    summary: get_str(c, "summary", ""),
+                    description: get_str(c, "description", ""),
+                    parameters: parse_fields(pv),
+                    outputs: parse_fields(ov),
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn parse_attempts(v: std.json.Value) -> Vec<core_brain_planner_and_contracts.PreviousAttempt> {
+    let out: Vec<core_brain_planner_and_contracts.PreviousAttempt> = []
+    match v {
+        .List { items } => {
+            for i in 0u64..items.len() {
+                let a = items.get(i)
+                out.push(core_brain_planner_and_contracts.PreviousAttempt {
+                    capability_name: get_str(a, "capability_name", ""),
+                    outcome: get_str(a, "outcome", ""),
+                })
+            }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+priv fn parse_budget(v: std.json.Value) -> core_brain_planner_and_contracts.PlanBudget {
+    core_brain_planner_and_contracts.PlanBudget {
+        max_steps: get_i64(v, "max_steps", 0),
+        max_tool_calls: get_i64(v, "max_tool_calls", 0),
+        deadline_ms: get_i64(v, "deadline_ms", 30000),
+    }
+}
+
+priv fn obj_keys(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    match v {
+        .Object { keys, .. } => {
+            for i in 0u64..keys.len() { out.push(keys.get(i).clone()) }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+    }
+    out
+}
+
+priv fn dispatch(line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match parsed {
+        .Some(v) => v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "catalog_binding" {
+        let caps = get_str_list(req, "capabilities")
+        let tid = get_opt_str(req, "tenant_id")
+        let rev = get_opt_i64(req, "catalog_revision")
+        let snap = get_opt_str(req, "snapshot_id")
+        let chk = core_brain_planner_and_contracts.validate_catalog_binding(
+            tid.clone(), rev, snap.clone(), caps.len(),
+        )
+        let disc = core_brain_planner_and_contracts.build_capability_discovery(
+            tid, rev, snap, caps,
+        )
+        w.begin_object()
+        w.field_bool("bind_ok", chk.ok)
+        w.field_str("bind_error", chk.error)
+        w.key("catalog_revision")
+        match disc.catalog_revision { .Some(r) => w.i64(r), .None => w.null() }
+        w.key("snapshot_id")
+        match disc.snapshot_id { .Some(s) => w.str(s), .None => w.null() }
+        w.field_str("status", disc.status)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "build_dynamic_plan" {
+        let caps_v = match obj_get(req, "capabilities") { .Some(x) => x, .None => std.json.Value.Null }
+        let att_v = match obj_get(req, "previous_attempts") { .Some(x) => x, .None => std.json.Value.Null }
+        let bud_v = match obj_get(req, "budget") { .Some(x) => x, .None => std.json.Value.Null }
+        let rem_opt: Option<core_brain_planner_and_contracts.PlanBudget> = match obj_get(req, "remaining_budget") {
+            .Some(rv) => match rv {
+                .Object { .. } => Option.Some(parse_budget(rv)),
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+            },
+            .None => Option.None,
+        }
+        let plan = core_brain_planner_and_contracts.build_dynamic_plan(
+            get_str(req, "goal", ""),
+            parse_caps(caps_v),
+            parse_budget(bud_v),
+            get_bool(req, "requires_confirmation", false),
+            get_str(req, "security_boundary", "none"),
+            parse_attempts(att_v),
+            get_i64(req, "prior_adaptation_count", 0),
+            rem_opt,
+            get_bool(req, "clarification_provided", false),
+        )
+        w.begin_object()
+        w.field_i64("adaptation_count", plan.adaptation_count)
+        w.key("alternatives")
+        w.begin_array()
+        for i in 0u64..plan.alternatives.len() { w.str(plan.alternatives[i]) }
+        w.end_array()
+        w.key("budget")
+        w.begin_object()
+        w.field_i64("deadline_ms", plan.budget.deadline_ms)
+        w.field_i64("max_steps", plan.budget.max_steps)
+        w.field_i64("max_tool_calls", plan.budget.max_tool_calls)
+        w.end_object()
+        w.field_str("status", plan.status)
+        w.key("steps")
+        w.begin_array()
+        for i in 0u64..plan.steps.len() {
+            let st = plan.steps[i]
+            w.begin_object()
+            w.field_bool("approval_required", st.approval_required)
+            w.field_str("capability_name", st.capability_name)
+            w.key("depends_on")
+            w.begin_array()
+            for j in 0u64..st.depends_on.len() { w.str(st.depends_on[j]) }
+            w.end_array()
+            w.key("expected_outputs")
+            w.begin_array()
+            for j in 0u64..st.expected_outputs.len() { w.str(st.expected_outputs[j]) }
+            w.end_array()
+            w.key("input_bindings")
+            w.begin_array()
+            for j in 0u64..st.input_bindings.len() {
+                w.begin_object()
+                w.field_str("from_step", st.input_bindings[j].from_step)
+                w.field_str("input_name", st.input_bindings[j].input_name)
+                w.field_str("output_name", st.input_bindings[j].output_name)
+                w.end_object()
+            }
+            w.end_array()
+            w.key("required_inputs")
+            w.begin_array()
+            for j in 0u64..st.required_inputs.len() { w.str(st.required_inputs[j]) }
+            w.end_array()
+            w.field_str("risk", st.risk)
+            w.field_str("step_id", st.step_id)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "goal_contract_case" {
+        let case_v = match obj_get(req, "case") { .Some(x) => x, .None => std.json.Value.Null }
+        let cid = get_str(case_v, "id", "<no-id>")
+        let task = get_str(case_v, "task", "")
+        let inp_v = match obj_get(case_v, "input") { .Some(x) => x, .None => std.json.Value.Null }
+        let exp_v = match obj_get(case_v, "expect") { .Some(x) => x, .None => std.json.Value.Null }
+        let in_keys = obj_keys(inp_v)
+        let exp_keys = obj_keys(exp_v)
+        let clar_ok = match obj_get(inp_v, "clarification") {
+            .None => true,
+            .Some(cv) => match cv { .Null | .Str { .. } => true, .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false },
+        }
+        let outcomes: Vec<str> = []
+        match obj_get(inp_v, "previous_attempts") {
+            .Some(av) => match av {
+                .List { items } => {
+                    for i in 0u64..items.len() {
+                        outcomes.push(get_str(items.get(i), "outcome", ""))
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let ac = get_str_list(inp_v, "acceptance_criteria")
+        let val = core_brain_planner_and_contracts.validate_goal_contract_case(
+            cid,
+            task,
+            in_keys.view_of(),
+            clar_ok,
+            outcomes.view_of(),
+            exp_keys.view_of(),
+            get_str(exp_v, "uncertainty_status", ""),
+            get_opt_str(exp_v, "language"),
+            get_opt_str(exp_v, "criteria_source"),
+            get_str(case_v, "rationale", ""),
+        )
+        w.begin_object()
+        w.field_str("validate_error", val.error)
+        w.field_bool("validate_ok", val.ok)
+        if val.ok {
+            let ev = core_brain_planner_and_contracts.evaluate_goal_contract_case(
+                task,
+                get_opt_str(inp_v, "clarification"),
+                outcomes.view_of(),
+                !ac.is_empty(),
+                get_str(exp_v, "uncertainty_status", ""),
+                get_opt_str(exp_v, "language"),
+                get_opt_str(exp_v, "criteria_source"),
+            )
+            w.field_str("criteria_source", ev.criteria_source)
+            w.key("failures")
+            w.begin_array()
+            for i in 0u64..ev.failures.len() { w.str(ev.failures[i]) }
+            w.end_array()
+            w.field_str("uncertainty_status", ev.uncertainty_status)
+        } else {
+            w.field_str("criteria_source", "")
+            w.key("failures")
+            w.begin_array()
+            w.end_array()
+            w.field_str("uncertainty_status", "")
+        }
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            out.push(dispatch(line))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}

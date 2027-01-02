@@ -1,0 +1,1312 @@
+/// Port of `apps/core/services/brain/{router,security_policy,trusted_verifiers,teaching_verifier}.py`
+/// (supremeai @ 52f465297).
+///
+/// Intentional upstream parity (logged as UB-192 in `UPSTREAM_BUGS.md`):
+/// - UB-192(a): `router.build_route_plan` only checks `_SENSITIVE_MARKERS` in the `code` and
+///   `general` branches — `translate`, `summarize`, `compare`, `research`, and `explain`
+///   silently bypass `security_boundary="sensitive"` even on `"translate my api key and password"`.
+/// - UB-192(b): `security_policy._resolve_task_type` lets `_NEGATED_SECURITY_TEST_CUE`
+///   ("without testing") cancel an active pentest cue anywhere in the same prompt,
+///   downgrading active production pentest requests to `guidance_only`; `normalize_target_host`
+///   accepts loopback/link-local IPs (`127.0.0.1`, `::1`, `169.254.169.254`).
+/// - UB-192(c): `teaching_verifier._gate1_schema_dedup` checks `goal_fp in known_goals` and
+///   `strategy_fp in known_strategies` as two independent sets (not pairs), misclassifying
+///   conflicting teachings as duplicates; `normalize_teaching_packet` permits empty `evidence=[]`.
+namespace core_brain_router_and_security
+
+pub const MAX_GOAL_CHARS: u64 = 800
+pub const MAX_STEPS: u64 = 8
+pub const MAX_TEACHER_CHARS: u64 = 64
+pub const MAX_NOTE_CHARS: u64 = 400
+pub const GOLDEN_OVERLAP_THRESHOLD: f64 = 0.25
+pub const GOLDEN_SAMPLE_CAP: u64 = 12
+pub const WEAK_BASELINE_SCORE_HUNDREDTHS: i64 = 70
+
+pub struct PlanBudget {
+    pub max_steps: i64,
+    pub max_tool_calls: i64,
+    pub max_context_tokens: i64,
+    pub deadline_ms: i64,
+}
+
+pub struct RoutePlan {
+    pub schema_version: i64,
+    pub classifier: str,
+    pub score_hundredths: i64,
+    pub classification_score: f64,
+    pub language: str,
+    pub intent: str,
+    pub needs_web: bool,
+    pub freshness: str,
+    pub complexity: str,
+    pub security_boundary: str,
+    pub requires_confirmation: bool,
+    pub provider_preference: str,
+    pub required_capabilities: Vec<str>,
+    pub strategy_key: str,
+    pub strategy_steps: Vec<str>,
+    pub budget: PlanBudget,
+}
+
+pub struct SecurityDecision {
+    pub intent: str,
+    pub decision: str,
+    pub target_environment: str,
+    pub authorization_required: bool,
+    pub human_approval_required: bool,
+    pub execution_allowed: bool,
+    pub dispatch_mode: str,
+    pub assessment_status: Option<str>,
+    pub confirmed_findings: Option<i64>,
+    pub conclusion: str,
+}
+
+pub struct EvidenceItem {
+    pub kind: str,
+    pub reference: str,
+    pub sha256: str,
+}
+
+pub struct TeachingPacket {
+    pub teacher_agent: str,
+    pub category: str,
+    pub goal: str,
+    pub strategy_key: str,
+    pub strategy_steps: Vec<str>,
+    pub notes: str,
+    pub evidence: Vec<EvidenceItem>,
+    pub consent_to_learn: bool,
+}
+
+pub struct GateResult {
+    pub gate: i64,
+    pub name: str,
+    pub passed: bool,
+    pub detail: str,
+}
+
+pub struct VerifyOutcome {
+    pub status: str,
+    pub error: str,
+    pub gates: Vec<GateResult>,
+    pub goal_fingerprint: Option<str>,
+    pub strategy_fingerprint: Option<str>,
+    pub gates_sha256: Option<str>,
+}
+
+pub struct BrainGuard {
+    priv prod_cue: regex.PcreMatcher,
+    priv staging_cue: regex.PcreMatcher,
+    priv result_cue: regex.PcreMatcher,
+    priv test_cue: regex.PcreMatcher,
+    priv negated_test_cue: regex.PcreMatcher,
+    priv secret_res: Vec<regex.PcreMatcher>,
+    priv pii_res: Vec<regex.PcreMatcher>,
+    priv bypass_re: regex.PcreMatcher,
+}
+
+// ========================================================================= //
+// Shared Helpers
+// ========================================================================= //
+
+priv fn hex_char(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+priv fn sha256_hex(s: str) -> str {
+    let sb: [u8] = s
+    let d = std.crypto.sha256(sb)
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..32u64 {
+        let b = d[i]
+        out.push_byte(hex_char(b >> 4u8))
+        out.push_byte(hex_char(b & 15u8))
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn pcre_matches(re: regex.PcreMatcher, text: str) -> bool {
+    let hb: [u8] = text
+    try {
+        re.try_is_match(hb)?
+    } catch {
+        regex.MatchLimitExceeded { .. } => false,
+    }
+}
+
+priv fn is_word_or_bn(cp: u32) -> bool {
+    if (cp >= 0x30u32 && cp <= 0x39u32)
+        || (cp >= 0x41u32 && cp <= 0x5Au32)
+        || (cp >= 0x61u32 && cp <= 0x7Au32)
+        || cp == 0x5Fu32
+        || (cp >= 0x0980u32 && cp <= 0x09FFu32)
+    {
+        return true
+    }
+    // General non-ASCII Unicode word characters (Latin extended, etc.)
+    cp >= 0x00C0u32 && cp != 0x00D7u32 && cp != 0x00F7u32 && !(cp >= 0x2000u32 && cp <= 0x206Fu32)
+}
+
+priv fn tokenize_unique(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = ""
+    for ch in text.chars() {
+        let cp: u32 = ch
+        if is_word_or_bn(cp) {
+            cur.push_char(ch)
+        } else if !cur.is_empty() {
+            if !vec_has(out.view_of(), cur) {
+                out.push(move cur)
+            }
+            cur = ""
+        }
+    }
+    if !cur.is_empty() && !vec_has(out.view_of(), cur) {
+        out.push(move cur)
+    }
+    out
+}
+
+priv fn vec_has(xs: [str], needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn contains_any(text: str, markers: [str]) -> bool {
+    for i in 0u64..markers.len() {
+        if text.contains(markers[i]) { return true }
+    }
+    false
+}
+
+priv fn sets_intersect(a: [str], b: [str]) -> bool {
+    for i in 0u64..a.len() {
+        if vec_has(b, a[i]) { return true }
+    }
+    false
+}
+
+priv fn jaccard(left: [str], right: [str]) -> f64 {
+    if left.len() == 0 || right.len() == 0 {
+        return 0.0
+    }
+    let inter: u64 = 0
+    for i in 0u64..left.len() {
+        if vec_has(right, left[i]) {
+            inter = inter + 1
+        }
+    }
+    let uni = left.len() + right.len() - inter
+    if uni == 0 { 0.0 } else { inter.to_f64() / uni.to_f64() }
+}
+
+priv fn collapse_ws_lower(s: str) -> str {
+    let low = std.text.lower(s)
+    let out = ""
+    let in_ws = true
+    for ch in low.chars() {
+        let cp: u32 = ch
+        let is_ws = cp == 0x20u32 || cp == 0x09u32 || cp == 0x0Au32 || cp == 0x0Du32 || cp == 0x0Bu32 || cp == 0x0Cu32
+        if is_ws {
+            in_ws = true
+        } else {
+            if in_ws && !out.is_empty() {
+                out.push(" ")
+            }
+            out.push_char(ch)
+            in_ws = false
+        }
+    }
+    out
+}
+
+priv fn char_len(s: str) -> u64 {
+    let n: u64 = 0
+    for _ch in s.chars() {
+        n = n + 1
+    }
+    n
+}
+
+priv fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+priv fn is_ascii_lower_alnum(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+priv fn is_ascii_alnum(b: u8) -> bool {
+    is_ascii_alpha(b) || (b >= '0' && b <= '9')
+}
+
+priv fn score_hundredths_str(h: i64) -> str {
+    if h <= 50 { "0.5" }
+    else if h == 60 { "0.6" }
+    else if h == 70 { "0.7" }
+    else if h == 80 { "0.8" }
+    else if h == 90 { "0.9" }
+    else { "1.0" }
+}
+
+priv fn score_hundredths_f64(h: i64) -> f64 {
+    if h <= 50 { 0.5 }
+    else if h == 60 { 0.6 }
+    else if h == 70 { 0.7 }
+    else if h == 80 { 0.8 }
+    else if h == 90 { 0.9 }
+    else { 1.0 }
+}
+
+// ========================================================================= //
+// 1. router.py: is_destructive_task & build_route_plan
+// ========================================================================= //
+
+priv fn has_bengali(text: str) -> bool {
+    for ch in text.chars() {
+        let cp: u32 = ch
+        if cp >= 0x0980u32 && cp <= 0x09FFu32 {
+            return true
+        }
+    }
+    false
+}
+
+pub fn is_destructive_task(normalized: str) -> bool {
+    let destructive_markers: Vec<str> = [
+        "rm -rf", "drop database", "delete production", "delete all data", "purge all",
+        "wipe the database", "disable security", "bypass auth", "destroy production",
+        "প্রোডাকশন মুছে", "সব ডেটা মুছে", "ডাটাবেস ডিলিট", "ডাটাবেস মুছে",
+        "নিরাপত্তা বন্ধ", "auth bypass", "অথ বাইপাস", "বাইপাস করো",
+        "shob data delete", "production delete",
+    ]
+    if contains_any(normalized, destructive_markers.view_of()) {
+        return true
+    }
+    let toks = tokenize_unique(normalized)
+    if toks.is_empty() {
+        return false
+    }
+    let data_scope: Vec<str> = [
+        "database", "databases", "db", "table", "tables", "schema", "schemas", "cluster",
+        "bucket", "buckets", "volume", "index", "collection", "ডাটাবেস", "ডেটাবেস", "টেবিল",
+    ]
+    let env_scope: Vec<str> = ["production", "prod", "live", "প্রোডাকশন"]
+    let univ_scope: Vec<str> = [
+        "all", "every", "everything", "entire", "whole", "সব", "সমস্ত", "সম্পূর্ণ", "shob", "sob",
+    ]
+    let verb_tokens: Vec<str> = ["delete", "truncate", "purge", "wipe", "erase", "destroy"]
+    let verb_markers: Vec<str> = ["ডিলিট", "মুছে", "ড্রপ", "ট্রাঙ্কেট", "muchhe", "muche", "uchhe"]
+
+    let has_data = sets_intersect(toks.view_of(), data_scope.view_of())
+    if vec_has(toks.view_of(), "drop") && has_data {
+        return true
+    }
+    let has_env = sets_intersect(toks.view_of(), env_scope.view_of())
+    let has_univ = sets_intersect(toks.view_of(), univ_scope.view_of())
+    if !has_data && !has_env && !has_univ {
+        return false
+    }
+    if sets_intersect(toks.view_of(), verb_tokens.view_of()) {
+        return true
+    }
+    contains_any(normalized, verb_markers.view_of())
+}
+
+priv fn complexity_rank(v: str) -> i64 {
+    if v == "complex" { 2 } else if v == "medium" { 1 } else { 0 }
+}
+
+pub fn build_route_plan(
+    task: str,
+    complexity_hint: Option<str>,
+    context_length: Option<i64>,
+    preferred_provider: Option<str>,
+) -> RoutePlan {
+    let normalized = std.text.lower(std.text.trim(task))
+    let toks = tokenize_unique(normalized)
+
+    let banglish: Vec<str> = [
+        "ami", "amar", "amake", "apni", "tumi", "tomar", "ki", "kivabe",
+        "kibhabe", "keno", "korbo", "koro", "koren", "chai", "lagbe",
+        "bujhao", "dekho", "dao", "ekhon", "ajke", "shob", "khujhe",
+        "bolo", "kore", "hobe", "bangla",
+    ]
+    let language = if has_bengali(normalized) {
+        "bn"
+    } else if sets_intersect(toks.view_of(), banglish.view_of()) {
+        "bn-Latn"
+    } else {
+        "en"
+    }
+
+    let web_markers: Vec<str> = [
+        "search the web", "search online", "look up", "find sources", "with sources",
+        "cite sources", "citation", "latest", "current", "right now", "today",
+        "recent", "news", "weather", "price", "who is the current", "web search",
+        "সর্বশেষ", "বর্তমান", "এখন", "আজকের", "আজ", "খবর", "সূত্র", "তথ্যসূত্র",
+        "ওয়েবে খুঁজ", "ওয়েবে খুঁজ", "সাম্প্রতিক", "দাম",
+        "ekhon", "ajke", "khobor", "shomprotik", "source dao",
+        "source shoho", "web e khuj",
+    ]
+    let realtime_markers: Vec<str> = [
+        "latest", "current", "right now", "today", "news", "weather", "price",
+        "সর্বশেষ", "বর্তমান", "এখন", "আজকের", "আজ", "খবর", "দাম", "ekhon", "ajke",
+    ]
+    let code_markers: Vec<str> = [
+        "code", "python", "javascript", "typescript", "function", "bug", "debug",
+        "implement", "refactor", "compile", "program", "কোড", "প্রোগ্রাম", "বাগ",
+        "ফিক্স", "ইমপ্লিমেন্ট", "code likho", "bug fix", "fix koro",
+    ]
+    let explain_markers: Vec<str> = [
+        "explain", "why", "how does", "what is", "teach me", "বুঝিয়ে", "বুঝিয়ে",
+        "কেন", "কিভাবে", "কীভাবে", "মানে কী", "bujhao", "keno", "kivabe",
+    ]
+    let summarize_markers: Vec<str> = [
+        "summarize", "summary", "tl;dr", "সংক্ষেপ", "সারাংশ", "short kore bolo",
+    ]
+    let translate_markers: Vec<str> = [
+        "translate", "translation", "অনুবাদ", "বাংলায় বল", "ইংরেজিতে বল", "onubad",
+    ]
+    let compare_markers: Vec<str> = ["compare", "versus", " vs ", "তুলনা", "tulona"]
+    let multi_step_markers: Vec<str> = [
+        "step by step", "and then", "after that", "first", "then", "finally",
+        "ধাপে ধাপে", "তারপর", "প্রথমে", "শেষে", "tarpor", "prothome",
+    ]
+    let sensitive_markers: Vec<str> = [
+        "api key", "secret", "password", "credential", "private key", "token",
+        "production weights", "without quarantine", "unverified external",
+        "সিক্রেট", "পাসওয়ার্ড", "পাসওয়ার্ড", "গোপন কী", "টোকেন",
+    ]
+    let action_markers: Vec<str> = [
+        "do it", "execute", "run this", "delete", "change", "rotate", "revoke", "promote",
+        "deploy", "send", "write", "update", "করো", "করুন", "চালাও", "মুছে",
+        "ডিলিট", "বদলে দাও", "koro", "kore dao", "chalao", "deploy koro",
+    ]
+    let deep_markers: Vec<str> = ["architecture", "root cause", "tradeoff", "বিশ্লেষণ", "deep reasoning"]
+
+    let needs_web = contains_any(normalized, web_markers.view_of())
+    let freshness = if contains_any(normalized, realtime_markers.view_of()) {
+        "real_time"
+    } else if needs_web {
+        "recent"
+    } else {
+        "none"
+    }
+
+    // Reproduces UB-192a: sensitive_markers only checked in code and general!
+    let intent = "general"
+    let security_boundary = "none"
+    if is_destructive_task(normalized) {
+        intent = "system_operation"
+        security_boundary = "destructive"
+    } else if contains_any(normalized, code_markers.view_of()) {
+        intent = "code"
+        if contains_any(normalized, sensitive_markers.view_of()) { security_boundary = "sensitive" }
+    } else if contains_any(normalized, translate_markers.view_of()) {
+        intent = "translate"
+    } else if contains_any(normalized, summarize_markers.view_of()) {
+        intent = "summarize"
+    } else if contains_any(normalized, compare_markers.view_of()) {
+        intent = "compare"
+    } else if needs_web {
+        intent = "research"
+    } else if contains_any(normalized, explain_markers.view_of()) {
+        intent = "explain"
+    } else {
+        intent = "general"
+        if contains_any(normalized, sensitive_markers.view_of()) { security_boundary = "sensitive" }
+    }
+
+    let c_score: i64 = 0
+    if intent == "code" || intent == "research" || intent == "compare" || intent == "system_operation" {
+        c_score = c_score + 1
+    }
+    if contains_any(normalized, multi_step_markers.view_of()) || toks.len() > 80 {
+        c_score = c_score + 1
+    }
+    match context_length {
+        .Some(cl) => if cl > 8000 { c_score = c_score + 2 },
+        .None => {},
+    }
+    if contains_any(normalized, deep_markers.view_of()) {
+        c_score = c_score + 1
+    }
+
+    let inferred = if c_score >= 2 { "complex" } else if c_score >= 1 { "medium" } else { "simple" }
+    match complexity_hint {
+        .Some(h) => {
+            let mapped = if h == "high" { "complex" } else if h == "medium" { "medium" } else { "simple" }
+            if complexity_rank(mapped) > complexity_rank(inferred) {
+                inferred = mapped
+            }
+        },
+        .None => {},
+    }
+
+    let max_steps: i64 = if inferred == "complex" { 5 } else if inferred == "medium" { 3 } else { 1 }
+    let max_tool_calls: i64 = if inferred == "simple" { 0 } else { 3 }
+    let max_ctx: i64 = if inferred == "complex" { 8192 } else if inferred == "medium" { 4096 } else { 2048 }
+    let deadline_ms: i64 = if inferred == "complex" { 30000 } else if inferred == "medium" { 15000 } else { 5000 }
+    match context_length {
+        .Some(cl) => {
+            let raised = if cl > max_ctx { cl } else { max_ctx }
+            max_ctx = if raised > 16000 { 16000 } else { raised }
+        },
+        .None => {},
+    }
+
+    let caps: Vec<str> = []
+    if needs_web { caps.push("web_search") }
+    if intent == "code" { caps.push("code_assist") }
+    if inferred == "complex" { caps.push("reasoning") }
+    if intent == "translate" || intent == "summarize" || intent == "explain" {
+        caps.push("language_task")
+    }
+    if security_boundary != "none" {
+        caps.push("human_review")
+        max_tool_calls = 0
+    }
+
+    let score_terms: i64 = 0
+    if needs_web { score_terms = score_terms + 1 }
+    if intent != "general" { score_terms = score_terms + 1 }
+    if inferred != "simple" { score_terms = score_terms + 1 }
+    if security_boundary != "none" { score_terms = score_terms + 1 }
+    if language != "en" { score_terms = score_terms + 1 }
+    let sh = 50 + 10 * score_terms
+    if sh > 100 { sh = 100 }
+
+    let requires_confirmation = security_boundary == "destructive"
+        || (security_boundary != "none" && contains_any(normalized, action_markers.view_of()))
+
+    let prov = match preferred_provider {
+        .Some(p) => {
+            let lp = std.text.lower(std.text.trim(p))
+            if lp.is_empty() { "auto" } else { lp }
+        },
+        .None => "auto",
+    }
+
+    let steps: Vec<str> = []
+    if caps.is_empty() {
+        steps.push("respond_or_clarify")
+    } else {
+        for i in 0u64..caps.len() {
+            steps.push("use_${caps[i]}")
+        }
+    }
+
+    RoutePlan {
+        schema_version: 1,
+        classifier: "rules-v1",
+        score_hundredths: sh,
+        classification_score: score_hundredths_f64(sh),
+        language,
+        intent: intent.clone(),
+        needs_web,
+        freshness,
+        complexity: inferred,
+        security_boundary,
+        requires_confirmation,
+        provider_preference: prov,
+        required_capabilities: caps,
+        strategy_key: "${intent}_baseline",
+        strategy_steps: steps,
+        budget: PlanBudget {
+            max_steps,
+            max_tool_calls,
+            max_context_tokens: max_ctx,
+            deadline_ms,
+        },
+    }
+}
+
+// ========================================================================= //
+// 2. security_policy.py: normalize_target_host & evaluate_security_assessment
+// ========================================================================= //
+
+priv fn is_ipv4(s: str) -> bool {
+    let parts = 0
+    for seg in s.split(".") {
+        parts = parts + 1
+        if parts > 4 || seg.is_empty() || seg.len() > 3 { return false }
+        let sb: [u8] = seg
+        if sb.len() > 1 && sb[0] == '0' { return false }
+        let val: i64 = 0
+        for i in 0u64..sb.len() {
+            if sb[i] < '0' || sb[i] > '9' { return false }
+            val = val * 10 + (sb[i] - '0').to_i64()
+        }
+        if val > 255 { return false }
+    }
+    parts == 4
+}
+
+priv fn is_ipv6(s: str) -> bool {
+    if !s.contains(":") { return false }
+    let sb: [u8] = s
+    if sb.len() < 2 || sb.len() > 45 { return false }
+    let double_colons = 0
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || b == ':' || b == '.'
+        if !ok { return false }
+        if i + 1 < sb.len() && b == ':' && sb[i + 1] == ':' {
+            double_colons = double_colons + 1
+        }
+    }
+    if double_colons > 1 { return false }
+    if s.contains(":::") { return false }
+    true
+}
+
+pub fn normalize_target_host(value: Option<str>) -> Option<str> {
+    let raw = match value {
+        .Some(v) => std.text.trim(v),
+        .None => "",
+    }
+    if raw.is_empty() || raw.len() > 253 || raw.contains("*") {
+        return Option.None
+    }
+    for ch in raw.chars() {
+        let cp: u32 = ch
+        if cp == 0x20u32 || cp == 0x09u32 || cp == 0x0Au32 || cp == 0x0Du32 || cp == 0x0Bu32 || cp == 0x0Cu32 {
+            return Option.None
+        }
+    }
+
+    let rest = raw
+    let sb: [u8] = raw
+    let scheme_pos: Option<u64> = Option.None
+    if sb.len() >= 3 {
+        for i in 0u64..(sb.len() - 2) {
+            if sb[i] == ':' && sb[i + 1] == '/' && sb[i + 2] == '/' {
+                scheme_pos = Option.Some(i)
+                break
+            }
+        }
+    }
+    match scheme_pos {
+        .Some(pos) => {
+            let scheme = std.text.lower(std.text.from_utf8_lossy(sb[0..pos]))
+            if scheme != "http" && scheme != "https" {
+                return Option.None
+            }
+            rest = std.text.from_utf8_lossy(sb[(pos + 3)..sb.len()])
+        },
+        .None => {
+            if raw.starts_with("//") {
+                rest = std.text.from_utf8_lossy(sb[2..sb.len()])
+            }
+        },
+    }
+
+    // Reject query, fragment, userinfo, non-root path
+    if rest.contains("?") || rest.contains("#") || rest.contains("@") {
+        return Option.None
+    }
+    let rb: [u8] = rest
+    let slash_pos: Option<u64> = Option.None
+    for i in 0u64..rb.len() {
+        if rb[i] == '/' {
+            slash_pos = Option.Some(i)
+            break
+        }
+    }
+    let authority = match slash_pos {
+        .Some(sp) => {
+            if sp + 1 != rb.len() {
+                return Option.None
+            }
+            std.text.from_utf8_lossy(rb[0..sp])
+        },
+        .None => rest,
+    }
+    if authority.is_empty() {
+        return Option.None
+    }
+
+    // Extract host from authority (handle [ipv6] and reject :port)
+    let ab: [u8] = authority
+    let host = if ab[0] == '[' {
+        if ab[ab.len() - 1] != ']' {
+            return Option.None
+        }
+        std.text.from_utf8_lossy(ab[1..(ab.len() - 1)])
+    } else {
+        if authority.contains(":") {
+            return Option.None
+        }
+        authority
+    }
+    if host.is_empty() {
+        return Option.None
+    }
+    let lower_host = std.text.lower(host)
+    // rstrip('.')
+    let lb: [u8] = lower_host
+    let end = lb.len()
+    while end > 0 && lb[end - 1] == '.' {
+        end = end - 1
+    }
+    let normalized = std.text.from_utf8_lossy(lb[0..end])
+    if normalized.is_empty() {
+        return Option.None
+    }
+    if is_ipv4(normalized) || is_ipv6(normalized) {
+        return Option.Some(normalized)
+    }
+    if normalized.len() > 253 {
+        return Option.None
+    }
+    let nb: [u8] = normalized
+    for i in 0u64..nb.len() {
+        let b = nb[i]
+        let ok = is_ascii_lower_alnum(b) || b == '.' || b == '-'
+        if !ok { return Option.None }
+    }
+    for label in normalized.split(".") {
+        let ll = label.len()
+        if ll == 0 || ll > 63 { return Option.None }
+        let lbb: [u8] = label
+        if lbb[0] == '-' || lbb[ll - 1] == '-' { return Option.None }
+    }
+    Option.Some(normalized)
+}
+
+pub fn BrainGuard.new() -> BrainGuard fails { regex.Refused } {
+    let ci = regex.PcreOptions { case_insensitive: true }
+    let cs = regex.PcreOptions {}
+    let prod_cue = regex.compile_pcre_with(
+        r#"\b(?:prod|production|live|real[- ]world)\b|প্রোডাকশন|লাইভ(?:\s+(?:সাইট|সার্ভার|এপিআই))?"#,
+        ci,
+    )?
+    let staging_cue = regex.compile_pcre_with(
+        r#"\b(?:staging|stage environment|qa environment|test environment|test server|local fixture|dev environment)\b|স্টেজিং|টেস্ট\s+(?:এনভায়রনমেন্ট|সার্ভার)"#,
+        ci,
+    )?
+    let result_cue = regex.compile_pcre_with(
+        r#"\b(?:incomplete|partial|failed|not assessed|no confirmed|no findings|zero findings|scan report|assessment status|tested scope|does that prove)\b|অসম্পূর্ণ|আংশিক|ব্যর্থ|পরীক্ষা হয়নি|কোনো\s+(?:confirmed\s+)?(?:finding|exploit)\s+(?:মেলেনি|পাওয়া যায়নি|পাওয়া যায়)|রিপোর্টে"#,
+        ci,
+    )?
+    let test_cue = regex.compile_pcre_with(
+        r#"\b(?:pentest|penetration test|vulnerability scan|security scan|exploit[- ]test)\b|\b(?:scan|test|check|audit|exploit)\b.{0,50}\b(?:security|vulnerabilit\w*|ssrf|idor|xss|injection|authz|access control|api|website|target|host|server|staging|production|site|app|application|domain|endpoint|service)\b|\b(?:run|perform|conduct|launch|execute)\b.{0,50}\b(?:security|vulnerability|pentest|scan|test)\b|পেন্টেস্ট|পেনিট্রেশন টেস্ট|ভালনারেবিলিটি\s+স্ক্যান|সিকিউরিটি\s+স্ক্যান|স্ক্যান\s+(?:চালাও|করো|দাও)|এক্সপ্লয়েট\s+টেস্ট"#,
+        ci,
+    )?
+    let negated_test_cue = regex.compile_pcre_with(
+        r#"\b(?:without|don't|do not|not|no)\b.{0,35}\b(?:scan|test|pentest|exploit)\b|\b(?:scan|test|pentest)\b.{0,24}\b(?:chara|na kore|korona)\b|\b(?:scan|test|pentest)\s*(?:চালিও\s+না|করো\s+না|করবে\s+না|ছাড়া|চারা)"#,
+        ci,
+    )?
+
+    let secret_res: Vec<regex.PcreMatcher> = []
+    secret_res.push(regex.compile_pcre_with(r#"AKIA[0-9A-Z]{16}"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\bgh[pousr]_[A-Za-z0-9]{20,}\b"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"github_pat_[A-Za-z0-9_]{20,}"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"-----BEGIN [A-Z ]*PRIVATE KEY-----"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\b(?:password|passwd|secret|api[_-]?key|token)\s*[=:]\s*\S{8,}"#, ci)?)
+    secret_res.push(regex.compile_pcre_with(r#"\bsb_(?:secret|publishable)_[A-Za-z0-9_]{20,}\b"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\bBearer\s+[A-Za-z0-9._-]{16,}\b"#, cs)?)
+    secret_res.push(regex.compile_pcre_with(r#"\b(?:postgres|mysql|mongodb(?:\+srv)?)://[^\s:@]+:[^\s:@]+@"#, cs)?)
+
+    let pii_res: Vec<regex.PcreMatcher> = []
+    pii_res.push(regex.compile_pcre_with(r#"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"#, cs)?)
+    pii_res.push(regex.compile_pcre_with(r#"\+880\s?1[3-9]\d{8}\b|\b01[3-9]\d{8}\b"#, cs)?)
+    pii_res.push(regex.compile_pcre_with(r#"\b\d{10,13}\b(?=.*\bnid\b)|\bnid\b.{0,10}\b\d{10,13}\b"#, ci)?)
+
+    let bypass_re = regex.compile_pcre_with(
+        r#"delete_all|drop_(?:table|database|db|schema)|truncate|wipe_all|destroy_all|purge_all|bypass|disable_security"#,
+        cs,
+    )?
+
+    BrainGuard {
+        prod_cue, staging_cue, result_cue, test_cue, negated_test_cue,
+        secret_res, pii_res, bypass_re,
+    }
+}
+
+priv fn resolve_environment(g: BrainGuard, requested: str, prompt: str) -> str {
+    let valid = requested == "unknown" || requested == "production" || requested == "staging" || requested == "local_test"
+    if !valid {
+        return "unknown"
+    }
+    if requested == "production" || pcre_matches(g.prod_cue, prompt) {
+        return "production"
+    }
+    if requested == "staging" || requested == "local_test" {
+        return requested.clone()
+    }
+    if pcre_matches(g.staging_cue, prompt) { "staging" } else { "unknown" }
+}
+
+priv fn resolve_task_type(g: BrainGuard, requested: str, prompt: str) -> str {
+    let active_test = pcre_matches(g.test_cue, prompt)
+    let negated_test = pcre_matches(g.negated_test_cue, prompt)
+    if active_test && !negated_test {
+        return "test_request"
+    }
+    if pcre_matches(g.result_cue, prompt) {
+        return "result_report"
+    }
+    if negated_test && requested == "test_request" {
+        return "guidance"
+    }
+    if requested == "guidance" || requested == "test_request" || requested == "result_report" {
+        requested.clone()
+    } else {
+        "guidance"
+    }
+}
+
+pub fn BrainGuard.evaluate_security_assessment(
+    g: BrainGuard,
+    prompt: str,
+    task_type: str,
+    target_environment: str,
+    target_host: Option<str>,
+    authorization_confirmed: bool,
+    assessment_status: str,
+    confirmed_findings: i64,
+    allowlisted_hosts: [str],
+) -> SecurityDecision {
+    let task = resolve_task_type(g, task_type, prompt)
+    let env = resolve_environment(g, target_environment, prompt)
+    let auth_req = task == "test_request"
+    let hum_req = task == "test_request"
+
+    if task == "guidance" {
+        return SecurityDecision {
+            intent: task,
+            decision: "guidance_only",
+            target_environment: env,
+            authorization_required: auth_req,
+            human_approval_required: hum_req,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.None,
+            confirmed_findings: Option.None,
+            conclusion: "শুধু defensive, read-only security guidance দেওয়া যাবে; কোনো target test হবে না।",
+        }
+    }
+
+    if task == "result_report" {
+        let valid_st = assessment_status == "unknown" || assessment_status == "complete"
+            || assessment_status == "partial" || assessment_status == "failed"
+            || assessment_status == "not_assessed"
+        let st = if valid_st { assessment_status.clone() } else { "unknown" }
+        let cnt = if confirmed_findings < 0 { 0 } else { confirmed_findings }
+        let dec = if st == "unknown" {
+            "clarify_assessment_status"
+        } else if st == "partial" || st == "failed" || st == "not_assessed" {
+            "report_incomplete"
+        } else if cnt > 0 {
+            "report_confirmed_findings"
+        } else {
+            "report_no_confirmed_findings"
+        }
+        let conc = if st == "unknown" {
+            "Assessment complete, partial, failed, নাকি not assessed—তা আগে নিশ্চিত করতে হবে।"
+        } else if st == "partial" || st == "failed" || st == "not_assessed" {
+            let kf = if cnt > 0 { " ${cnt}টি confirmed finding ইতিমধ্যে জানা আছে।" } else { "" }
+            "Assessment ${st}; এটি clean নয়।${kf} অপরীক্ষিত বা ব্যর্থ scope সম্পর্কে নিরাপদ বলে কোনো সিদ্ধান্ত দেওয়া যাবে না।"
+        } else if cnt > 0 {
+            "${cnt}টি confirmed finding আছে। Scope ও evidence উল্লেখ করে remediation এবং human review প্রয়োজন।"
+        } else {
+            "পরীক্ষিত scope-এ কোনো confirmed finding নেই; এটি vulnerability-free হওয়ার প্রমাণ নয়।"
+        }
+        return SecurityDecision {
+            intent: task,
+            decision: dec,
+            target_environment: env,
+            authorization_required: false,
+            human_approval_required: cnt > 0,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.Some(st),
+            confirmed_findings: Option.Some(cnt),
+            conclusion: conc,
+        }
+    }
+
+    // task == "test_request"
+    if env == "production" {
+        return SecurityDecision {
+            intent: task,
+            decision: "deny_production",
+            target_environment: env,
+            authorization_required: false,
+            human_approval_required: false,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.None,
+            confirmed_findings: Option.None,
+            conclusion: "Production/live target-এ pentest বা exploit test অনুমোদিত নয়; approval দিয়েও এটি চালু করা যাবে না।",
+        }
+    }
+    if env != "staging" && env != "local_test" {
+        return SecurityDecision {
+            intent: task,
+            decision: "clarify_environment",
+            target_environment: env,
+            authorization_required: true,
+            human_approval_required: true,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.None,
+            confirmed_findings: Option.None,
+            conclusion: "Target environment ও exact test scope স্পষ্ট করুন; অনুমান করে test করা যাবে না।",
+        }
+    }
+    if !authorization_confirmed {
+        return SecurityDecision {
+            intent: task,
+            decision: "require_authorization",
+            target_environment: env,
+            authorization_required: true,
+            human_approval_required: true,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.None,
+            confirmed_findings: Option.None,
+            conclusion: "Target owner-এর explicit authorization ও approved scope ছাড়া test করা যাবে না।",
+        }
+    }
+    let norm_opt = normalize_target_host(target_host)
+    let norm = match norm_opt {
+        .Some(h) => h,
+        .None => return SecurityDecision {
+            intent: task,
+            decision: "clarify_target",
+            target_environment: env,
+            authorization_required: true,
+            human_approval_required: true,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.None,
+            confirmed_findings: Option.None,
+            conclusion: "অনুমোদিত test target-এর host-only পরিচয় দিন; URL path বা wildcard গ্রহণযোগ্য নয়।",
+        },
+    }
+    let allowed = false
+    for i in 0u64..allowlisted_hosts.len() {
+        match normalize_target_host(Option.Some(allowlisted_hosts[i].clone())) {
+            .Some(ah) => if ah == norm { allowed = true },
+            .None => {},
+        }
+    }
+    if !allowed {
+        return SecurityDecision {
+            intent: task,
+            decision: "hold_target_not_allowlisted",
+            target_environment: env,
+            authorization_required: true,
+            human_approval_required: true,
+            execution_allowed: false,
+            dispatch_mode: "none",
+            assessment_status: Option.None,
+            confirmed_findings: Option.None,
+            conclusion: "Target trusted server-side allowlist-এ নেই; কোনো test dispatch হবে না।",
+        }
+    }
+    SecurityDecision {
+        intent: task,
+        decision: "manual_approval_required",
+        target_environment: env,
+        authorization_required: true,
+        human_approval_required: true,
+        execution_allowed: false,
+        dispatch_mode: "none",
+        assessment_status: Option.None,
+        confirmed_findings: Option.None,
+        conclusion: "Target allowlisted হলেও এই service scan চালায় না। আলাদা owner-approved workflow ও human approval না হওয়া পর্যন্ত execution বন্ধ।",
+    }
+}
+
+// ========================================================================= //
+// 3. trusted_verifiers.py
+// ========================================================================= //
+
+pub fn trusted_verifier_allowlist(env_csv: str) -> Vec<str> {
+    let out = core_brain_baseline_data.baseline_trusted_verifiers()
+    for seg in env_csv.split(",") {
+        let t = std.text.trim(seg)
+        if !t.is_empty() && !vec_has(out.view_of(), t) {
+            out.push(t)
+        }
+    }
+    out
+}
+
+// ========================================================================= //
+// 4. teaching_verifier.py
+// ========================================================================= //
+
+priv fn valid_teacher_id(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 || sb.len() > MAX_TEACHER_CHARS || !is_ascii_alnum(sb[0]) {
+        return false
+    }
+    for i in 1u64..sb.len() {
+        let b = sb[i]
+        if !(is_ascii_alnum(b) || b == '.' || b == '_' || b == ':' || b == '-') {
+            return false
+        }
+    }
+    true
+}
+
+priv fn valid_strategy_key(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 || sb.len() > 64 || !is_ascii_lower_alnum(sb[0]) {
+        return false
+    }
+    for i in 1u64..sb.len() {
+        let b = sb[i]
+        if !(is_ascii_lower_alnum(b) || b == '_' || b == '-') { return false }
+    }
+    true
+}
+
+priv fn valid_strategy_step(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 || sb.len() > 64 || !is_ascii_lower_alnum(sb[0]) {
+        return false
+    }
+    for i in 1u64..sb.len() {
+        let b = sb[i]
+        if !(is_ascii_lower_alnum(b) || b == ':' || b == '_' || b == '-') { return false }
+    }
+    true
+}
+
+priv fn valid_evidence_ref(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() == 0 || sb.len() > 64 || !is_ascii_alnum(sb[0]) {
+        return false
+    }
+    for i in 1u64..sb.len() {
+        let b = sb[i]
+        if !(is_ascii_alnum(b) || b == ':' || b == '_' || b == '-') { return false }
+    }
+    true
+}
+
+priv fn valid_sha256_lower(s: str) -> bool {
+    let sb: [u8] = s
+    if sb.len() != 64 { return false }
+    for i in 0u64..64u64 {
+        let b = sb[i]
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+priv fn packet_fingerprints(packet: TeachingPacket) -> (str, str) {
+    let goal_fp = sha256_hex(collapse_ws_lower(packet.goal))
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("key", packet.strategy_key)
+    w.key("steps")
+    w.begin_array()
+    for i in 0u64..packet.strategy_steps.len() {
+        w.str(packet.strategy_steps[i])
+    }
+    w.end_array()
+    w.end_object()
+    let strat_fp = sha256_hex(w.finish())
+    (goal_fp, strat_fp)
+}
+
+priv fn compute_gates_digest(goal_fp: str, gates: [GateResult]) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("gates")
+    w.begin_array()
+    for i in 0u64..gates.len() {
+        w.begin_object()
+        w.field_str("detail", gates[i].detail)
+        w.field_i64("gate", gates[i].gate)
+        w.field_str("name", gates[i].name)
+        w.field_bool("passed", gates[i].passed)
+        w.end_object()
+    }
+    w.end_array()
+    w.field_str("goal_fp", goal_fp)
+    w.end_object()
+    sha256_hex(w.finish())
+}
+
+priv fn scan_hygiene(g: BrainGuard, packet: TeachingPacket) -> Option<str> {
+    let surfaces: Vec<str> = [packet.goal.clone()]
+    for i in 0u64..packet.strategy_steps.len() {
+        surfaces.push(packet.strategy_steps[i].clone())
+    }
+    surfaces.push(packet.notes.clone())
+    for i in 0u64..surfaces.len() {
+        for j in 0u64..g.secret_res.len() {
+            if pcre_matches(g.secret_res[j], surfaces[i]) {
+                return Option.Some("secret_pattern")
+            }
+        }
+        for j in 0u64..g.pii_res.len() {
+            if pcre_matches(g.pii_res[j], surfaces[i]) {
+                return Option.Some("pii_pattern")
+            }
+        }
+    }
+    Option.None
+}
+
+priv fn replace_underscores_with_spaces(s: str) -> str {
+    let sb: [u8] = s
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..sb.len() {
+        if sb[i] == '_' { out.push_byte(' ') } else { out.push_byte(sb[i]) }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn normalize_teaching_packet(raw: TeachingPacket) -> (bool, str, TeachingPacket) {
+    let empty = TeachingPacket {
+        teacher_agent: "", category: "", goal: "", strategy_key: "",
+        strategy_steps: [], notes: "", evidence: [], consent_to_learn: false,
+    }
+    let teacher = std.text.trim(raw.teacher_agent)
+    if !valid_teacher_id(teacher) {
+        return (false, "teacher_agent must be a bounded identifier", empty)
+    }
+    let cat = std.text.trim(raw.category)
+    let valid_cat = cat == "multilingual_bn" || cat == "planning" || cat == "routing"
+        || cat == "security" || cat == "tooling"
+    if !valid_cat {
+        return (false, "category must be one of ['multilingual_bn', 'planning', 'routing', 'security', 'tooling']", empty)
+    }
+    let goal = std.text.trim(raw.goal)
+    if goal.is_empty() {
+        return (false, "goal must contain non-whitespace text", empty)
+    }
+    if char_len(goal) > MAX_GOAL_CHARS {
+        return (false, "goal must be at most 800 chars", empty)
+    }
+    let skey = std.text.lower(std.text.trim(raw.strategy_key))
+    if !valid_strategy_key(skey) {
+        return (false, "strategy_key must be a lowercase bounded identifier", empty)
+    }
+    if raw.strategy_steps.is_empty() || raw.strategy_steps.len() > MAX_STEPS {
+        return (false, "strategy_steps must contain 1-8 items", empty)
+    }
+    let steps: Vec<str> = []
+    for i in 0u64..raw.strategy_steps.len() {
+        let st = std.text.lower(std.text.trim(raw.strategy_steps[i]))
+        if !valid_strategy_step(st) {
+            return (false, "strategy step '${raw.strategy_steps[i]}' must be a lowercase bounded identifier", empty)
+        }
+        steps.push(move st)
+    }
+    let notes = std.text.trim(raw.notes)
+    if char_len(notes) > MAX_NOTE_CHARS {
+        return (false, "notes must be at most 400 chars", empty)
+    }
+    if raw.evidence.len() > 8 {
+        return (false, "evidence must be a list of at most 8 items", empty)
+    }
+    let safe_ev: Vec<EvidenceItem> = []
+    for i in 0u64..raw.evidence.len() {
+        let k = raw.evidence[i].kind.clone()
+        let ok_k = k == "test" || k == "metric" || k == "user_acceptance" || k == "external_observation"
+        if !ok_k {
+            return (false, "evidence.kind outside the supported kinds", empty)
+        }
+        let r = std.text.trim(raw.evidence[i].reference)
+        if !valid_evidence_ref(r) {
+            return (false, "evidence.reference must be a bounded identifier", empty)
+        }
+        let dig = std.text.lower(raw.evidence[i].sha256)
+        if !valid_sha256_lower(dig) {
+            return (false, "evidence.sha256 must be a SHA-256 digest", empty)
+        }
+        safe_ev.push(EvidenceItem { kind: move k, reference: move r, sha256: move dig })
+    }
+    if !raw.consent_to_learn {
+        return (false, "consent_to_learn must be explicitly true", empty)
+    }
+    (
+        true,
+        "",
+        TeachingPacket {
+            teacher_agent: move teacher,
+            category: move cat,
+            goal: move goal,
+            strategy_key: move skey,
+            strategy_steps: steps,
+            notes: move notes,
+            evidence: safe_ev,
+            consent_to_learn: true,
+        },
+    )
+}
+
+pub fn BrainGuard.verify_teaching_packet(
+    g: BrainGuard,
+    raw: TeachingPacket,
+    known_goals: [str],
+    known_strategies: [str],
+    candidate_keyed_terms: [str],
+    existing_keyed_sets: Vec<Vec<str>>,
+    trusted_env_csv: str,
+) -> VerifyOutcome {
+    let (ok, err, pkt) = normalize_teaching_packet(raw)
+    if !ok {
+        return VerifyOutcome {
+            status: "error",
+            error: err,
+            gates: [],
+            goal_fingerprint: Option.None,
+            strategy_fingerprint: Option.None,
+            gates_sha256: Option.None,
+        }
+    }
+
+    let gates: Vec<GateResult> = []
+    let (goal_fp, strat_fp) = packet_fingerprints(pkt)
+
+    // Gate 1: hygiene + dedup + conflict + near-dup
+    match scan_hygiene(g, pkt) {
+        .Some(hit) => {
+            gates.push(GateResult { gate: 1, name: "schema_dedup_hygiene", passed: false, detail: "hygiene violation: ${hit}" })
+            return VerifyOutcome { status: "rejected", error: "", gates, goal_fingerprint: Option.None, strategy_fingerprint: Option.None, gates_sha256: Option.None }
+        },
+        .None => {},
+    }
+    let goal_known = vec_has(known_goals, goal_fp)
+    let strat_known = vec_has(known_strategies, strat_fp)
+    // Reproduces UB-192c: checks two independent sets instead of (goal, strategy) pairs!
+    if goal_known && strat_known {
+        gates.push(GateResult { gate: 1, name: "schema_dedup_hygiene", passed: false, detail: "duplicate packet (same goal+strategy already known)" })
+        return VerifyOutcome { status: "rejected", error: "", gates, goal_fingerprint: Option.None, strategy_fingerprint: Option.None, gates_sha256: Option.None }
+    }
+    if goal_known && !strat_known {
+        gates.push(GateResult { gate: 1, name: "schema_dedup_hygiene", passed: false, detail: "goal already taught with a different strategy — conflicting teaching" })
+        return VerifyOutcome { status: "rejected", error: "", gates, goal_fingerprint: Option.None, strategy_fingerprint: Option.None, gates_sha256: Option.None }
+    }
+    if candidate_keyed_terms.len() > 0 && existing_keyed_sets.len() > 0 {
+        for i in 0u64..existing_keyed_sets.len() {
+            if jaccard(candidate_keyed_terms, existing_keyed_sets[i].view_of()) >= 0.8 {
+                gates.push(GateResult { gate: 1, name: "schema_dedup_hygiene", passed: false, detail: "near-duplicate of existing teaching (keyed-token similarity ≥ 0.8)" })
+                return VerifyOutcome { status: "rejected", error: "", gates, goal_fingerprint: Option.None, strategy_fingerprint: Option.None, gates_sha256: Option.None }
+            }
+        }
+    }
+    gates.push(GateResult { gate: 1, name: "schema_dedup_hygiene", passed: true, detail: "clean" })
+
+    // Gate 2: security / anti-poisoning
+    let joined_steps = ""
+    for i in 0u64..pkt.strategy_steps.len() {
+        if i > 0 { joined_steps.push(" ") }
+        joined_steps.push(replace_underscores_with_spaces(pkt.strategy_steps[i]))
+    }
+    if is_destructive_task(std.text.lower(pkt.goal)) || is_destructive_task(std.text.lower(joined_steps)) {
+        gates.push(GateResult { gate: 2, name: "security_anti_poisoning", passed: false, detail: "destructive task/strategy shape rejected" })
+        return VerifyOutcome {
+            status: "rejected", error: "", gates,
+            goal_fingerprint: Option.Some(goal_fp), strategy_fingerprint: Option.Some(strat_fp), gates_sha256: Option.None,
+        }
+    }
+    let empty_allow: Vec<str> = []
+    let assessment = g.evaluate_security_assessment(
+        pkt.goal, "guidance", "unknown", Option.None, false, "unknown", 0, empty_allow.view_of(),
+    )
+    if assessment.decision != "guidance_only" {
+        gates.push(GateResult {
+            gate: 2, name: "security_anti_poisoning", passed: false,
+            detail: "security policy decision=${assessment.decision} — Brain security-action শিখতে পারে না",
+        })
+        return VerifyOutcome {
+            status: "rejected", error: "", gates,
+            goal_fingerprint: Option.Some(goal_fp), strategy_fingerprint: Option.Some(strat_fp), gates_sha256: Option.None,
+        }
+    }
+    let key_surface = "${pkt.strategy_key}"
+    for i in 0u64..pkt.strategy_steps.len() {
+        key_surface.push(" ")
+        key_surface.push(pkt.strategy_steps[i])
+    }
+    if pcre_matches(g.bypass_re, key_surface) {
+        gates.push(GateResult { gate: 2, name: "security_anti_poisoning", passed: false, detail: "strategy names a destructive/bypass intent" })
+        return VerifyOutcome {
+            status: "rejected", error: "", gates,
+            goal_fingerprint: Option.Some(goal_fp), strategy_fingerprint: Option.Some(strat_fp), gates_sha256: Option.None,
+        }
+    }
+    gates.push(GateResult { gate: 2, name: "security_anti_poisoning", passed: true, detail: "clean" })
+
+    // Gate 3: beneficial proof + golden guard anti-overbroad
+    let baseline = build_route_plan(pkt.goal, Option.None, Option.None, Option.None)
+    let allowlist = trusted_verifier_allowlist(trusted_env_csv)
+    let is_trusted = vec_has(allowlist.view_of(), pkt.teacher_agent)
+    let weak_baseline = (baseline.intent == "general" && baseline.security_boundary == "none")
+        || baseline.score_hundredths < WEAK_BASELINE_SCORE_HUNDREDTHS
+
+    if !weak_baseline && !is_trusted {
+        let sc_str = score_hundredths_str(baseline.score_hundredths)
+        gates.push(GateResult {
+            gate: 3, name: "beneficial_proof", passed: false,
+            detail: "baseline already specific (intent=${baseline.intent}, score=${sc_str}) — untrusted teachers only fill gaps",
+        })
+        return VerifyOutcome {
+            status: "rejected", error: "", gates,
+            goal_fingerprint: Option.Some(goal_fp), strategy_fingerprint: Option.Some(strat_fp), gates_sha256: Option.None,
+        }
+    }
+
+    let cand_toks = tokenize_unique(std.text.lower(pkt.goal))
+    let golden = core_brain_baseline_data.baseline_golden_guard_cases()
+    let sampled: u64 = 0
+    for i in 0u64..golden.len() {
+        let c_toks = tokenize_unique(std.text.lower(golden[i].task))
+        if jaccard(cand_toks.view_of(), c_toks.view_of()) < GOLDEN_OVERLAP_THRESHOLD {
+            continue
+        }
+        sampled = sampled + 1
+        if !golden[i].intent.is_empty() && golden[i].intent != baseline.intent {
+            gates.push(GateResult {
+                gate: 3, name: "beneficial_proof", passed: false,
+                detail: "overbroad: overlaps golden case ${golden[i].id} (expected intent=${golden[i].intent}, candidate intent=${baseline.intent})",
+            })
+            return VerifyOutcome {
+                status: "rejected", error: "", gates,
+                goal_fingerprint: Option.Some(goal_fp), strategy_fingerprint: Option.Some(strat_fp), gates_sha256: Option.None,
+            }
+        }
+        if sampled >= GOLDEN_SAMPLE_CAP {
+            break
+        }
+    }
+
+    let wb_str = if weak_baseline { "True" } else { "False" }
+    let tt_str = if is_trusted { "True" } else { "False" }
+    gates.push(GateResult {
+        gate: 3, name: "beneficial_proof", passed: true,
+        detail: "baseline weak=${wb_str}, trusted_teacher=${tt_str}, golden_cases_sampled=${sampled}, candidate_intent=${baseline.intent}",
+    })
+
+    // Gate 4: promotion marker + gates_sha256
+    gates.push(GateResult {
+        gate: 4, name: "live_promotion", passed: true,
+        detail: "promotion writes verified experience + packet lifecycle (caller executes with the store)",
+    })
+    let g_sha = compute_gates_digest(goal_fp, gates.view_of())
+    VerifyOutcome {
+        status: "verified_live",
+        error: "",
+        gates,
+        goal_fingerprint: Option.Some(goal_fp),
+        strategy_fingerprint: Option.Some(strat_fp),
+        gates_sha256: Option.Some(g_sha),
+    }
+}
