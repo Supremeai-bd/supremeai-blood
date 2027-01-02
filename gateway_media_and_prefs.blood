@@ -760,7 +760,7 @@ pub fn validate_code_to_image(prompt_raw: str, aspect_raw: Option<str>) -> CodeT
             detail: "prompt is too long.",
         }
     }
-    let aspect = match aspect_raw {
+    let aspect: Option<str> = match aspect_raw {
         .Some(a) => if a == "1:1" || a == "16:9" || a == "9:16" { Option.Some(a.clone()) } else { Option.None },
         .None => Option.None,
     }
