@@ -529,7 +529,7 @@ pub fn build_route_plan(
 // ========================================================================= //
 
 priv fn is_ipv4(s: str) -> bool {
-    let parts = 0
+    let parts: i64 = 0
     for seg in s.split(".") {
         parts = parts + 1
         if parts > 4 || seg.is_empty() || seg.len() > 3 { return false }
@@ -538,7 +538,8 @@ priv fn is_ipv4(s: str) -> bool {
         let val: i64 = 0
         for i in 0u64..sb.len() {
             if sb[i] < '0' || sb[i] > '9' { return false }
-            val = val * 10 + (sb[i] - '0').to_i64()
+            let d: u8 = sb[i] - '0'
+            val = val * 10 + d.to_i64()
         }
         if val > 255 { return false }
     }
@@ -549,7 +550,7 @@ priv fn is_ipv6(s: str) -> bool {
     if !s.contains(":") { return false }
     let sb: [u8] = s
     if sb.len() < 2 || sb.len() > 45 { return false }
-    let double_colons = 0
+    let double_colons: i64 = 0
     for i in 0u64..sb.len() {
         let b = sb[i]
         let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || b == ':' || b == '.'

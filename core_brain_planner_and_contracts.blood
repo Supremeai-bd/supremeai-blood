@@ -251,8 +251,8 @@ pub fn build_capability_discovery(
     CapabilityDiscovery {
         status: st,
         catalog_revision,
-        snapshot_id,
-        capability_names,
+        snapshot_id: snapshot_id.clone(),
+        capability_names: capability_names.clone(),
     }
 }
 
@@ -454,8 +454,8 @@ pub fn build_dynamic_plan(
     // Pick seed minimizing (-bool(outgoing), -relevance, -outgoing, name)
     let seed_r: u64 = 0
     for i in 1u64..ranked_idx.len() {
-        let has_o_i = if outgoing[i] > 0 { 1 } else { 0 }
-        let has_o_s = if outgoing[seed_r] > 0 { 1 } else { 0 }
+        let has_o_i: i64 = if outgoing[i] > 0 { 1 } else { 0 }
+        let has_o_s: i64 = if outgoing[seed_r] > 0 { 1 } else { 0 }
         let better = if has_o_i != has_o_s {
             has_o_i > has_o_s
         } else if ranked_score[i] != ranked_score[seed_r] {
