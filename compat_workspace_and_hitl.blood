@@ -743,12 +743,16 @@ pub fn HitlStore.resolve(
     gh_post_status: i64,
     gh_raises: bool,
 ) -> HitlOpOutcome {
-    if decision != "approved" && decision != "rejected" {
-        return HitlOpOutcome { ok: false, status_code: 400, detail: "Invalid HITL decision", record_status: "", message: "", gh_key: "" }
-    }
     let idx_opt: Option<u64> = .None
     for i in 0u64..h.records.len() {
         if h.records[i].id == rid { idx_opt = .Some(i); break }
+    }
+    if decision != "approved" && decision != "rejected" {
+        let cur_st = match idx_opt {
+            .Some(i) => h.records[i].status.clone(),
+            .None => "",
+        }
+        return HitlOpOutcome { ok: false, status_code: 400, detail: "Invalid HITL decision", record_status: cur_st, message: "", gh_key: "" }
     }
     let idx = match idx_opt {
         .Some(i) => i,
