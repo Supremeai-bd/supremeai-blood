@@ -507,11 +507,11 @@ pub fn evaluate_stealth_response(w_status: i64, w_response: std.json.Value) -> S
                     wrapped = true
                     chat_content = rep_s
                     // raw_engine = supremeai_engine or engine or source
-                    let e1 = match obj_get(w_response, "supremeai_engine") {
+                    let e1: Option<str> = match obj_get(w_response, "supremeai_engine") {
                         .Some(v) => if json_truthy(v) { .Some(py_str_part(v)) } else { .None },
                         .None => .None,
                     }
-                    let e2 = match e1 {
+                    let e2: Option<str> = match e1 {
                         .Some(x) => .Some(x),
                         .None => match obj_get(w_response, "engine") {
                             .Some(v) => if json_truthy(v) { .Some(py_str_part(v)) } else { .None },
