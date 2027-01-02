@@ -1,0 +1,227 @@
+/// Parity harness for `core_security_input_and_origin.blood`.
+namespace core_security_input_and_origin_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => Option.Some(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => value, .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn dispatch(g: core_security_input_and_origin.SecurityInputGuard, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match parsed {
+        .Some(v) => v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "sanitize_prompt" {
+        let r = g.sanitize_prompt(get_str(req, "prompt", ""))
+        w.begin_object()
+        w.key("budget")
+        match r.budget { .Some(b) => w.f64(b), .None => w.null() }
+        w.field_bool("is_ambiguous", r.is_ambiguous)
+        w.field_bool("is_valid", r.is_valid)
+        w.field_str("prompt", r.prompt)
+        w.field_str("reason", r.reason)
+        w.key("time")
+        match r.time_constraint { .Some(t) => w.str(t), .None => w.null() }
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "sanitize_helpers" {
+        let s_str = core_security_input_and_origin.sanitize_string(get_str(req, "text", ""), get_i64(req, "max_length", 1000))
+        let (id_ok, id_err, id_val) = core_security_input_and_origin.sanitize_identifier(get_str(req, "identifier", ""))
+        let sqli = g.contains_sql_injection(get_str(req, "sql", ""))
+        let bval = core_security_input_and_origin.sanitize_boolean_str(get_str(req, "bool_str", ""))
+        w.begin_object()
+        w.field_bool("bool_val", bval)
+        w.field_str("id_error", id_err)
+        w.field_bool("id_ok", id_ok)
+        w.field_str("id_val", id_val)
+        w.field_str("sanitized_str", s_str)
+        w.field_bool("sqli", sqli)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "detect_injection" {
+        let r = g.detect_injection(get_str(req, "text", ""), get_f64(req, "threshold", 0.3))
+        w.begin_object()
+        w.field_bool("is_injection", r.is_injection)
+        w.key("matched")
+        w.begin_array()
+        for i in 0u64..r.matched.len() { w.str(r.matched[i]) }
+        w.end_array()
+        w.field_str("sanitized", r.sanitized)
+        w.field_f64("score", r.score)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "parse_origins" {
+        let parsed_list = core_security_input_and_origin.parse_origin_list(get_str(req, "raw", ""))
+        let defs = get_str_list(req, "defaults")
+        let loaded = core_security_input_and_origin.load_origins_env(get_opt_str(req, "env_val"), defs.view_of())
+        w.begin_object()
+        w.key("loaded")
+        w.begin_array()
+        for i in 0u64..loaded.len() { w.str(loaded[i]) }
+        w.end_array()
+        w.key("parsed")
+        w.begin_array()
+        for i in 0u64..parsed_list.len() { w.str(parsed_list[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "origin_check" {
+        let pub_paths = get_str_list(req, "public_paths")
+        let ao = get_str_list(req, "allowed_origins")
+        let ah = get_str_list(req, "allowed_hosts")
+        let d = core_security_input_and_origin.check_origin_and_host(
+            get_str(req, "method", "GET"),
+            get_str(req, "path", "/api/chat"),
+            get_opt_str(req, "origin"),
+            get_opt_str(req, "host"),
+            get_str(req, "env_var", "production"),
+            get_str(req, "settings_env", "production"),
+            get_bool(req, "bypass_allowed", false),
+            pub_paths.view_of(),
+            ao.view_of(),
+            ah.view_of(),
+        )
+        w.begin_object()
+        w.key("allow_origin")
+        match d.allow_origin { .Some(s) => w.str(s), .None => w.null() }
+        w.field_bool("allowed", d.allowed)
+        w.field_str("detail", d.detail)
+        w.field_i64("status_code", d.status_code)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "validate_upload" {
+        let u = core_security_input_and_origin.validate_upload(
+            get_str(req, "filename", ""),
+            get_str(req, "content_type", ""),
+            get_i64(req, "byte_len", 0),
+        )
+        w.begin_object()
+        w.field_str("detail", u.detail)
+        w.field_bool("ok", u.ok)
+        w.field_i64("status_code", u.status_code)
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let g = core_security_input_and_origin.SecurityInputGuard.new()?
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            out.push(dispatch(g, line))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

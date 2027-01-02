@@ -1,0 +1,509 @@
+/// Port of `apps/core/security/{codegen_gate,resource_guard,workload_admission,governance_policy,
+/// api_key_limiter,rate_limiter,ip_blocklist_manager,ws_auth}.py` (supremeai @ 52f465297).
+///
+/// Intentional upstream parity (logged as UB-195 in `UPSTREAM_BUGS.md`):
+/// - UB-195(a): `resource_guard.verify_path` checks `".."` as a raw substring (rejects valid
+///   filenames like `foo..bar.txt`).
+/// - UB-195(b): `workload_admission.admit` never rejects `agent_count <= 0` or negative counts,
+///   and `_active_agents` is never read/updated.
+/// - UB-195(c): `governance_policy.validate_evolution_target` checks `.env` only as a top-level
+///   prefix (allows `skills/.env`), while blocking `skills/foo..bar.py` via raw `".."` substring.
+/// - UB-195(d): `api_key_limiter._fallback_allow` appends `now` BEFORE checking `<= max_requests`
+///   (permanently locking out retrying clients while under load).
+/// - UB-195(e): `ip_blocklist_manager.release_ip` writes `""` (`ex=1`) while `is_ip_blocked` checks
+///   `val != "ok"` — so released IPs STILL read as blocked! And Redis outage fails OPEN.
+/// - UB-195(f): `rate_limiter.SlidingWindowRateLimiter` fails CLOSED in prod/staging when Redis is
+///   down, OPEN in dev; `ws_auth.authenticate_websocket` omits `.strip()` on role check.
+namespace core_security_guards_and_limits
+
+pub struct CodegenOutcome {
+    pub enabled: bool,
+    pub reason: str,
+}
+
+pub struct PathGuardOutcome {
+    pub ok: bool,
+    pub error: str,
+    pub resolved: str,
+}
+
+pub struct AdmissionOutcome {
+    pub verdict: str,
+    pub http_status: i64,
+    pub reason: str,
+    pub prompt_tokens_estimated: i64,
+}
+
+pub struct GovOutcome {
+    pub allowed: bool,
+    pub normalized: str,
+    pub reason: str,
+}
+
+pub struct ApiKeyWindow {
+    pub key: str,
+    pub hits: Vec<f64>,
+}
+
+pub struct ApiKeyFallbackLimiter {
+    pub window_s: f64,
+    pub max_keys: u64,
+    pub buckets: Vec<ApiKeyWindow>,
+}
+
+pub struct RateLimitFallbackOutcome {
+    pub allowed: bool,
+    pub current: i64,
+    pub remaining: i64,
+}
+
+pub struct IpBlockEntry {
+    pub ip: str,
+    pub val: str,
+}
+
+pub struct IpBlockStore {
+    pub configured: bool,
+    pub redis_down: bool,
+    pub entries: Vec<IpBlockEntry>,
+}
+
+pub struct WsAuthOutcome {
+    pub ok: bool,
+    pub close_code: i64,
+    pub close_reason: str,
+    pub role: str,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn norm_posix_path(raw: str) -> str {
+    let slash = ""
+    let sb: [u8] = raw
+    for i in 0u64..sb.len() {
+        if sb[i] == '\\' { slash.push("/") } else { slash.push(std.text.from_utf8_lossy(sb[i..(i + 1)])) }
+    }
+    let is_abs = slash.starts_with("/")
+    let stack: Vec<str> = []
+    for seg in slash.split("/") {
+        if seg.is_empty() || seg == "." { continue }
+        if seg == ".." {
+            if !stack.is_empty() && stack[stack.len() - 1] != ".." {
+                let _ = stack.pop()
+            } else if !is_abs {
+                stack.push("..")
+            }
+        } else {
+            stack.push(seg.clone())
+        }
+    }
+    if stack.is_empty() {
+        return if is_abs { "/" } else { "." }
+    }
+    let out = if is_abs { "/" } else { "" }
+    for i in 0u64..stack.len() {
+        if i > 0 { out.push("/") }
+        out.push(stack[i])
+    }
+    out
+}
+
+priv fn path_is_under(resolved: str, root: str) -> bool {
+    let r = norm_posix_path(root)
+    if resolved == r { return true }
+    if r == "/" { return resolved.starts_with("/") }
+    resolved.starts_with("${r}/")
+}
+
+priv fn clone_f64_vec(xs: [f64]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0u64..xs.len() { out.push(xs[i]) }
+    out
+}
+
+priv fn take_chars(s: str, n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for ch in s.chars() {
+        if i >= n { break }
+        std.text.push_char(mut out, ch)
+        i = i + 1
+    }
+    out
+}
+
+priv fn char_len(s: str) -> i64 {
+    let n: i64 = 0
+    for _ch in s.chars() { n = n + 1 }
+    n
+}
+
+// ========================================================================= //
+// 1. codegen_gate.py
+// ========================================================================= //
+
+pub fn codegen_gate_eval(env_val: str, hatch_val: str, context: str) -> CodegenOutcome {
+    let e = std.text.lower(std.text.trim(env_val))
+    let is_prod = e == "production" || e == "prod"
+    let h = std.text.lower(std.text.trim(hatch_val))
+    let hatch_on = h == "1" || h == "true" || h == "yes"
+    let enabled = !is_prod && hatch_on
+    let reason = if is_prod {
+        "In-process LLM codegen execution is disabled by security policy (issue #704, gate: ${context}). Production hard-deny (#1178 finding 7): the SUPREMEAI_ALLOW_INPROCESS_CODEGEN escape hatch is ignored while ENV=production; restricted builtins are not a sandbox — model-generated code must run in an isolated runner."
+    } else {
+        "In-process LLM codegen execution is disabled by security policy (issue #704, gate: ${context}). Restricted builtins are not a sandbox; model-generated code must run in an isolated runner. To allow it for LOCAL DEVELOPMENT ONLY, set SUPREMEAI_ALLOW_INPROCESS_CODEGEN=true."
+    }
+    CodegenOutcome { enabled, reason }
+}
+
+// ========================================================================= //
+// 2. resource_guard.py
+// ========================================================================= //
+
+pub fn verify_resource_path(requested_path: str, allowed_roots: [str]) -> PathGuardOutcome {
+    // Reproduces UB-195a: raw substring check on ".."
+    if requested_path.contains("..") {
+        return PathGuardOutcome {
+            ok: false,
+            error: "Path traversal ('..') is strictly prohibited.",
+            resolved: "",
+        }
+    }
+    let resolved = norm_posix_path(requested_path)
+    for i in 0u64..allowed_roots.len() {
+        if path_is_under(resolved, allowed_roots[i]) {
+            return PathGuardOutcome { ok: true, error: "", resolved }
+        }
+    }
+    PathGuardOutcome {
+        ok: false,
+        error: "Access to path '${resolved}' is denied. Outside of allowed scopes.",
+        resolved: "",
+    }
+}
+
+// ========================================================================= //
+// 3. workload_admission.py
+// ========================================================================= //
+
+pub fn admit_workload(
+    user_id: str,
+    agent_count: i64,
+    parallelism: i64,
+    prompt_text: str,
+    retry_count: i64,
+    queue_depth: i64,
+    max_agents: i64,
+    max_parallelism: i64,
+    max_prompt_tokens: i64,
+    max_retries: i64,
+    max_queue_depth: i64,
+) -> AdmissionOutcome {
+    let clen = char_len(prompt_text)
+    let raw_tok = clen / 4
+    let prompt_tokens = if raw_tok < 1 { 1 } else { raw_tok }
+
+    if agent_count > max_agents {
+        return AdmissionOutcome {
+            verdict: "reject",
+            http_status: 422,
+            reason: "agent_count=${agent_count} exceeds max=${max_agents} (user=${user_id})",
+            prompt_tokens_estimated: 0,
+        }
+    }
+    if parallelism > max_parallelism {
+        return AdmissionOutcome {
+            verdict: "reject",
+            http_status: 422,
+            reason: "parallelism=${parallelism} exceeds max=${max_parallelism} (user=${user_id})",
+            prompt_tokens_estimated: 0,
+        }
+    }
+    if prompt_tokens > max_prompt_tokens {
+        return AdmissionOutcome {
+            verdict: "reject",
+            http_status: 422,
+            reason: "prompt_tokens≈${prompt_tokens} exceeds max=${max_prompt_tokens} (user=${user_id})",
+            prompt_tokens_estimated: prompt_tokens,
+        }
+    }
+    if retry_count > max_retries {
+        return AdmissionOutcome {
+            verdict: "throttle",
+            http_status: 429,
+            reason: "retry_count=${retry_count} exceeds max=${max_retries} (user=${user_id}) — possible retry-based amplification",
+            prompt_tokens_estimated: prompt_tokens,
+        }
+    }
+    if queue_depth > max_queue_depth {
+        return AdmissionOutcome {
+            verdict: "throttle",
+            http_status: 429,
+            reason: "queue_depth=${queue_depth} exceeds max=${max_queue_depth} (user=${user_id}) — backpressure needed",
+            prompt_tokens_estimated: prompt_tokens,
+        }
+    }
+    AdmissionOutcome {
+        verdict: "allow",
+        http_status: 200,
+        reason: "within all workload limits",
+        prompt_tokens_estimated: prompt_tokens,
+    }
+}
+
+// ========================================================================= //
+// 4. governance_policy.py
+// ========================================================================= //
+
+priv fn normalize_module_path(path: str) -> str {
+    if path.is_empty() { return "" }
+    let s = std.text.trim(path)
+    // Replace backslashes
+    let slash = ""
+    let sb: [u8] = s
+    for i in 0u64..sb.len() {
+        if sb[i] == '\\' { slash.push("/") } else { slash.push(std.text.from_utf8_lossy(sb[i..(i + 1)])) }
+    }
+    // Strip leading (?:\.?/)* then (?:backend/)*
+    let rest = slash
+    while rest.starts_with("./") || rest.starts_with("/") {
+        let rb: [u8] = rest
+        let skip: u64 = if rest.starts_with("./") { 2u64 } else { 1u64 }
+        rest = std.text.from_utf8_lossy(rb[skip..rb.len()])
+    }
+    while rest.starts_with("backend/") {
+        let rb: [u8] = rest
+        rest = std.text.from_utf8_lossy(rb[8..rb.len()])
+    }
+    norm_posix_path(rest)
+}
+
+pub fn validate_evolution_target(target_path: str) -> GovOutcome {
+    let norm = normalize_module_path(target_path)
+    if norm.is_empty() {
+        return GovOutcome { allowed: false, normalized: "", reason: "Target module path is empty or invalid." }
+    }
+    // Reproduces UB-195c: raw substring check on ".."
+    if norm.contains("..") || norm.starts_with("/") {
+        return GovOutcome {
+            allowed: false,
+            normalized: norm,
+            reason: "Path traversal attempt detected in target: '${target_path}'",
+        }
+    }
+    let protected: Vec<str> = [
+        "core/security", "api/dependencies.py", "core/config", ".env", "billing",
+        "core/tenant_db.py", "runtime/budget_guard.py", "evolution/artifact_integrity.py",
+        "core/security/governance_policy.py",
+    ]
+    for i in 0u64..protected.len() {
+        let pn = normalize_module_path(protected[i])
+        if norm == pn || norm.starts_with("${pn}/") {
+            return GovOutcome {
+                allowed: false,
+                normalized: norm,
+                reason: "Target '${target_path}' resides in protected security/auth namespace '${protected[i]}'",
+            }
+        }
+    }
+    let allowed_ns: Vec<str> = [
+        "skills", "core/skills", "prompt_templates", "brain", "brain/prompts", "adapters", "learning",
+    ]
+    for i in 0u64..allowed_ns.len() {
+        let an = normalize_module_path(allowed_ns[i])
+        if norm == an || norm.starts_with("${an}/") {
+            return GovOutcome {
+                allowed: true,
+                normalized: norm,
+                reason: "Authorized for autonomous evolution.",
+            }
+        }
+    }
+    GovOutcome {
+        allowed: false,
+        normalized: norm,
+        reason: "Target '${target_path}' is not in an authorized evolution allowlist namespace.",
+    }
+}
+
+// ========================================================================= //
+// 5. api_key_limiter.py
+// ========================================================================= //
+
+pub fn extract_api_key(x_api_key: Option<str>, authorization: Option<str>) -> Option<str> {
+    match x_api_key {
+        .Some(k) => if !k.is_empty() { return Option.Some(k.clone()) },
+        .None => {},
+    }
+    match authorization {
+        .Some(a) => {
+            if std.text.lower(a).starts_with("bearer ") {
+                let ab: [u8] = a
+                let tok = std.text.trim(std.text.from_utf8_lossy(ab[7..ab.len()]))
+                if !tok.is_empty() { return Option.Some(tok) }
+            }
+        },
+        .None => {},
+    }
+    Option.None
+}
+
+pub fn ApiKeyFallbackLimiter.new(window_s: f64, max_keys: u64) -> ApiKeyFallbackLimiter {
+    ApiKeyFallbackLimiter { window_s, max_keys, buckets: [] }
+}
+
+pub fn ApiKeyFallbackLimiter.allow(
+    mut lim: ApiKeyFallbackLimiter,
+    api_key_hash: str,
+    max_requests: i64,
+    now: f64,
+) -> (bool, i64) {
+    let key = take_chars(api_key_hash, 16u64)
+    if lim.buckets.len() > lim.max_keys {
+        let kept: Vec<ApiKeyWindow> = []
+        for i in 0u64..lim.buckets.len() {
+            let bl = lim.buckets[i].hits.len()
+            let stale = if bl == 0 { true } else { lim.buckets[i].hits[bl - 1] < now - lim.window_s }
+            if !stale {
+                kept.push(ApiKeyWindow {
+                    key: lim.buckets[i].key.clone(),
+                    hits: clone_f64_vec(lim.buckets[i].hits.view_of()),
+                })
+            }
+        }
+        lim.buckets = kept
+    }
+    let idx: Option<u64> = Option.None
+    for i in 0u64..lim.buckets.len() {
+        if lim.buckets[i].key == key { idx = Option.Some(i); break }
+    }
+    let fresh: Vec<f64> = []
+    match idx {
+        .Some(bi) => {
+            for j in 0u64..lim.buckets[bi].hits.len() {
+                let ts = lim.buckets[bi].hits[j]
+                if ts > now - lim.window_s { fresh.push(ts) }
+            }
+            // Reproduces UB-195d: appends now BEFORE checking <= max_requests!
+            fresh.push(now)
+            let cnt = fresh.len().to_i64()
+            lim.buckets[bi].hits = fresh
+            (cnt <= max_requests, cnt)
+        },
+        .None => {
+            fresh.push(now)
+            let cnt = fresh.len().to_i64()
+            lim.buckets.push(ApiKeyWindow { key: move key, hits: fresh })
+            (cnt <= max_requests, cnt)
+        },
+    }
+}
+
+// ========================================================================= //
+// 6. rate_limiter.py (fail-closed in prod/staging, fail-open in dev)
+// ========================================================================= //
+
+pub fn sliding_limiter_redis_unavailable(env_name: str, limit: i64) -> RateLimitFallbackOutcome {
+    if env_name == "production" || env_name == "staging" {
+        RateLimitFallbackOutcome { allowed: false, current: 0, remaining: 0 }
+    } else {
+        RateLimitFallbackOutcome { allowed: true, current: 0, remaining: limit }
+    }
+}
+
+// ========================================================================= //
+// 7. ip_blocklist_manager.py (reproduces UB-195e release_ip empty-string bug!)
+// ========================================================================= //
+
+pub fn IpBlockStore.new(configured: bool, redis_down: bool) -> IpBlockStore {
+    IpBlockStore { configured, redis_down, entries: [] }
+}
+
+pub fn IpBlockStore.block_ip(mut s: IpBlockStore, ip: str, reason: str) -> bool {
+    if !s.configured || s.redis_down { return false }
+    let val = "blocked:${reason}"
+    for i in 0u64..s.entries.len() {
+        if s.entries[i].ip == ip {
+            s.entries[i].val = val
+            return true
+        }
+    }
+    s.entries.push(IpBlockEntry { ip: ip.clone(), val })
+    true
+}
+
+pub fn IpBlockStore.release_ip(mut s: IpBlockStore, ip: str) -> bool {
+    if !s.configured || s.redis_down { return false }
+    // Reproduces UB-195e: sets value to "" (NOT "ok" and NOT deleted)!
+    for i in 0u64..s.entries.len() {
+        if s.entries[i].ip == ip {
+            s.entries[i].val = ""
+            return true
+        }
+    }
+    s.entries.push(IpBlockEntry { ip: ip.clone(), val: "" })
+    true
+}
+
+pub fn IpBlockStore.is_ip_blocked(s: IpBlockStore, ip: str) -> bool {
+    if !s.configured || s.redis_down { return false }
+    for i in 0u64..s.entries.len() {
+        if s.entries[i].ip == ip {
+            return s.entries[i].val != "ok"
+        }
+    }
+    false
+}
+
+// ========================================================================= //
+// 8. ws_auth.py
+// ========================================================================= //
+
+pub fn authenticate_ws_decision(
+    query_token: Option<str>,
+    cookie_token: Option<str>,
+    msg_is_dict: bool,
+    msg_type: str,
+    msg_token: Option<str>,
+    verify_ok: bool,
+    verified_role: str,
+    require_admin: bool,
+) -> WsAuthOutcome {
+    let tok: Option<str> = match query_token {
+        .Some(t) => if !t.is_empty() { Option.Some(t.clone()) } else { Option.None },
+        .None => Option.None,
+    }
+    if tok is .None {
+        match cookie_token {
+            .Some(c) => if !c.is_empty() { tok = Option.Some(c.clone()) },
+            .None => {},
+        }
+    }
+    let candidate: Option<str> = match tok {
+        .Some(t) => Option.Some(t.clone()),
+        .None => {
+            if msg_is_dict && msg_type == "auth" {
+                match msg_token {
+                    .Some(mt) => if !mt.is_empty() { Option.Some(mt.clone()) } else { Option.None },
+                    .None => Option.None,
+                }
+            } else {
+                Option.None
+            }
+        },
+    }
+    let authed = match candidate {
+        .Some(_) => verify_ok,
+        .None => false,
+    }
+    if !authed {
+        return WsAuthOutcome { ok: false, close_code: 1008, close_reason: "Unauthorized", role: "" }
+    }
+    // Reproduces UB-195f: omits .strip() on role check
+    if require_admin && std.text.lower(verified_role) != "admin" {
+        return WsAuthOutcome { ok: false, close_code: 1008, close_reason: "Forbidden", role: "" }
+    }
+    WsAuthOutcome { ok: true, close_code: 0, close_reason: "", role: verified_role.clone() }
+}

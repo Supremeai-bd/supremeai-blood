@@ -183,8 +183,8 @@ priv fn dispatch(line: str) -> str {
             tid, rev, snap, caps,
         )
         w.begin_object()
-        w.field_bool("bind_ok", chk.ok)
         w.field_str("bind_error", chk.error)
+        w.field_bool("bind_ok", chk.ok)
         w.key("catalog_revision")
         match disc.catalog_revision { .Some(r) => w.i64(r), .None => w.null() }
         w.key("snapshot_id")
@@ -305,8 +305,6 @@ priv fn dispatch(line: str) -> str {
             get_str(case_v, "rationale", ""),
         )
         w.begin_object()
-        w.field_str("validate_error", val.error)
-        w.field_bool("validate_ok", val.ok)
         if val.ok {
             let ev = core_brain_planner_and_contracts.evaluate_goal_contract_case(
                 task,
@@ -330,6 +328,8 @@ priv fn dispatch(line: str) -> str {
             w.end_array()
             w.field_str("uncertainty_status", "")
         }
+        w.field_str("validate_error", val.error)
+        w.field_bool("validate_ok", val.ok)
         w.end_object()
         return w.finish()
     }

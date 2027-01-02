@@ -1,0 +1,383 @@
+/// Parity harness for `core_routing_decisions.blood`.
+namespace core_routing_decisions_harness
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return Option.Some(values.get(i).clone())
+                }
+            }
+            Option.None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => Option.None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => value, .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone() },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_opt_str(v: std.json.Value, key: str) -> Option<str> {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Str { value } => Option.Some(value), .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_opt_bool(v: std.json.Value, key: str) -> Option<bool> {
+    match obj_get(v, key) {
+        .Some(x) => match x { .Bool { value } => Option.Some(value), .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None },
+        .None => Option.None,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_opt_i64(v: std.json.Value, key: str) -> Option<i64> {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { Option.Some(std.num.parse_i64(value.text)?) } catch { std.Malformed { .. } => Option.None, std.Overflow { .. } => Option.None },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => Option.None,
+        },
+        .None => Option.None,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_str_list(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .List { items } => {
+                for i in 0u64..items.len() {
+                    match items.get(i) {
+                        .Str { value } => out.push(value.clone()),
+                        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+                    }
+                }
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn write_opt_str(mut w: std.json.Writer, v: Option<str>) {
+    match v { .Some(s) => w.str(s), .None => w.null() }
+}
+
+priv fn write_task_op(r: core_routing_decisions.TaskOpResult) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_i64("attempts", r.attempts)
+    w.field_str("error", r.error)
+    w.field_bool("ok", r.ok)
+    w.key("reaped")
+    w.begin_array()
+    for i in 0u64..r.reaped.len() { w.str(r.reaped[i]) }
+    w.end_array()
+    w.key("status")
+    write_opt_str(mut w, r.status)
+    w.key("task_id")
+    write_opt_str(mut w, r.task_id)
+    w.end_object()
+    w.finish()
+}
+
+priv fn dispatch(
+    mut de: core_routing_decisions.DecisionEngineState,
+    im: core_routing_decisions.IntentMatcher,
+    mut tr: core_routing_decisions.TaskRouterState,
+    line: str,
+) -> str {
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    let req = match parsed {
+        .Some(v) => v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+
+    if op == "classify_task" {
+        let paths = get_str_list(req, "scope_paths")
+        let r = core_routing_decisions.classify_task(get_str(req, "title", ""), paths.view_of())
+        w.begin_object()
+        w.field_str("rationale", r.rationale)
+        w.field_str("recommended_role", r.recommended_role)
+        w.field_bool("requires_approval", r.requires_approval)
+        w.field_str("risk_tier", r.risk_tier)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "decide_reset" {
+        de = core_routing_decisions.DecisionEngineState.new(get_f64(req, "min_confidence", 0.6))
+        return "{\"ok\":true}"
+    }
+
+    if op == "decide" {
+        let flags = get_str_list(req, "risk_flags")
+        let err_r = get_f64(req, "recent_error_rate", 0.0)
+        let sb = get_opt_bool(req, "sandbox_passed")
+        let ck = get_str(req, "cache_key", "")
+        let r = de.decide(ck, flags.view_of(), err_r, sb)
+        w.begin_object()
+        w.field_str("action", r.action)
+        w.field_f64("confidence", r.confidence)
+        w.field_i64("history_len", r.history_len)
+        w.key("reason")
+        write_opt_str(mut w, r.reason)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "intent_v1" {
+        let r = im.route_v1(get_str(req, "prompt", ""))
+        w.begin_object()
+        w.field_str("action_type", r.action_type)
+        w.field_f64("confidence", r.confidence)
+        w.key("deploy_target")
+        write_opt_str(mut w, r.deploy_target)
+        w.key("filename")
+        write_opt_str(mut w, r.filename)
+        w.key("label")
+        write_opt_str(mut w, r.label)
+        w.key("language")
+        write_opt_str(mut w, r.language)
+        w.key("operations")
+        w.begin_array()
+        for i in 0u64..r.operations.len() { w.str(r.operations[i]) }
+        w.end_array()
+        w.field_bool("requires_confirmation", r.requires_confirmation)
+        w.key("setting_changes")
+        w.begin_array()
+        for i in 0u64..r.setting_changes.len() { w.str(r.setting_changes[i]) }
+        w.end_array()
+        w.key("target_module")
+        write_opt_str(mut w, r.target_module)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "intent_v2_regex" {
+        let r = im.route_v2_regex(get_str(req, "prompt", ""))
+        w.begin_object()
+        w.field_str("action_type", r.action_type)
+        w.field_f64("confidence", r.confidence)
+        w.key("label")
+        write_opt_str(mut w, r.label)
+        w.field_bool("requires_confirmation", r.requires_confirmation)
+        w.key("target_module")
+        write_opt_str(mut w, r.target_module)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "tr_reset" {
+        tr = core_routing_decisions.TaskRouterState.new(
+            get_i64(req, "lease_seconds", 600),
+            get_i64(req, "max_active_per_node", 2),
+        )
+        return "{\"ok\":true}"
+    }
+
+    if op == "tr_submit" {
+        let caps = get_str_list(req, "required_capabilities")
+        let r = tr.submit(
+            get_str(req, "task_id", ""),
+            get_str(req, "task_type", "bash"),
+            get_str(req, "title", "t"),
+            caps.view_of(),
+            get_opt_str(req, "target_role"),
+            get_i64(req, "priority", 5),
+            get_i64(req, "max_attempts", 3),
+            get_f64(req, "now", 1000.0),
+        )
+        return write_task_op(r)
+    }
+
+    if op == "tr_claim" {
+        let caps = get_str_list(req, "capabilities")
+        let r = tr.claim(
+            get_str(req, "node_id", "n1"),
+            get_opt_str(req, "role"),
+            caps.view_of(),
+            get_opt_i64(req, "lease_seconds"),
+            get_f64(req, "now", 1000.0),
+        )
+        return write_task_op(r)
+    }
+
+    if op == "tr_claim_specific" {
+        let r = tr.claim_specific(
+            get_str(req, "task_id", ""),
+            get_str(req, "node_id", "n1"),
+            get_opt_i64(req, "lease_seconds"),
+            get_f64(req, "now", 1000.0),
+        )
+        return write_task_op(r)
+    }
+
+    if op == "tr_renew" {
+        let r = tr.renew(
+            get_str(req, "task_id", ""),
+            get_str(req, "node_id", "n1"),
+            get_opt_i64(req, "lease_seconds"),
+            get_f64(req, "now", 1000.0),
+        )
+        return write_task_op(r)
+    }
+
+    if op == "tr_complete" {
+        let r = tr.complete(
+            get_str(req, "task_id", ""),
+            get_str(req, "node_id", "n1"),
+            get_f64(req, "now", 1000.0),
+        )
+        return write_task_op(r)
+    }
+
+    if op == "tr_fail" {
+        let r = tr.fail(
+            get_str(req, "task_id", ""),
+            get_str(req, "node_id", "n1"),
+            get_str(req, "error", "boom"),
+            get_f64(req, "now", 1000.0),
+        )
+        return write_task_op(r)
+    }
+
+    if op == "tr_cancel" {
+        let r = tr.cancel(get_str(req, "task_id", ""))
+        return write_task_op(r)
+    }
+
+    if op == "tr_stats" {
+        let s = tr.stats(get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.field_i64("cancelled", s.cancelled)
+        w.field_i64("done", s.done)
+        w.field_i64("failed", s.failed)
+        w.field_i64("leased", s.leased)
+        w.field_i64("pending", s.pending)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "dag_plan" {
+        let nodes: Vec<core_routing_decisions.DagNodeInput> = []
+        match obj_get(req, "nodes") {
+            .Some(nv) => match nv {
+                .List { items } => {
+                    for i in 0u64..items.len() {
+                        let item = items.get(i).clone()
+                        nodes.push(core_routing_decisions.DagNodeInput {
+                            task_id: get_str(item, "id", ""),
+                            deps: get_str_list(item, "deps"),
+                        })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let r = core_routing_decisions.plan_dag(nodes.view_of())
+        w.begin_object()
+        w.field_str("error", r.error)
+        w.field_bool("ok", r.ok)
+        w.key("tiers")
+        w.begin_array()
+        for i in 0u64..r.tiers.len() {
+            w.begin_array()
+            for j in 0u64..r.tiers[i].len() { w.str(r.tiers[i][j]) }
+            w.end_array()
+        }
+        w.end_array()
+        w.field_bool("topo_valid", r.topo_valid)
+        w.end_object()
+        return w.finish()
+    }
+
+    if op == "ai_route" {
+        let r = core_routing_decisions.ai_route(get_str(req, "task", ""))
+        let tasks = core_routing_decisions.list_ai_tasks()
+        w.begin_object()
+        w.key("fallback")
+        w.begin_array()
+        for i in 0u64..r.fallback.len() { w.str(r.fallback[i]) }
+        w.end_array()
+        w.field_str("model", r.model)
+        w.field_str("provider", r.provider)
+        w.field_str("task", r.task)
+        w.key("tasks")
+        w.begin_array()
+        for i in 0u64..tasks.len() { w.str(tasks[i]) }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str fails { regex.Refused } {
+    let de = core_routing_decisions.DecisionEngineState.new(0.6)
+    let im = core_routing_decisions.IntentMatcher.new()?
+    let tr = core_routing_decisions.TaskRouterState.new(600, 2)
+    let out = ""
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            out.push(dispatch(mut de, im, mut tr, line))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text)?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+        regex.Refused { .. } => 2,
+    }
+}

@@ -1,0 +1,45 @@
+/// Unit tests for `core_security_guards_and_limits.blood` (Phase 3.2b, UB-195).
+namespace core_security_guards_and_limits_tests
+
+test "codegen_gate hard-denies in production even with truthy hatch" {
+    let p = core_security_guards_and_limits.codegen_gate_eval("production", "true", "tool_forge")
+    assert !p.enabled && p.reason.contains("Production hard-deny")
+    let d = core_security_guards_and_limits.codegen_gate_eval("development", "YES", "tool_forge")
+    assert d.enabled
+}
+
+test "resource_guard and governance_policy reproduce UB-195a/c" {
+    let roots: Vec<str> = ["/app/supremeai_2.0", "/mnt/data"]
+    // UB-195a: legitimate filename with ".." rejected!
+    let r = core_security_guards_and_limits.verify_resource_path("/app/supremeai_2.0/foo..bar.txt", roots.view_of())
+    assert !r.ok
+    // UB-195c: skills/.env is ALLOWED while skills/foo..bar.py is blocked!
+    let g1 = core_security_guards_and_limits.validate_evolution_target("skills/.env")
+    assert g1.allowed
+    let g2 = core_security_guards_and_limits.validate_evolution_target("skills/foo..bar.py")
+    assert !g2.allowed
+    let g3 = core_security_guards_and_limits.validate_evolution_target("backend/core/security/ws_auth.py")
+    assert !g3.allowed
+}
+
+test "ip_blocklist_manager reproduces UB-195e release_ip still blocked bug" {
+    let st = core_security_guards_and_limits.IpBlockStore.new(true, false)
+    assert st.block_ip("1.2.3.4", "abuse")
+    assert st.is_ip_blocked("1.2.3.4")
+    assert st.release_ip("1.2.3.4")
+    // UB-195e: release_ip writes "" and is_ip_blocked checks val != "ok" -> STILL TRUE!
+    assert st.is_ip_blocked("1.2.3.4")
+}
+
+test "api_key_limiter reproduces UB-195d append-before-check and ws_auth UB-195f" {
+    let akl = core_security_guards_and_limits.ApiKeyFallbackLimiter.new(60.0, 100u64)
+    let (ok1, c1) = akl.allow("abcdef0123456789ffff", 2, 100.0)
+    let (ok2, c2) = akl.allow("abcdef0123456789ffff", 2, 101.0)
+    let (ok3, c3) = akl.allow("abcdef0123456789ffff", 2, 102.0)
+    assert ok1 && c1 == 1 && ok2 && c2 == 2 && !ok3 && c3 == 3
+
+    let ws = core_security_guards_and_limits.authenticate_ws_decision(
+        Option.Some("tok"), Option.None, false, "", Option.None, true, " admin ", true,
+    )
+    assert !ws.ok && ws.close_code == 1008 && ws.close_reason == "Forbidden"
+}

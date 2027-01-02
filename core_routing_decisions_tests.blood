@@ -1,0 +1,58 @@
+/// Unit tests for `core_routing_decisions.blood` (Phase 3.5, UB-196).
+namespace core_routing_decisions_tests
+
+test "decision_engine reproduces UB-196a/b/c" {
+    // UB-196a: "step0" contains substring "p0" -> AUDITOR L3!
+    let p1: Vec<str> = ["ui/button.tsx"]
+    let c1 = core_routing_decisions.classify_task("Fix step0 onboarding", p1.view_of())
+    assert c1.recommended_role == "AUDITOR" && c1.risk_tier == "L3" && c1.requires_approval
+
+    // UB-196b: extensionless "README" fails DOCS_PATTERNS because pattern is uppercase "README" vs lowercased "readme"
+    let p2: Vec<str> = ["README"]
+    let c2 = core_routing_decisions.classify_task("Update readme", p2.view_of())
+    assert c2.recommended_role == "CODER"
+
+    // UB-196c: negative error rate yields confidence > 1.0
+    let de = core_routing_decisions.DecisionEngineState.new(0.6)
+    let empty_flags: Vec<str> = []
+    let d = de.decide("k1", empty_flags.view_of(), -0.5, Option.Some(true))
+    assert d.action == "proceed" && d.confidence == 1.5
+}
+
+test "intent_router_v2 reproduces UB-196d negated deploy still routes to deploy" {
+    try {
+        let im = core_routing_decisions.IntentMatcher.new()?
+        let r = im.route_v2_regex("do not deploy to production")
+        assert r.action_type == "deploy" && r.requires_confirmation
+        let r2 = im.route_v2_regex("do not editor dekhao")
+        assert r2.action_type == "chat"
+    } catch {
+        regex.Refused { .. } => assert false,
+    }
+}
+
+test "task_router reproduces UB-196e _claim_specific bypass and strict > expiry" {
+    let tr = core_routing_decisions.TaskRouterState.new(60, 1)
+    let caps: Vec<str> = ["gpu"]
+    let _ = tr.submit("t1", "bash", "job1", caps.view_of(), Option.Some("coder"), 1, 2, 100.0)
+    // UB-196e: claim_specific bypasses role & capabilities!
+    let r = tr.claim_specific("t1", "observer-node", Option.Some(60), 100.0)
+    assert r.ok && r.attempts == 1
+    // At exact expiry (160.0), strict > means NOT expired yet!
+    let st = tr.stats(160.0)
+    assert st.leased == 1 && st.pending == 0
+    // At 160.1, reaped back to pending!
+    let st2 = tr.stats(160.1)
+    assert st2.leased == 0 && st2.pending == 1
+}
+
+test "dag_planner and ai_routing" {
+    let n1 = core_routing_decisions.DagNodeInput { task_id: "b", deps: ["a"] }
+    let n2 = core_routing_decisions.DagNodeInput { task_id: "a", deps: [] }
+    let nodes: Vec<core_routing_decisions.DagNodeInput> = [n1, n2]
+    let p = core_routing_decisions.plan_dag(nodes.view_of())
+    assert p.ok && p.tiers.len() == 2 && p.tiers[0][0] == "a" && p.tiers[1][0] == "b"
+
+    let ar = core_routing_decisions.ai_route("unknown_task")
+    assert ar.provider == "openai" && !ar.model.is_empty()
+}

@@ -1,0 +1,63 @@
+{"op":"classify_task","title":"Update auth middleware","scope_paths":["apps/core/auth/jwt.py"]}
+{"op":"classify_task","title":"Fix step0 onboarding wizard","scope_paths":["apps/web/wizard.tsx"]}
+{"op":"classify_task","title":"Docs update","scope_paths":["docs/guide.md","notes.txt"]}
+{"op":"classify_task","title":"Update README","scope_paths":["README"]}
+{"op":"classify_task","title":"Add unit tests","scope_paths":["tests/test_router.py","src/foo.test.ts"]}
+{"op":"classify_task","title":"Build feature","scope_paths":["apps/web/button.tsx","tests/test_button.py"]}
+{"op":"classify_task","title":"Empty paths","scope_paths":[]}
+{"op":"decide_reset","min_confidence":0.6}
+{"op":"decide","cache_key":"k1","sandbox_passed":false,"recent_error_rate":0.0,"risk_flags":[]}
+{"op":"decide","cache_key":"k1","sandbox_passed":false,"recent_error_rate":0.0,"risk_flags":[]}
+{"op":"decide","cache_key":"k2","sandbox_passed":true,"recent_error_rate":0.1,"risk_flags":["pii"]}
+{"op":"decide","cache_key":"k3","sandbox_passed":true,"recent_error_rate":0.5,"risk_flags":[]}
+{"op":"decide","cache_key":"k4","sandbox_passed":true,"recent_error_rate":0.2,"risk_flags":[]}
+{"op":"decide","cache_key":"k5","sandbox_passed":true,"recent_error_rate":-0.5,"risk_flags":[]}
+{"op":"intent_v1","prompt":"hello how are you today?"}
+{"op":"intent_v1","prompt":"Write a Python function to sort numbers"}
+{"op":"intent_v1","prompt":"Build a C++ algorithm"}
+{"op":"intent_v1","prompt":"Please trim and merge this video clip"}
+{"op":"intent_v1","prompt":"Edit the video timeline"}
+{"op":"intent_v1","prompt":"Deploy this app to firebase"}
+{"op":"intent_v1","prompt":"Publish release to vercel"}
+{"op":"intent_v1","prompt":"Ship it now"}
+{"op":"intent_v1","prompt":"Change theme and temperature in settings"}
+{"op":"intent_v1","prompt":"Research and summarize quantum computing"}
+{"op":"intent_v1","prompt":"Open IDE and start coding"}
+{"op":"intent_v2_regex","prompt":"ide kholo!"}
+{"op":"intent_v2_regex","prompt":"আইডিই খোলো।"}
+{"op":"intent_v2_regex","prompt":"current situation of Bangladesh?"}
+{"op":"intent_v2_regex","prompt":"বাংলাদেশের বর্তমান পরিস্থিতি?"}
+{"op":"intent_v2_regex","prompt":"do not check current situation of Bangladesh"}
+{"op":"intent_v2_regex","prompt":"do not editor dekhao"}
+{"op":"intent_v2_regex","prompt":"say 'editor dekhao' please"}
+{"op":"intent_v2_regex","prompt":"do not deploy to production"}
+{"op":"intent_v2_regex","prompt":"hello friend"}
+{"op":"tr_reset","lease_seconds":60,"max_active_per_node":1}
+{"op":"tr_submit","task_id":"bad1","task_type":"invalid","title":"x","now":100.0}
+{"op":"tr_submit","task_id":"bad2","task_type":"bash","target_role":"hacker","title":"x","now":100.0}
+{"op":"tr_submit","task_id":"t1","task_type":"bash","title":"low prio","priority":5,"max_attempts":2,"now":100.0}
+{"op":"tr_submit","task_id":"t2","task_type":"pytest","title":"high prio","priority":1,"required_capabilities":["gpu"],"target_role":"coder","max_attempts":2,"now":101.0}
+{"op":"tr_claim","node_id":"n1","role":"coder","capabilities":[],"now":102.0}
+{"op":"tr_claim","node_id":"n1","role":"coder","capabilities":["gpu"],"now":103.0}
+{"op":"tr_claim_specific","task_id":"t2","node_id":"n1","lease_seconds":50,"now":104.0}
+{"op":"tr_stats","now":154.0}
+{"op":"tr_stats","now":154.1}
+{"op":"tr_renew","task_id":"t1","node_id":"n1","lease_seconds":60,"now":155.0}
+{"op":"tr_complete","task_id":"t1","node_id":"n2","now":156.0}
+{"op":"tr_complete","task_id":"t1","node_id":"n1","now":156.0}
+{"op":"tr_cancel","task_id":"t1"}
+{"op":"tr_claim","node_id":"n2","role":"coder","capabilities":["gpu"],"now":157.0}
+{"op":"tr_fail","task_id":"t2","node_id":"n2","error":"oom","now":158.0}
+{"op":"tr_submit","task_id":"t3","task_type":"custom","title":"cancel me","now":159.0}
+{"op":"tr_cancel","task_id":"t3"}
+{"op":"tr_stats","now":160.0}
+{"op":"dag_plan","nodes":[{"id":"a","deps":[]},{"id":"b","deps":["a"]},{"id":"c","deps":["a"]},{"id":"d","deps":["b","c"]}]}
+{"op":"dag_plan","nodes":[{"id":"a","deps":["missing"]}]}
+{"op":"dag_plan","nodes":[{"id":"x","deps":["y"]},{"id":"y","deps":["x"]}]}
+{"op":"ai_route","task":"general"}
+{"op":"ai_route","task":"coding"}
+{"op":"ai_route","task":"fast"}
+{"op":"ai_route","task":"vision"}
+{"op":"ai_route","task":"research"}
+{"op":"ai_route","task":"summarize"}
+{"op":"ai_route","task":"nonexistent_task"}

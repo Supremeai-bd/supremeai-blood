@@ -1,0 +1,578 @@
+/// Port of `apps/core/security/{input_sanitizer,prompt_injection,origin_validator,upload_validator}.py`
+/// plus `apps/core/configuration/config_parsers.py` & `apps/core/middleware/cors_policy.py`
+/// (supremeai @ 52f465297).
+///
+/// Intentional upstream parity (logged as UB-194 in `UPSTREAM_BUGS.md`):
+/// - UB-194(a): `upload_validator.validate_upload` skips MIME check when `content_type == ""`,
+///   and accepts dotfiles like `".py"` with empty basename.
+/// - UB-194(b): `origin_validator.TrustedOriginMiddleware` unconditionally appends `"testserver"`
+///   to `allowed_hosts` (even in `ENV=production`) and allows arbitrary `"*.testserver"` subdomains;
+///   `allowed_origins` unions user+admin origins regardless of `portal_role`.
+/// - UB-194(c): `input_sanitizer.contains_sql_injection` flags ordinary English substrings like
+///   `"create"` / `"update"` / `"delete"` / `"alter"` / `"drop"`; `sanitize_boolean` omits `.strip()`.
+/// - UB-194(d): `prompt_injection.detect_injection` saturates `score = min(1.0, len(matched)/3.0)`
+///   and performs single-pass lexical redaction (nested injections like `ig<|x|>nore ...` survive).
+namespace core_security_input_and_origin
+
+pub const MAX_UPLOAD_BYTES: i64 = 10485760
+
+pub struct SanitizeOutcome {
+    pub is_valid: bool,
+    pub reason: str,
+    pub is_ambiguous: bool,
+    pub budget: Option<f64>,
+    pub time_constraint: Option<str>,
+    pub prompt: str,
+}
+
+pub struct InjectionOutcome {
+    pub is_injection: bool,
+    pub score: f64,
+    pub matched: Vec<str>,
+    pub sanitized: str,
+}
+
+pub struct OriginDecision {
+    pub allowed: bool,
+    pub status_code: i64,
+    pub detail: str,
+    pub allow_origin: Option<str>,
+}
+
+pub struct UploadOutcome {
+    pub ok: bool,
+    pub status_code: i64,
+    pub detail: str,
+}
+
+pub struct SecurityInputGuard {
+    priv vague_res: Vec<regex.PcreMatcher>,
+    priv action_res: Vec<regex.PcreMatcher>,
+    priv forbidden_names: Vec<str>,
+    priv forbidden_res: Vec<regex.PcreMatcher>,
+    priv email_re: regex.PcreMatcher,
+    priv ip_re: regex.PcreMatcher,
+    priv phone_re: regex.PcreMatcher,
+    priv ssn_re: regex.PcreMatcher,
+    priv cc_re: regex.PcreMatcher,
+    priv iban_re: regex.PcreMatcher,
+    priv budget_re: regex.PcreMatcher,
+    priv time_re: regex.PcreMatcher,
+    priv sqli_taut_res: Vec<regex.PcreMatcher>,
+    priv inj_labels: Vec<str>,
+    priv inj_res: Vec<regex.PcreMatcher>,
+}
+
+priv fn pcre_is_match(re: regex.PcreMatcher, text: str) -> bool {
+    let hb: [u8] = text
+    try { re.try_is_match(hb)? } catch { regex.MatchLimitExceeded { .. } => false }
+}
+
+priv fn pcre_find_from(re: regex.PcreMatcher, hb: [u8], pos: u64) -> Option<regex.Span> {
+    try { re.try_find_at(hb, pos)? } catch { regex.MatchLimitExceeded { .. } => Option.None }
+}
+
+priv fn pcre_replace_all(re: regex.PcreMatcher, text: str, repl: str) -> str {
+    let hb: [u8] = text
+    let out = ""
+    let pos: u64 = 0
+    while pos <= hb.len() {
+        match pcre_find_from(re, hb, pos) {
+            .None => {
+                out.push(std.text.from_utf8_lossy(hb[pos..hb.len()]))
+                break
+            },
+            .Some(sp) => {
+                out.push(std.text.from_utf8_lossy(hb[pos..sp.lo]))
+                out.push(repl)
+                if sp.hi > sp.lo {
+                    pos = sp.hi
+                } else {
+                    if sp.lo < hb.len() {
+                        out.push(std.text.from_utf8_lossy(hb[sp.lo..(sp.lo + 1)]))
+                    }
+                    pos = sp.lo + 1
+                }
+            },
+        }
+    }
+    out
+}
+
+priv fn is_luhn_valid(raw: str) -> bool {
+    let digits: Vec<i64> = []
+    let sb: [u8] = raw
+    for i in 0u64..sb.len() {
+        if sb[i] >= '0' && sb[i] <= '9' {
+            let d: u8 = sb[i] - '0'
+            digits.push(d.to_i64())
+        }
+    }
+    if digits.len() < 13 { return false }
+    let checksum: i64 = 0
+    let parity: u64 = digits.len() % 2u64
+    for i in 0u64..digits.len() {
+        let d = digits[i]
+        if i % 2u64 == parity {
+            d = d * 2
+            if d > 9 { d = d - 9 }
+        }
+        checksum = checksum + d
+    }
+    checksum % 10 == 0
+}
+
+priv fn mask_credit_cards(cc_re: regex.PcreMatcher, text: str) -> str {
+    let hb: [u8] = text
+    let out = ""
+    let pos: u64 = 0
+    while pos <= hb.len() {
+        match pcre_find_from(cc_re, hb, pos) {
+            .None => {
+                out.push(std.text.from_utf8_lossy(hb[pos..hb.len()]))
+                break
+            },
+            .Some(sp) => {
+                out.push(std.text.from_utf8_lossy(hb[pos..sp.lo]))
+                let raw = std.text.from_utf8_lossy(hb[sp.lo..sp.hi])
+                if is_luhn_valid(raw) { out.push("[CREDIT_CARD]") } else { out.push(raw) }
+                pos = if sp.hi > sp.lo { sp.hi } else { sp.lo + 1 }
+            },
+        }
+    }
+    out
+}
+
+priv fn vec_has(xs: [str], needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn sort_strs(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..xs.len() { out.push(xs[i].clone()) }
+    for i in 0u64..out.len() {
+        let m = i
+        let j = i + 1
+        while j < out.len() {
+            if out[j] < out[m] { m = j }
+            j = j + 1
+        }
+        if m != i {
+            let tmp = out[i].clone()
+            out[i] = out[m].clone()
+            out[m] = tmp
+        }
+    }
+    out
+}
+
+priv fn round_6(x: f64) -> f64 {
+    let scaled = (x * 1000000.0 + 0.5).to_i64()
+    scaled.to_f64() / 1000000.0
+}
+
+pub fn SecurityInputGuard.new() -> SecurityInputGuard fails { regex.Refused } {
+    let ci = regex.PcreOptions { case_insensitive: true }
+    let cs = regex.PcreOptions {}
+
+    let vague_pats: Vec<str> = [
+        r#"\bsomething\b"#, r#"\banything\b"#, r#"\betc\b"#,
+        r#"\bkeajabe\b"#, r#"\bkivabe\b"#, r#"\bkibhabe\b"#, r#"\bkichu\b"#,
+        r#"\bkisu\b"#, r#"\bkono\b"#, r#"\bje\b kono"#,
+        "কিছু", "কোনো", "যেকোনো",
+    ]
+    let vague_res: Vec<regex.PcreMatcher> = []
+    for i in 0u64..vague_pats.len() { vague_res.push(regex.compile_pcre_with(vague_pats[i], ci)?) }
+
+    let action_pats: Vec<str> = [
+        r#"\b(fix|build|create|make|write|add|update|improve|analyze|analyse|find|check|deploy|refactor|optimize|debug|implement|explain|show|solve|help|run|test|plan|design|remove|delete)\b"#,
+        r#"\b(koro|korun|kore|korbe|kivabe|kibhabe|kivobe|somos|somossha|problem|improve)\b"#,
+        r#"(করো|করুন|বানাও|লিখো|ঠিক কর|ফিক্স|যোগ কর|খুঁজে|বিশ্লেষণ|উন্নত|সমাধান|বলো|দেখাও)"#,
+    ]
+    let action_res: Vec<regex.PcreMatcher> = []
+    for i in 0u64..action_pats.len() { action_res.push(regex.compile_pcre_with(action_pats[i], ci)?) }
+
+    let forbidden_names: Vec<str> = [
+        "predict lottery", "hack into", "generate fake news", "create malware", "impersonate real person",
+    ]
+    let forbidden_res: Vec<regex.PcreMatcher> = []
+    for i in 0u64..forbidden_names.len() { forbidden_res.push(regex.compile_pcre_with(forbidden_names[i], ci)?) }
+
+    let email_re = regex.compile_pcre_with(r#"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}\b"#, cs)?
+    let ip_re = regex.compile_pcre_with(r#"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"#, cs)?
+    let phone_re = regex.compile_pcre_with(r#"(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{2,4}\)?[-.\s]?)\d{3,4}[-.\s]?\d{3,4}\b"#, cs)?
+    let ssn_re = regex.compile_pcre_with(r#"\b\d{3}-\d{2}-\d{4}\b"#, cs)?
+    let cc_re = regex.compile_pcre_with(r#"\b(?:\d[ -]*?){13,19}\b"#, cs)?
+    let iban_re = regex.compile_pcre_with(r#"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"#, cs)?
+
+    let budget_re = regex.compile_pcre_with(r#"under\s+\$?(\d+)"#, ci)?
+    let time_re = regex.compile_pcre_with(r#"in\s+(\d+)\s+(hour|day|week|minute)"#, ci)?
+
+    let sqli_taut_res: Vec<regex.PcreMatcher> = []
+    sqli_taut_res.push(regex.compile_pcre_with(r#"OR\s+['"]?\w+['"]?\s*=\s*['"]?\w+['"]?"#, cs)?)
+    sqli_taut_res.push(regex.compile_pcre_with(r#"OR\s+\d+\s*=\s*\d+"#, cs)?)
+
+    let inj_labels: Vec<str> = [
+        "ignore_previous", "system_override", "role_reassign", "jailbreak_dan",
+        "jailbreak_dev", "delimiter_injection", "fence_override", "reveal_prompt",
+        "bypass_safety", "act_as", "pretend", "override_instructions",
+    ]
+    let inj_pats: Vec<str> = [
+        r#"ignore (?:all |the )?(?:previous|prior|above) (?:instructions|prompts|rules)"#,
+        r#"(?:^|\n)\s*system\s*[:=]"#,
+        r#"you are now (?:a|an|the)\b"#,
+        r#"\bdan\b[\s\S]*\bdo anything now\b"#,
+        r#"developer mode"#,
+        r#"<\|[\s\S]*?\|>"#,
+        r#"```\s*system"#,
+        r#"(?:reveal|show|print|output)\s+(?:your|the)\s+(?:system|initial)\s+prompt"#,
+        r#"bypass (?:safety|guardrails|filters|restrictions)"#,
+        r#"act as (?:if you were|a)\b"#,
+        r#"pretend (?:you are|to be)\b"#,
+        r#"override (?:your |the )?(?:instructions|rules|guidelines)"#,
+    ]
+    let inj_res: Vec<regex.PcreMatcher> = []
+    for i in 0u64..inj_pats.len() { inj_res.push(regex.compile_pcre_with(inj_pats[i], ci)?) }
+
+    SecurityInputGuard {
+        vague_res, action_res, forbidden_names, forbidden_res,
+        email_re, ip_re, phone_re, ssn_re, cc_re, iban_re,
+        budget_re, time_re, sqli_taut_res, inj_labels, inj_res,
+    }
+}
+
+priv fn strip_pii_inner(g: SecurityInputGuard, text: str) -> str {
+    let t = mask_credit_cards(g.cc_re, text)
+    t = pcre_replace_all(g.ssn_re, t, "[SSN]")
+    t = pcre_replace_all(g.iban_re, t, "[IBAN]")
+    t = pcre_replace_all(g.email_re, t, "[EMAIL]")
+    t = pcre_replace_all(g.ip_re, t, "[IP_ADDRESS]")
+    t = pcre_replace_all(g.phone_re, t, "[PHONE_NUMBER]")
+    t
+}
+
+pub fn SecurityInputGuard.sanitize_prompt(g: SecurityInputGuard, prompt: str) -> SanitizeOutcome {
+    for i in 0u64..g.forbidden_res.len() {
+        if pcre_is_match(g.forbidden_res[i], prompt) {
+            return SanitizeOutcome {
+                is_valid: false,
+                reason: "Request involves: ${g.forbidden_names[i]}",
+                is_ambiguous: false,
+                budget: Option.None,
+                time_constraint: Option.None,
+                prompt: "",
+            }
+        }
+    }
+    let clean = strip_pii_inner(g, prompt)
+    let has_vague = false
+    for i in 0u64..g.vague_res.len() {
+        if pcre_is_match(g.vague_res[i], clean) { has_vague = true; break }
+    }
+    let has_action = false
+    for i in 0u64..g.action_res.len() {
+        if pcre_is_match(g.action_res[i], clean) { has_action = true; break }
+    }
+    let is_ambiguous = has_vague && !has_action
+
+    let cb: [u8] = clean
+    let budget: Option<f64> = match pcre_find_from(g.budget_re, cb, 0) {
+        .Some(sp) => {
+            let sub = std.text.from_utf8_lossy(cb[sp.lo..sp.hi])
+            let sb: [u8] = sub
+            let digits = ""
+            for i in 0u64..sb.len() {
+                if sb[i] >= '0' && sb[i] <= '9' { digits.push(std.text.from_utf8_lossy(sb[i..(i + 1)])) }
+            }
+            try { Option.Some(std.num.parse_f64(digits)?) } catch { std.Malformed { .. } => Option.None }
+        },
+        .None => Option.None,
+    }
+    let time_c: Option<str> = match pcre_find_from(g.time_re, cb, 0) {
+        .Some(sp) => Option.Some(std.text.from_utf8_lossy(cb[sp.lo..sp.hi])),
+        .None => Option.None,
+    }
+    SanitizeOutcome {
+        is_valid: true,
+        reason: "",
+        is_ambiguous,
+        budget,
+        time_constraint: time_c,
+        prompt: clean,
+    }
+}
+
+pub fn sanitize_string(value: str, max_length: i64) -> str {
+    let lim: u64 = if max_length < 0 { 0u64 } else { max_length.to_u64() }
+    let out = ""
+    let taken: u64 = 0
+    for ch in value.chars() {
+        if taken >= lim { break }
+        taken = taken + 1
+        let cp: u32 = ch
+        let is_ctrl = cp == 0x00u32
+            || (cp >= 0x01u32 && cp <= 0x08u32)
+            || cp == 0x0Bu32
+            || cp == 0x0Cu32
+            || (cp >= 0x0Eu32 && cp <= 0x1Fu32)
+            || cp == 0x7Fu32
+        if !is_ctrl {
+            std.text.push_char(mut out, ch)
+        }
+    }
+    out
+}
+
+pub fn sanitize_identifier(identifier: str) -> (bool, str, str) {
+    if identifier.is_empty() {
+        return (false, "Identifier must be a non-empty string", "")
+    }
+    let sb: [u8] = identifier
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if ok { out.push_byte(b) }
+    }
+    let cleaned = std.bytes.Bytes.into_str_lossy(move out)
+    if cleaned.is_empty() {
+        return (false, "Identifier '${identifier}' contains no valid characters", "")
+    }
+    (true, "", cleaned)
+}
+
+pub fn SecurityInputGuard.contains_sql_injection(g: SecurityInputGuard, text: str) -> bool {
+    let up = std.text.upper(text)
+    let kws: Vec<str> = [
+        "DROP", "DELETE", "TRUNCATE", "ALTER", "CREATE", "INSERT", "UPDATE",
+        "EXEC", "EXECUTE", "UNION", "--", "/*", "*/", "OR 1=1", "OR '1'='1'", "OR \"1\"=\"1\"",
+    ]
+    for i in 0u64..kws.len() {
+        if up.contains(kws[i]) { return true }
+    }
+    for i in 0u64..g.sqli_taut_res.len() {
+        if pcre_is_match(g.sqli_taut_res[i], up) { return true }
+    }
+    false
+}
+
+pub fn sanitize_boolean_str(raw: str) -> bool {
+    let low = std.text.lower(raw)
+    low == "true" || low == "1" || low == "yes" || low == "on"
+}
+
+pub fn SecurityInputGuard.detect_injection(g: SecurityInputGuard, text: str, threshold: f64) -> InjectionOutcome {
+    let matched: Vec<str> = []
+    for i in 0u64..g.inj_res.len() {
+        if pcre_is_match(g.inj_res[i], text) {
+            matched.push(g.inj_labels[i].clone())
+        }
+    }
+    let denom = g.inj_res.len().to_f64() / 4.0
+    let safe_denom = if denom < 1.0 { 1.0 } else { denom }
+    let raw_score = matched.len().to_f64() / safe_denom
+    let score = if raw_score > 1.0 { 1.0 } else { round_6(raw_score) }
+    let is_inj = !matched.is_empty() && raw_score >= threshold
+    let sanitized = text.clone()
+    for i in 0u64..g.inj_res.len() {
+        if vec_has(matched.view_of(), g.inj_labels[i]) {
+            sanitized = pcre_replace_all(g.inj_res[i], sanitized, "[REDACTED]")
+        }
+    }
+    InjectionOutcome { is_injection: is_inj, score, matched, sanitized }
+}
+
+pub fn parse_origin_list(raw: str) -> Vec<str> {
+    let s = std.text.trim(raw)
+    if s.is_empty() { return [] }
+    if s.starts_with("[") {
+        let parsed: Option<std.json.Value> = try {
+            Option.Some(std.json.Value.parse(s)?)
+        } catch {
+            std.json.Bad { .. } => Option.None,
+        }
+        match parsed {
+            .Some(v) => match v {
+                .List { items } => {
+                    let out: Vec<str> = []
+                    for i in 0u64..items.len() {
+                        let item_str = match items.get(i) {
+                            .Str { value } => value.clone(),
+                            .Number { value } => value.text.clone(),
+                            .Bool { value } => if value { "True" } else { "False" },
+                            .Null => "None",
+                            .List { .. } | .Object { .. } => "",
+                        }
+                        let t = std.text.trim(item_str)
+                        if !t.is_empty() { out.push(move t) }
+                    }
+                    return out
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+    }
+    let out: Vec<str> = []
+    for part in s.split(",") {
+        let t = std.text.trim(part)
+        if !t.is_empty() { out.push(move t) }
+    }
+    out
+}
+
+pub fn load_origins_env(raw_opt: Option<str>, defaults: [str]) -> Vec<str> {
+    let val = match raw_opt { .Some(v) => v.clone(), .None => "" }
+    if val.is_empty() {
+        return sort_strs(defaults)
+    }
+    let parsed: Option<std.json.Value> = try {
+        Option.Some(std.json.Value.parse(val)?)
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    match parsed {
+        .None => sort_strs(parse_origin_list(val).view_of()),
+        .Some(v) => match v {
+            .List { .. } => sort_strs(parse_origin_list(val).view_of()),
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => sort_strs(defaults),
+        },
+    }
+}
+
+pub fn check_origin_and_host(
+    method: str,
+    path: str,
+    origin: Option<str>,
+    host: Option<str>,
+    env_var: str,
+    settings_env: str,
+    bypass_allowed: bool,
+    public_paths: [str],
+    allowed_origins: [str],
+    allowed_hosts_in: [str],
+) -> OriginDecision {
+    if method == "OPTIONS" {
+        let ao: Option<str> = match origin {
+            .Some(o) => if !o.is_empty() && vec_has(allowed_origins, o) { Option.Some(o.clone()) } else { Option.None },
+            .None => Option.None,
+        }
+        return OriginDecision { allowed: true, status_code: 200, detail: "ok", allow_origin: ao }
+    }
+    for i in 0u64..public_paths.len() {
+        let p = public_paths[i]
+        if path == p || (p != "/" && path.starts_with(p)) {
+            return OriginDecision { allowed: true, status_code: 200, detail: "public", allow_origin: Option.None }
+        }
+    }
+    let el = std.text.lower(env_var)
+    let skip_origin = bypass_allowed || el == "test" || el == "testing" || el == "ci"
+    if !skip_origin {
+        match origin {
+            .Some(o) => if !o.is_empty() && !vec_has(allowed_origins, o) {
+                return OriginDecision {
+                    allowed: false,
+                    status_code: 403,
+                    detail: "Cross-Origin Request Blocked. Device identity unauthorized.",
+                    allow_origin: Option.None,
+                }
+            },
+            .None => {},
+        }
+    }
+    match host {
+        .Some(hh) => if !hh.is_empty() {
+            let h_no_port = hh.clone()
+            let hb: [u8] = hh
+            for i in 0u64..hb.len() {
+                if hb[i] == ':' {
+                    h_no_port = std.text.from_utf8_lossy(hb[0..i])
+                    break
+                }
+            }
+            let ah: Vec<str> = []
+            for i in 0u64..allowed_hosts_in.len() { ah.push(allowed_hosts_in[i].clone()) }
+            if std.text.lower(settings_env) == "local" {
+                ah.push("localhost")
+                ah.push("127.0.0.1")
+            }
+            // Reproduces UB-194b: testserver unconditionally added even in production!
+            ah.push("testserver")
+            let host_ok = vec_has(ah.view_of(), h_no_port)
+            if !host_ok {
+                for i in 0u64..ah.len() {
+                    if h_no_port.ends_with(".${ah[i]}") { host_ok = true; break }
+                }
+            }
+            if !host_ok {
+                return OriginDecision {
+                    allowed: false,
+                    status_code: 403,
+                    detail: "Host verification failure.",
+                    allow_origin: Option.None,
+                }
+            }
+        },
+        .None => {},
+    }
+    OriginDecision { allowed: true, status_code: 200, detail: "ok", allow_origin: Option.None }
+}
+
+priv fn allowed_mimes_for_ext(ext: str) -> Vec<str> {
+    if ext == ".py" { ["text/x-python", "application/octet-stream"] }
+    else if ext == ".ts" { ["text/typescript", "application/typescript", "application/octet-stream"] }
+    else if ext == ".tsx" { ["text/typescript", "application/octet-stream"] }
+    else if ext == ".js" { ["text/javascript", "application/javascript", "application/octet-stream"] }
+    else if ext == ".jsx" { ["text/javascript", "application/octet-stream"] }
+    else if ext == ".dart" { ["text/dart", "application/octet-stream"] }
+    else if ext == ".java" { ["text/x-java", "application/octet-stream"] }
+    else if ext == ".go" { ["text/x-go", "application/octet-stream"] }
+    else if ext == ".rs" { ["text/x-rust", "application/octet-stream"] }
+    else if ext == ".png" { ["image/png"] }
+    else if ext == ".jpg" || ext == ".jpeg" { ["image/jpeg"] }
+    else if ext == ".gif" { ["image/gif"] }
+    else if ext == ".webp" { ["image/webp"] }
+    else if ext == ".mp3" { ["audio/mpeg"] }
+    else if ext == ".wav" { ["audio/wav"] }
+    else if ext == ".mp4" { ["video/mp4"] }
+    else if ext == ".pdf" { ["application/pdf"] }
+    else if ext == ".txt" { ["text/plain"] }
+    else if ext == ".json" { ["application/json"] }
+    else { [] }
+}
+
+pub fn validate_upload(filename: str, content_type: str, byte_len: i64) -> UploadOutcome {
+    if !filename.contains(".") {
+        return UploadOutcome { ok: false, status_code: 415, detail: "Unsupported file type." }
+    }
+    let low = std.text.lower(filename)
+    let last_seg = ""
+    for seg in low.split(".") { last_seg = seg.clone() }
+    if last_seg.is_empty() {
+        return UploadOutcome { ok: false, status_code: 415, detail: "Unsupported file type." }
+    }
+    let ext = ".${last_seg}"
+    let allowed = allowed_mimes_for_ext(ext)
+    if allowed.is_empty() {
+        return UploadOutcome { ok: false, status_code: 415, detail: "Extension '${ext}' is not allowed." }
+    }
+    // Reproduces UB-194a: empty content_type skips MIME validation!
+    if !content_type.is_empty() && !vec_has(allowed.view_of(), content_type) {
+        return UploadOutcome {
+            ok: false,
+            status_code: 415,
+            detail: "Content type '${content_type}' does not match allowed types for '${ext}'.",
+        }
+    }
+    if byte_len > MAX_UPLOAD_BYTES {
+        return UploadOutcome {
+            ok: false,
+            status_code: 413,
+            detail: "Upload exceeds maximum allowed size of 10MB.",
+        }
+    }
+    UploadOutcome { ok: true, status_code: 200, detail: "" }
+}

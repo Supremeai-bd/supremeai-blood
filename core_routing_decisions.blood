@@ -1,0 +1,1120 @@
+/// Port of `apps/core/routing/{decision_engine,intent_router,intent_router_v2,
+/// task_router,_task_router_models,dag_planner,ai_routing}.py` (supremeai @ 52f465297).
+///
+/// Intentional upstream parity (logged as UB-196 in `UPSTREAM_BUGS.md`):
+/// - UB-196(a): `decision_engine.classify_task` checks `"p0" in title.lower()` (matches `"step0"`).
+/// - UB-196(b): `decision_engine.classify_task` checks uppercase `"README"` / `"AGENTS"` against
+///   lowercased `scope_paths` (dead match on extensionless `"README"` / `"AGENTS"`).
+/// - UB-196(c): `decision_engine.decide` computes `max(0.0, 1.0 - error_rate)` without upper clamp
+///   (negative `recent_error_rate` yields `confidence > 1.0`).
+/// - UB-196(d): `intent_router_v2._route_regex` ignores `negated` for `score_action_keywords`
+///   (`"do not deploy to production"` still routes to `"deploy"`).
+/// - UB-196(e): `task_router._claim_specific` bypasses `max_active_per_node`, `capabilities`,
+///   and `target_role` checks; `_is_expired` uses strict `>` (`now == expires` stays leased).
+namespace core_routing_decisions
+
+// ========================================================================= //
+// Structs
+// ========================================================================= //
+
+pub struct TaskClassification {
+    pub recommended_role: str,
+    pub risk_tier: str,
+    pub requires_approval: bool,
+    pub rationale: str,
+}
+
+pub struct DecisionResult {
+    pub action: str,
+    pub confidence: f64,
+    pub reason: Option<str>,
+    pub history_len: i64,
+}
+
+pub struct DecisionCacheEntry {
+    pub key: str,
+    pub action: str,
+    pub confidence: f64,
+    pub reason: Option<str>,
+}
+
+pub struct DecisionEngineState {
+    pub min_confidence: f64,
+    pub history_len: i64,
+    pub cache: Vec<DecisionCacheEntry>,
+}
+
+pub struct IntentAction {
+    pub action_type: str,
+    pub target_module: Option<str>,
+    pub confidence: f64,
+    pub requires_confirmation: bool,
+    pub label: Option<str>,
+    pub language: Option<str>,
+    pub filename: Option<str>,
+    pub deploy_target: Option<str>,
+    pub operations: Vec<str>,
+    pub setting_changes: Vec<str>,
+}
+
+pub struct IntentMatcher {
+    priv action_names: Vec<str>,
+    priv action_targets: Vec<str>,
+    priv action_labels: Vec<str>,
+    priv action_confirm: Vec<bool>,
+    priv kw_action_idx: Vec<u64>,
+    priv kw_res: Vec<regex.PcreMatcher>,
+    priv lang_codes: Vec<str>,
+    priv lang_res: Vec<regex.PcreMatcher>,
+    priv neg_re: regex.PcreMatcher,
+    priv ed_dekhao_re: regex.PcreMatcher,
+}
+
+pub struct TaskRecord {
+    pub task_id: str,
+    pub task_type: str,
+    pub title: str,
+    pub required_capabilities: Vec<str>,
+    pub target_role: Option<str>,
+    pub priority: i64,
+    pub status: str,
+    pub created_at_epoch: f64,
+    pub lease_node_id: Option<str>,
+    pub lease_expires_epoch: Option<f64>,
+    pub attempts: i64,
+    pub max_attempts: i64,
+    pub error: Option<str>,
+}
+
+pub struct TaskRouterState {
+    pub lease_seconds: i64,
+    pub max_active_per_node: i64,
+    pub tasks: Vec<TaskRecord>,
+}
+
+pub struct TaskOpResult {
+    pub ok: bool,
+    pub error: str,
+    pub task_id: Option<str>,
+    pub status: Option<str>,
+    pub attempts: i64,
+    pub reaped: Vec<str>,
+}
+
+pub struct TaskStats {
+    pub pending: i64,
+    pub leased: i64,
+    pub done: i64,
+    pub failed: i64,
+    pub cancelled: i64,
+}
+
+pub struct DagNodeInput {
+    pub task_id: str,
+    pub deps: Vec<str>,
+}
+
+pub struct DagPlanResult {
+    pub ok: bool,
+    pub error: str,
+    pub tiers: Vec<Vec<str>>,
+    pub topo_valid: bool,
+}
+
+pub struct AiRouteResult {
+    pub task: str,
+    pub provider: str,
+    pub model: str,
+    pub fallback: Vec<str>,
+}
+
+// ========================================================================= //
+// Helpers
+// ========================================================================= //
+
+priv fn pcre_is_match(re: regex.PcreMatcher, text: str) -> bool {
+    let hb: [u8] = text
+    try { re.try_is_match(hb)? } catch { regex.MatchLimitExceeded { .. } => false }
+}
+
+priv fn vec_has(xs: [str], needle: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i] == needle { return true }
+    }
+    false
+}
+
+priv fn clone_str_vec(xs: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0u64..xs.len() { out.push(xs[i].clone()) }
+    out
+}
+
+priv fn sort_strs(xs: [str]) -> Vec<str> {
+    let out = clone_str_vec(xs)
+    for i in 0u64..out.len() {
+        let m = i
+        let j = i + 1
+        while j < out.len() {
+            if out[j] < out[m] { m = j }
+            j = j + 1
+        }
+        if m != i {
+            let tmp = out[i].clone()
+            out[i] = out[m].clone()
+            out[m] = tmp
+        }
+    }
+    out
+}
+
+priv fn round_3(x: f64) -> f64 {
+    let scaled = (x * 1000.0 + 0.5).to_i64()
+    scaled.to_f64() / 1000.0
+}
+
+priv fn escape_regex_literal(s: str) -> str {
+    let out = ""
+    let sb: [u8] = s
+    for i in 0u64..sb.len() {
+        let b = sb[i]
+        if b == '+' || b == '.' || b == '*' || b == '?' || b == '^' || b == '$'
+            || b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}'
+            || b == '|' || b == '\\' {
+            out.push("\\")
+        }
+        out.push(std.text.from_utf8_lossy(sb[i..(i + 1)]))
+    }
+    out
+}
+
+priv fn take_chars(s: str, max_n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for ch in s.chars() {
+        if i >= max_n { break }
+        std.text.push_char(mut out, ch)
+        i = i + 1
+    }
+    out
+}
+
+// ========================================================================= //
+// 1. decision_engine.py
+// ========================================================================= //
+
+pub fn classify_task(title: str, scope_paths: [str]) -> TaskClassification {
+    let norm: Vec<str> = []
+    for i in 0u64..scope_paths.len() { norm.push(std.text.lower(scope_paths[i])) }
+
+    let crit_pats: Vec<str> = ["core/", "security/", "auth/", "vault/", ".github/workflows/"]
+    let is_critical = false
+    for i in 0u64..norm.len() {
+        for j in 0u64..crit_pats.len() {
+            if norm[i].contains(crit_pats[j]) { is_critical = true; break }
+        }
+        if is_critical { break }
+    }
+    // Reproduces UB-196a: substring "p0" in title.lower() matches "step0"!
+    if is_critical || std.text.lower(title).contains("p0") {
+        return TaskClassification {
+            recommended_role: "AUDITOR",
+            risk_tier: "L3",
+            requires_approval: true,
+            rationale: "Touches critical security/orchestration paths; mandates AUDITOR role.",
+        }
+    }
+
+    // Reproduces UB-196b: uppercase "README" / "AGENTS" compared against lowercased paths!
+    let docs_pats: Vec<str> = ["docs/", ".md", "README", "AGENTS"]
+    if !norm.is_empty() {
+        let all_docs = true
+        for i in 0u64..norm.len() {
+            let p = norm[i]
+            let ok = p.ends_with(".md") || p.ends_with(".txt")
+            if !ok {
+                for j in 0u64..docs_pats.len() {
+                    if p.contains(docs_pats[j]) { ok = true; break }
+                }
+            }
+            if !ok { all_docs = false; break }
+        }
+        if all_docs {
+            return TaskClassification {
+                recommended_role: "SCOUT",
+                risk_tier: "L1",
+                requires_approval: false,
+                rationale: "Documentation or recon diff only; SCOUT role assigned.",
+            }
+        }
+    }
+
+    let test_pats: Vec<str> = ["test", "tests/", "_test.py", ".test.ts"]
+    if !norm.is_empty() {
+        let all_tests = true
+        for i in 0u64..norm.len() {
+            let ok = false
+            for j in 0u64..test_pats.len() {
+                if norm[i].contains(test_pats[j]) { ok = true; break }
+            }
+            if !ok { all_tests = false; break }
+        }
+        if all_tests {
+            return TaskClassification {
+                recommended_role: "BREAKER",
+                risk_tier: "L2",
+                requires_approval: false,
+                rationale: "Verification & test-focused scope; BREAKER role assigned.",
+            }
+        }
+    }
+
+    TaskClassification {
+        recommended_role: "CODER",
+        risk_tier: "L2",
+        requires_approval: false,
+        rationale: "Standard domain feature or bugfix; CODER role assigned.",
+    }
+}
+
+pub fn DecisionEngineState.new(min_confidence: f64) -> DecisionEngineState {
+    DecisionEngineState { min_confidence, history_len: 0, cache: [] }
+}
+
+pub fn DecisionEngineState.decide(
+    mut st: DecisionEngineState,
+    cache_key: str,
+    risk_flags: [str],
+    recent_error_rate: f64,
+    sandbox_passed: Option<bool>,
+) -> DecisionResult {
+    for i in 0u64..st.cache.len() {
+        if st.cache[i].key == cache_key {
+            return DecisionResult {
+                action: st.cache[i].action.clone(),
+                confidence: st.cache[i].confidence,
+                reason: st.cache[i].reason.clone(),
+                history_len: st.history_len,
+            }
+        }
+    }
+    let action = "proceed"
+    let confidence = 1.0
+    let reason: Option<str> = Option.None
+
+    let sb_false = match sandbox_passed { .Some(b) => !b, .None => false }
+    if sb_false {
+        action = "block"
+        confidence = 1.0
+        reason = Option.Some("sandbox_failed")
+    } else if !risk_flags.is_empty() {
+        action = "review"
+        confidence = 0.5
+        reason = Option.Some("risk_flags")
+    } else {
+        // Reproduces UB-196c: max(0.0, 1.0 - error_rate) with NO upper clamp!
+        let c = 1.0 - recent_error_rate
+        confidence = if c < 0.0 { 0.0 } else { c }
+        action = if confidence >= st.min_confidence { "proceed" } else { "review" }
+        reason = Option.None
+    }
+
+    st.history_len = st.history_len + 1
+    st.cache.push(DecisionCacheEntry {
+        key: cache_key.clone(),
+        action: action.clone(),
+        confidence,
+        reason: reason.clone(),
+    })
+    DecisionResult { action, confidence, reason, history_len: st.history_len }
+}
+
+// ========================================================================= //
+// 2. intent_router.py (v1) + intent_router_v2.py (v2 regex)
+// ========================================================================= //
+
+pub fn IntentMatcher.new() -> IntentMatcher fails { regex.Refused } {
+    let cs = regex.PcreOptions {}
+    let action_names: Vec<str> = [
+        "code_generate", "ide_open", "video_edit", "research", "deploy", "settings_change",
+    ]
+    let action_targets: Vec<str> = [
+        "ide", "ide", "video_editor", "research", "deploy", "settings",
+    ]
+    let action_labels: Vec<str> = [
+        "Generate Code", "Open IDE", "Edit Video", "Research", "Deploy", "Settings",
+    ]
+    let action_confirm: Vec<bool> = [false, false, true, false, true, false]
+
+    let kw_action_idx: Vec<u64> = []
+    let kw_res: Vec<regex.PcreMatcher> = []
+
+    let kw0: Vec<str> = [
+        "write", "create", "generate", "build", "make", "implement", "function", "component",
+        "script", "program", "code", "api", "class", "method", "algorithm", "cli", "tool", "bot",
+        "python", "javascript", "typescript", "react", "node",
+    ]
+    for i in 0u64..kw0.len() {
+        kw_action_idx.push(0u64)
+        let pat = "(?:^|\\W)${escape_regex_literal(kw0[i])}(?:\\W|$)"
+        kw_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+    let kw1: Vec<str> = [
+        "open ide", "switch to code", "show editor", "editor dekhao", "full editor",
+        "open editor", "edit code", "start coding", "write code", "new file", "open project",
+    ]
+    for i in 0u64..kw1.len() {
+        kw_action_idx.push(1u64)
+        let pat = "(?:^|\\W)${escape_regex_literal(kw1[i])}(?:\\W|$)"
+        kw_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+    let kw2: Vec<str> = [
+        "video", "edit", "trim", "cut", "merge", "timeline", "clip", "frame",
+        "audio", "background music", "transition",
+    ]
+    for i in 0u64..kw2.len() {
+        kw_action_idx.push(2u64)
+        let pat = "(?:^|\\W)${escape_regex_literal(kw2[i])}(?:\\W|$)"
+        kw_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+    let kw3: Vec<str> = [
+        "search", "research", "find", "look up", "google", "investigate", "explain",
+        "what is", "who is", "summarize", "analyze data", "report",
+    ]
+    for i in 0u64..kw3.len() {
+        kw_action_idx.push(3u64)
+        let pat = "(?:^|\\W)${escape_regex_literal(kw3[i])}(?:\\W|$)"
+        kw_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+    let kw4: Vec<str> = [
+        "deploy", "publish", "push to production", "go live", "release", "host", "ship it",
+    ]
+    for i in 0u64..kw4.len() {
+        kw_action_idx.push(4u64)
+        let pat = "(?:^|\\W)${escape_regex_literal(kw4[i])}(?:\\W|$)"
+        kw_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+    let kw5: Vec<str> = [
+        "settings", "preferences", "config", "theme", "model", "provider", "temperature", "max tokens",
+    ]
+    for i in 0u64..kw5.len() {
+        kw_action_idx.push(5u64)
+        let pat = "(?:^|\\W)${escape_regex_literal(kw5[i])}(?:\\W|$)"
+        kw_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+
+    let lang_names: Vec<str> = [
+        "python", "javascript", "typescript", "react", "node", "java", "c++", "cpp",
+        "rust", "go", "html", "css", "sql", "shell", "bash",
+    ]
+    let lang_codes: Vec<str> = [
+        "python", "javascript", "typescript", "jsx", "javascript", "java", "cpp", "cpp",
+        "rust", "go", "html", "css", "sql", "bash", "bash",
+    ]
+    let lang_res: Vec<regex.PcreMatcher> = []
+    for i in 0u64..lang_names.len() {
+        let pat = "(?:^|\\W)${escape_regex_literal(lang_names[i])}(?:\\W|$)"
+        lang_res.push(regex.compile_pcre_with(pat, cs)?)
+    }
+
+    let neg_re = regex.compile_pcre_with(r#"\b(?:don't|do not|not|never|no|na|korona)\b|(?:করো না|করবেন না)"#, cs)?
+    let ed_dekhao_re = regex.compile_pcre_with(r#"\beditor dekhao\b"#, cs)?
+
+    IntentMatcher {
+        action_names, action_targets, action_labels, action_confirm,
+        kw_action_idx, kw_res, lang_codes, lang_res,
+        neg_re, ed_dekhao_re,
+    }
+}
+
+priv fn score_keywords(m: IntentMatcher, low: str) -> Vec<i64> {
+    let scores: Vec<i64> = [0, 0, 0, 0, 0, 0]
+    for i in 0u64..m.kw_res.len() {
+        if pcre_is_match(m.kw_res[i], low) {
+            let idx = m.kw_action_idx[i]
+            scores[idx] = scores[idx] + 1
+        }
+    }
+    scores
+}
+
+priv fn guess_filename(lang: str) -> str {
+    if lang == "python" { "main.py" }
+    else if lang == "javascript" { "index.js" }
+    else if lang == "typescript" { "index.ts" }
+    else if lang == "jsx" { "App.jsx" }
+    else if lang == "tsx" { "App.tsx" }
+    else if lang == "html" { "index.html" }
+    else if lang == "java" { "Main.java" }
+    else if lang == "rust" { "main.rs" }
+    else if lang == "go" { "main.go" }
+    else { "component.tsx" }
+}
+
+priv fn strip_right_punct(s: str) -> str {
+    let chars: Vec<char> = []
+    for ch in s.chars() { chars.push(ch) }
+    let end = chars.len()
+    while end > 0 {
+        let ch = chars[end - 1]
+        if ch == '?' || ch == '।' || ch == '.' || ch == '!' { end = end - 1 } else { break }
+    }
+    while end > 0 {
+        let ch = chars[end - 1]
+        if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' { end = end - 1 } else { break }
+    }
+    let out = ""
+    for i in 0u64..end { std.text.push_char(mut out, chars[i]) }
+    out
+}
+
+priv fn is_word_or_bn(s: str) -> bool {
+    if s.is_empty() { return false }
+    for ch in s.chars() {
+        let cp: u32 = ch
+        let ok = (cp >= 0x30u32 && cp <= 0x39u32)
+            || (cp >= 0x41u32 && cp <= 0x5Au32)
+            || (cp >= 0x61u32 && cp <= 0x7Au32)
+            || cp == 0x5Fu32
+            || (cp >= 0x0980u32 && cp <= 0x09FFu32)
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn is_editor_request(compact: str) -> bool {
+    let body = compact.clone()
+    if body.starts_with("please") {
+        let bb: [u8] = body
+        if bb.len() > 6 && (bb[6] == ' ' || bb[6] == '\t' || bb[6] == '\n') {
+            body = std.text.trim(std.text.from_utf8_lossy(bb[6..bb.len()]))
+        }
+    }
+    let chars: Vec<char> = []
+    for ch in body.chars() { chars.push(ch) }
+    let end = chars.len()
+    while end > 0 {
+        let ch = chars[end - 1]
+        if ch == '.' || ch == '!' || ch == '?' || ch == '।' { end = end - 1 } else { break }
+    }
+    let stem = ""
+    for i in 0u64..end { std.text.push_char(mut stem, chars[i]) }
+    stem == "ide khoro" || stem == "ide kholo" || stem == "আইডিই খোলো" || stem == "এডিটর খোলো"
+}
+
+priv fn has_quote_char(s: str) -> bool {
+    for ch in s.chars() {
+        let cp: u32 = ch
+        if cp == 0x27u32 || cp == 0x22u32 || cp == 0x2018u32 || cp == 0x2019u32 || cp == 0x201Cu32 || cp == 0x201Du32 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_research_query(compact: str) -> bool {
+    let stripped = strip_right_punct(compact)
+    let prefixes: Vec<str> = ["current situation of ", "current situation in "]
+    for pi in 0u64..prefixes.len() {
+        let pfx = prefixes[pi]
+        if stripped.starts_with(pfx) {
+            let sb: [u8] = stripped
+            let pb: [u8] = pfx
+            let rest = std.text.from_utf8_lossy(sb[pb.len()..sb.len()])
+            if rest.is_empty() { return false }
+            let spaced = ""
+            let rb: [u8] = rest
+            for j in 0u64..rb.len() {
+                if rb[j] == '-' { spaced.push(" ") } else { spaced.push(std.text.from_utf8_lossy(rb[j..(j + 1)])) }
+            }
+            let cnt: i64 = 0
+            let all_ok = true
+            for part in spaced.split(" ") {
+                cnt = cnt + 1
+                if !is_word_or_bn(part) { all_ok = false; break }
+            }
+            return cnt >= 1 && cnt <= 4 && all_ok
+        }
+    }
+    let suffixes: Vec<str> = [" current situation", " বর্তমান পরিস্থিতি"]
+    let bn_poss: Vec<str> = ["er", "এর", "ের", "র"]
+    for si in 0u64..suffixes.len() {
+        let sfx = suffixes[si]
+        if stripped.ends_with(sfx) {
+            let sb: [u8] = stripped
+            let xb: [u8] = sfx
+            let stem = std.text.from_utf8_lossy(sb[0..(sb.len() - xb.len())])
+            if !is_word_or_bn(stem) { return false }
+            for bi in 0u64..bn_poss.len() {
+                let bp = bn_poss[bi]
+                let stb: [u8] = stem
+                let bpb: [u8] = bp
+                if stem.ends_with(bp) && stb.len() > bpb.len() { return true }
+            }
+            return false
+        }
+    }
+    false
+}
+
+pub fn IntentMatcher.route_v1(m: IntentMatcher, prompt: str) -> IntentAction {
+    let low = std.text.lower(prompt)
+    let scores = score_keywords(m, low)
+    let total: i64 = 0
+    let best_i: u64 = 0
+    let best_s: i64 = 0
+    for i in 0u64..scores.len() {
+        total = total + scores[i]
+        if scores[i] > best_s {
+            best_s = scores[i]
+            best_i = i
+        }
+    }
+    if total == 0 {
+        return IntentAction {
+            action_type: "chat",
+            target_module: Option.None,
+            confidence: 0.5,
+            requires_confirmation: false,
+            label: Option.None,
+            language: Option.None,
+            filename: Option.None,
+            deploy_target: Option.None,
+            operations: [],
+            setting_changes: [],
+        }
+    }
+    let best = m.action_names[best_i].clone()
+    let conf = round_3(best_s.to_f64() / total.to_f64())
+    let lang: Option<str> = Option.None
+    let fname: Option<str> = Option.None
+    let deploy_t: Option<str> = Option.None
+    let ops: Vec<str> = []
+    let changes: Vec<str> = []
+
+    if best == "code_generate" {
+        let detected = "javascript"
+        for i in 0u64..m.lang_res.len() {
+            if pcre_is_match(m.lang_res[i], low) { detected = m.lang_codes[i].clone(); break }
+        }
+        fname = Option.Some(guess_filename(detected))
+        lang = Option.Some(move detected)
+    } else if best == "video_edit" {
+        let cand_ops: Vec<str> = ["trim", "cut", "merge", "transition", "filter", "overlay", "caption"]
+        for i in 0u64..cand_ops.len() {
+            if low.contains(cand_ops[i]) { ops.push(cand_ops[i].clone()) }
+        }
+        if ops.is_empty() { ops.push("edit") }
+    } else if best == "deploy" {
+        let dt = if low.contains("firebase") { "firebase" } else if low.contains("vercel") { "vercel" } else { "cloud_run" }
+        deploy_t = Option.Some(dt)
+    } else if best == "settings_change" {
+        let cands: Vec<str> = ["theme", "model", "provider", "temperature", "max tokens", "compact"]
+        for i in 0u64..cands.len() {
+            if low.contains(cands[i]) { changes.push(cands[i].clone()) }
+        }
+    }
+
+    IntentAction {
+        action_type: best,
+        target_module: Option.Some(m.action_targets[best_i].clone()),
+        confidence: conf,
+        requires_confirmation: m.action_confirm[best_i],
+        label: Option.Some(m.action_labels[best_i].clone()),
+        language: lang,
+        filename: fname,
+        deploy_target: deploy_t,
+        operations: ops,
+        setting_changes: changes,
+    }
+}
+
+pub fn IntentMatcher.route_v2_regex(m: IntentMatcher, prompt: str) -> IntentAction {
+    let low = std.text.lower(prompt)
+    let compact = std.text.trim(low)
+    let editor_req = is_editor_request(compact)
+    let research_req = is_research_query(compact)
+    let negated = pcre_is_match(m.neg_re, low)
+    if negated { research_req = false }
+
+    if pcre_is_match(m.ed_dekhao_re, low) && (has_quote_char(low) || negated) {
+        return IntentAction {
+            action_type: "chat",
+            target_module: Option.None,
+            confidence: 0.5,
+            requires_confirmation: false,
+            label: Option.None,
+            language: Option.None,
+            filename: Option.None,
+            deploy_target: Option.None,
+            operations: [],
+            setting_changes: [],
+        }
+    }
+
+    // Reproduces UB-196d: negated does NOT suppress keyword scores like "do not deploy"!
+    let scores = score_keywords(m, low)
+    let total: i64 = 0
+    for i in 0u64..scores.len() { total = total + scores[i] }
+    if total == 0 {
+        if editor_req { scores[1] = 1; total = 1 }
+        else if research_req { scores[3] = 1; total = 1 }
+    }
+    if total == 0 {
+        return IntentAction {
+            action_type: "chat",
+            target_module: Option.None,
+            confidence: 0.5,
+            requires_confirmation: false,
+            label: Option.None,
+            language: Option.None,
+            filename: Option.None,
+            deploy_target: Option.None,
+            operations: [],
+            setting_changes: [],
+        }
+    }
+    let best_i: u64 = 0
+    let best_s: i64 = 0
+    for i in 0u64..scores.len() {
+        if scores[i] > best_s {
+            best_s = scores[i]
+            best_i = i
+        }
+    }
+    IntentAction {
+        action_type: m.action_names[best_i].clone(),
+        target_module: Option.Some(m.action_targets[best_i].clone()),
+        confidence: round_3(best_s.to_f64() / total.to_f64()),
+        requires_confirmation: m.action_confirm[best_i],
+        label: Option.Some(m.action_labels[best_i].clone()),
+        language: Option.None,
+        filename: Option.None,
+        deploy_target: Option.None,
+        operations: [],
+        setting_changes: [],
+    }
+}
+
+// ========================================================================= //
+// 3. task_router.py
+// ========================================================================= //
+
+pub fn TaskRouterState.new(lease_seconds: i64, max_active_per_node: i64) -> TaskRouterState {
+    TaskRouterState { lease_seconds, max_active_per_node, tasks: [] }
+}
+
+priv fn is_task_expired(t: TaskRecord, now: f64) -> bool {
+    if t.status != "leased" { return false }
+    // Reproduces UB-196e: strict > (now == lease_expires_epoch stays leased)
+    match t.lease_expires_epoch {
+        .Some(exp) => now > exp,
+        .None => false,
+    }
+}
+
+priv fn reap_expired_inner(mut st: TaskRouterState, now: f64) -> Vec<str> {
+    let reaped: Vec<str> = []
+    for i in 0u64..st.tasks.len() {
+        if is_task_expired(st.tasks[i], now) {
+            st.tasks[i].lease_node_id = Option.None
+            st.tasks[i].lease_expires_epoch = Option.None
+            if st.tasks[i].attempts >= st.tasks[i].max_attempts {
+                st.tasks[i].status = "failed"
+            } else {
+                st.tasks[i].status = "pending"
+            }
+            reaped.push(st.tasks[i].task_id.clone())
+        }
+    }
+    reaped
+}
+
+priv fn caps_subset(req: [str], have: [str]) -> bool {
+    for i in 0u64..req.len() {
+        if !vec_has(have, req[i]) { return false }
+    }
+    true
+}
+
+priv fn find_task_idx(st: TaskRouterState, task_id: str) -> Option<u64> {
+    for i in 0u64..st.tasks.len() {
+        if st.tasks[i].task_id == task_id { return Option.Some(i) }
+    }
+    Option.None
+}
+
+pub fn TaskRouterState.submit(
+    mut st: TaskRouterState,
+    task_id: str,
+    task_type: str,
+    title: str,
+    required_capabilities: [str],
+    target_role: Option<str>,
+    priority: i64,
+    max_attempts: i64,
+    now: f64,
+) -> TaskOpResult {
+    let valid_types: Vec<str> = ["bash", "custom", "file_edit", "git_push", "ollama", "pytest"]
+    if !vec_has(valid_types.view_of(), task_type) {
+        return TaskOpResult { ok: false, error: "invalid task_type '${task_type}'", task_id: Option.None, status: Option.None, attempts: 0, reaped: [] }
+    }
+    match target_role {
+        .Some(r) => {
+            let valid_roles: Vec<str> = ["planner", "coder", "tester", "gate", "observer"]
+            if !vec_has(valid_roles.view_of(), r) {
+                return TaskOpResult { ok: false, error: "invalid target_role '${r}'", task_id: Option.None, status: Option.None, attempts: 0, reaped: [] }
+            }
+        },
+        .None => {},
+    }
+    let rec = TaskRecord {
+        task_id: task_id.clone(),
+        task_type: task_type.clone(),
+        title: title.clone(),
+        required_capabilities: clone_str_vec(required_capabilities),
+        target_role: target_role.clone(),
+        priority,
+        status: "pending",
+        created_at_epoch: now,
+        lease_node_id: Option.None,
+        lease_expires_epoch: Option.None,
+        attempts: 0,
+        max_attempts,
+        error: Option.None,
+    }
+    match find_task_idx(st, task_id) {
+        .Some(idx) => { st.tasks[idx] = rec },
+        .None => { st.tasks.push(rec) },
+    }
+    TaskOpResult { ok: true, error: "", task_id: Option.Some(task_id.clone()), status: Option.Some("pending"), attempts: 0, reaped: [] }
+}
+
+pub fn TaskRouterState.claim(
+    mut st: TaskRouterState,
+    node_id: str,
+    role: Option<str>,
+    capabilities: [str],
+    lease_s_opt: Option<i64>,
+    now: f64,
+) -> TaskOpResult {
+    let lease_s = match lease_s_opt { .Some(v) => v, .None => st.lease_seconds }
+    if lease_s < 1 {
+        return TaskOpResult { ok: false, error: "lease_seconds must be >= 1", task_id: Option.None, status: Option.None, attempts: 0, reaped: [] }
+    }
+    let reaped = reap_expired_inner(mut st, now)
+    let active: i64 = 0
+    for i in 0u64..st.tasks.len() {
+        if st.tasks[i].status == "leased" {
+            match st.tasks[i].lease_node_id {
+                .Some(ln) => if ln == node_id { active = active + 1 },
+                .None => {},
+            }
+        }
+    }
+    if active >= st.max_active_per_node {
+        return TaskOpResult { ok: true, error: "", task_id: Option.None, status: Option.None, attempts: 0, reaped }
+    }
+    let best_idx: Option<u64> = Option.None
+    for i in 0u64..st.tasks.len() {
+        if st.tasks[i].status != "pending" { continue }
+        if !caps_subset(st.tasks[i].required_capabilities.view_of(), capabilities) { continue }
+        let role_ok = match st.tasks[i].target_role {
+            .None => true,
+            .Some(tr) => match role { .Some(r) => tr == r, .None => false },
+        }
+        if !role_ok { continue }
+        match best_idx {
+            .None => { best_idx = Option.Some(i) },
+            .Some(bi) => {
+                if st.tasks[i].priority < st.tasks[bi].priority
+                    || (st.tasks[i].priority == st.tasks[bi].priority
+                        && st.tasks[i].created_at_epoch < st.tasks[bi].created_at_epoch) {
+                    best_idx = Option.Some(i)
+                }
+            },
+        }
+    }
+    match best_idx {
+        .None => TaskOpResult { ok: true, error: "", task_id: Option.None, status: Option.None, attempts: 0, reaped },
+        .Some(bi) => {
+            st.tasks[bi].status = "leased"
+            st.tasks[bi].lease_node_id = Option.Some(node_id.clone())
+            st.tasks[bi].lease_expires_epoch = Option.Some(now + lease_s.to_f64())
+            st.tasks[bi].attempts = st.tasks[bi].attempts + 1
+            TaskOpResult {
+                ok: true,
+                error: "",
+                task_id: Option.Some(st.tasks[bi].task_id.clone()),
+                status: Option.Some("leased"),
+                attempts: st.tasks[bi].attempts,
+                reaped,
+            }
+        },
+    }
+}
+
+pub fn TaskRouterState.claim_specific(
+    mut st: TaskRouterState,
+    task_id: str,
+    node_id: str,
+    lease_s_opt: Option<i64>,
+    now: f64,
+) -> TaskOpResult {
+    let lease_s = match lease_s_opt { .Some(v) => v, .None => st.lease_seconds }
+    if lease_s < 1 {
+        return TaskOpResult { ok: false, error: "lease_seconds must be >= 1", task_id: Option.None, status: Option.None, attempts: 0, reaped: [] }
+    }
+    let reaped = reap_expired_inner(mut st, now)
+    match find_task_idx(st, task_id) {
+        .None => TaskOpResult { ok: false, error: "task_id '${task_id}' not found", task_id: Option.None, status: Option.None, attempts: 0, reaped },
+        .Some(bi) => {
+            if st.tasks[bi].status != "pending" {
+                return TaskOpResult { ok: true, error: "", task_id: Option.None, status: Option.Some(st.tasks[bi].status.clone()), attempts: st.tasks[bi].attempts, reaped }
+            }
+            // Reproduces UB-196e: bypasses max_active_per_node, capabilities, and target_role!
+            st.tasks[bi].status = "leased"
+            st.tasks[bi].lease_node_id = Option.Some(node_id.clone())
+            st.tasks[bi].lease_expires_epoch = Option.Some(now + lease_s.to_f64())
+            st.tasks[bi].attempts = st.tasks[bi].attempts + 1
+            TaskOpResult {
+                ok: true,
+                error: "",
+                task_id: Option.Some(st.tasks[bi].task_id.clone()),
+                status: Option.Some("leased"),
+                attempts: st.tasks[bi].attempts,
+                reaped,
+            }
+        },
+    }
+}
+
+priv fn check_active_lease(st: TaskRouterState, task_id: str, node_id: str, now: f64) -> (Option<u64>, str) {
+    match find_task_idx(st, task_id) {
+        .None => (Option.None, "task_id '${task_id}' not found"),
+        .Some(idx) => {
+            let leased_by = match st.tasks[idx].lease_node_id {
+                .Some(ln) => st.tasks[idx].status == "leased" && ln == node_id,
+                .None => false,
+            }
+            if !leased_by {
+                return (Option.None, "task ${task_id} is not leased by node '${node_id}'")
+            }
+            if is_task_expired(st.tasks[idx], now) {
+                return (Option.None, "task ${task_id} lease expired (node '${node_id}')")
+            }
+            (Option.Some(idx), "")
+        },
+    }
+}
+
+pub fn TaskRouterState.renew(mut st: TaskRouterState, task_id: str, node_id: str, lease_s_opt: Option<i64>, now: f64) -> TaskOpResult {
+    let lease_s = match lease_s_opt { .Some(v) => v, .None => st.lease_seconds }
+    if lease_s < 1 {
+        return TaskOpResult { ok: false, error: "lease_seconds must be >= 1", task_id: Option.None, status: Option.None, attempts: 0, reaped: [] }
+    }
+    let (idx_opt, err) = check_active_lease(st, task_id, node_id, now)
+    match idx_opt {
+        .None => TaskOpResult { ok: false, error: err, task_id: Option.None, status: Option.None, attempts: 0, reaped: [] },
+        .Some(idx) => {
+            st.tasks[idx].lease_expires_epoch = Option.Some(now + lease_s.to_f64())
+            TaskOpResult { ok: true, error: "", task_id: Option.Some(task_id.clone()), status: Option.Some("leased"), attempts: st.tasks[idx].attempts, reaped: [] }
+        },
+    }
+}
+
+pub fn TaskRouterState.complete(mut st: TaskRouterState, task_id: str, node_id: str, now: f64) -> TaskOpResult {
+    let (idx_opt, err) = check_active_lease(st, task_id, node_id, now)
+    match idx_opt {
+        .None => TaskOpResult { ok: false, error: err, task_id: Option.None, status: Option.None, attempts: 0, reaped: [] },
+        .Some(idx) => {
+            st.tasks[idx].status = "done"
+            st.tasks[idx].lease_node_id = Option.None
+            st.tasks[idx].lease_expires_epoch = Option.None
+            st.tasks[idx].error = Option.None
+            TaskOpResult { ok: true, error: "", task_id: Option.Some(task_id.clone()), status: Option.Some("done"), attempts: st.tasks[idx].attempts, reaped: [] }
+        },
+    }
+}
+
+pub fn TaskRouterState.fail(mut st: TaskRouterState, task_id: str, node_id: str, err_msg: str, now: f64) -> TaskOpResult {
+    let (idx_opt, err) = check_active_lease(st, task_id, node_id, now)
+    match idx_opt {
+        .None => TaskOpResult { ok: false, error: err, task_id: Option.None, status: Option.None, attempts: 0, reaped: [] },
+        .Some(idx) => {
+            st.tasks[idx].error = Option.Some(take_chars(err_msg, 2000u64))
+            st.tasks[idx].lease_node_id = Option.None
+            st.tasks[idx].lease_expires_epoch = Option.None
+            let next_st = if st.tasks[idx].attempts >= st.tasks[idx].max_attempts { "failed" } else { "pending" }
+            st.tasks[idx].status = next_st.clone()
+            TaskOpResult { ok: true, error: "", task_id: Option.Some(task_id.clone()), status: Option.Some(next_st), attempts: st.tasks[idx].attempts, reaped: [] }
+        },
+    }
+}
+
+pub fn TaskRouterState.cancel(mut st: TaskRouterState, task_id: str) -> TaskOpResult {
+    match find_task_idx(st, task_id) {
+        .None => TaskOpResult { ok: false, error: "task_id '${task_id}' not found", task_id: Option.None, status: Option.None, attempts: 0, reaped: [] },
+        .Some(idx) => {
+            let cur = st.tasks[idx].status.clone()
+            if cur == "done" || cur == "failed" || cur == "cancelled" {
+                return TaskOpResult { ok: false, error: "task ${task_id} already in terminal status '${cur}'", task_id: Option.None, status: Option.Some(cur), attempts: st.tasks[idx].attempts, reaped: [] }
+            }
+            st.tasks[idx].status = "cancelled"
+            st.tasks[idx].lease_node_id = Option.None
+            st.tasks[idx].lease_expires_epoch = Option.None
+            TaskOpResult { ok: true, error: "", task_id: Option.Some(task_id.clone()), status: Option.Some("cancelled"), attempts: st.tasks[idx].attempts, reaped: [] }
+        },
+    }
+}
+
+pub fn TaskRouterState.stats(mut st: TaskRouterState, now: f64) -> TaskStats {
+    let _ = reap_expired_inner(mut st, now)
+    let p: i64 = 0
+    let l: i64 = 0
+    let d: i64 = 0
+    let f: i64 = 0
+    let c: i64 = 0
+    for i in 0u64..st.tasks.len() {
+        let s = st.tasks[i].status
+        if s == "pending" { p = p + 1 }
+        else if s == "leased" { l = l + 1 }
+        else if s == "done" { d = d + 1 }
+        else if s == "failed" { f = f + 1 }
+        else if s == "cancelled" { c = c + 1 }
+    }
+    TaskStats { pending: p, leased: l, done: d, failed: f, cancelled: c }
+}
+
+// ========================================================================= //
+// 4. dag_planner.py
+// ========================================================================= //
+
+pub fn plan_dag(nodes: [DagNodeInput]) -> DagPlanResult {
+    let ids: Vec<str> = []
+    for i in 0u64..nodes.len() { ids.push(nodes[i].task_id.clone()) }
+
+    let in_deg: Vec<i64> = []
+    for _i in 0u64..nodes.len() { in_deg.push(0) }
+
+    // Deduplicated deps per node (Python TaskNode.dependencies is a set[str])
+    let uniq_deps: Vec<Vec<str>> = []
+    for i in 0u64..nodes.len() {
+        let ds: Vec<str> = []
+        for j in 0u64..nodes[i].deps.len() {
+            let dep = nodes[i].deps[j]
+            if !vec_has(ds.view_of(), dep) {
+                if !vec_has(ids.view_of(), dep) {
+                    return DagPlanResult {
+                        ok: false,
+                        error: "Task '${nodes[i].task_id}' depends on undefined task '${dep}'",
+                        tiers: [],
+                        topo_valid: false,
+                    }
+                }
+                ds.push(dep.clone())
+                in_deg[i] = in_deg[i] + 1
+            }
+        }
+        uniq_deps.push(ds)
+    }
+
+    // Kahn's algorithm
+    let queue: Vec<u64> = []
+    for i in 0u64..nodes.len() {
+        if in_deg[i] == 0 { queue.push(i) }
+    }
+    let ordered_count: u64 = 0
+    let head: u64 = 0
+    while head < queue.len() {
+        let cur = queue[head]
+        head = head + 1
+        ordered_count = ordered_count + 1
+        let cur_id = ids[cur]
+        for j in 0u64..nodes.len() {
+            if vec_has(uniq_deps[j].view_of(), cur_id) {
+                in_deg[j] = in_deg[j] - 1
+                if in_deg[j] == 0 { queue.push(j) }
+            }
+        }
+    }
+
+    if ordered_count != nodes.len() {
+        let unresolved = "["
+        let first = true
+        for i in 0u64..nodes.len() {
+            if in_deg[i] > 0 {
+                if !first { unresolved.push(", ") }
+                first = false
+                unresolved.push("'")
+                unresolved.push(ids[i])
+                unresolved.push("'")
+            }
+        }
+        unresolved.push("]")
+        return DagPlanResult {
+            ok: false,
+            error: "Circular dependency detected involving tasks: ${unresolved}",
+            tiers: [],
+            topo_valid: false,
+        }
+    }
+
+    // Execution tiers (each tier sorted alphabetically — 100% deterministic!)
+    let tiers: Vec<Vec<str>> = []
+    let completed: Vec<str> = []
+    let done_flags: Vec<bool> = []
+    for _i in 0u64..nodes.len() { done_flags.push(false) }
+
+    while completed.len() < nodes.len() {
+        let cur_tier: Vec<str> = []
+        let cur_idxs: Vec<u64> = []
+        for i in 0u64..nodes.len() {
+            if done_flags[i] { continue }
+            if caps_subset(uniq_deps[i].view_of(), completed.view_of()) {
+                cur_tier.push(ids[i].clone())
+                cur_idxs.push(i)
+            }
+        }
+        if cur_tier.is_empty() { break }
+        let sorted_tier = sort_strs(cur_tier.view_of())
+        for k in 0u64..cur_idxs.len() {
+            done_flags[cur_idxs[k]] = true
+            completed.push(ids[cur_idxs[k]].clone())
+        }
+        tiers.push(sorted_tier)
+    }
+
+    DagPlanResult { ok: true, error: "", tiers, topo_valid: true }
+}
+
+// ========================================================================= //
+// 5. ai_routing.py (delegates to synced `model_registry.blood` @ 52f465297)
+// ========================================================================= //
+
+pub fn list_ai_tasks() -> Vec<str> {
+    ["coding", "fast", "general", "research", "summarize", "vision"]
+}
+
+pub fn ai_route(task: str) -> AiRouteResult {
+    let provider = "openai"
+    let category = "default"
+    if task == "general" { provider = "openai"; category = "default" }
+    else if task == "coding" { provider = "openai"; category = "coding" }
+    else if task == "fast" { provider = "groq"; category = "fast" }
+    else if task == "vision" { provider = "openai"; category = "vision" }
+    else if task == "research" { provider = "anthropic"; category = "default" }
+    else if task == "summarize" { provider = "google"; category = "fast" }
+
+    let empty_patches: Vec<model_registry.Row> = []
+    let model = ""
+    let fallback: Vec<str> = []
+    try {
+        let rows = model_registry.build(empty_patches)?
+        model = model_registry.resolve_model(rows, provider, category)?
+        fallback = model_registry.fallback_chain(rows, provider)?
+    } catch {
+        model_registry.RegError { .. } => {},
+    }
+    AiRouteResult { task: task.clone(), provider, model, fallback }
+}

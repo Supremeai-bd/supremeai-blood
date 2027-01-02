@@ -1,0 +1,56 @@
+{"op":"codegen_gate","env":"production","hatch":"true","context":"tool_forge"}
+{"op":"codegen_gate","env":"PROD","hatch":"1","context":"ephemeral"}
+{"op":"codegen_gate","env":"development","hatch":"","context":"tool_forge"}
+{"op":"codegen_gate","env":"development","hatch":"false","context":"tool_forge"}
+{"op":"codegen_gate","env":"development","hatch":"yes","context":"tool_forge"}
+{"op":"codegen_gate","env":"staging","hatch":"1","context":"tool_forge"}
+{"op":"resource_guard","path":"/app/supremeai_2.0/src/main.py","roots":["/app/supremeai_2.0","/mnt/data","/tmp/sandboxes","/__w/supremeai/supremeai"]}
+{"op":"resource_guard","path":"/mnt/data/report.json","roots":["/app/supremeai_2.0","/mnt/data","/tmp/sandboxes","/__w/supremeai/supremeai"]}
+{"op":"resource_guard","path":"/app/supremeai_2.0/../etc/passwd","roots":["/app/supremeai_2.0","/mnt/data","/tmp/sandboxes","/__w/supremeai/supremeai"]}
+{"op":"resource_guard","path":"/app/supremeai_2.0/foo..bar.txt","roots":["/app/supremeai_2.0","/mnt/data","/tmp/sandboxes","/__w/supremeai/supremeai"]}
+{"op":"resource_guard","path":"/etc/passwd","roots":["/app/supremeai_2.0","/mnt/data","/tmp/sandboxes","/__w/supremeai/supremeai"]}
+{"op":"resource_guard","path":"/tmp/sandboxes/run1/out.txt","roots":["/app/supremeai_2.0","/mnt/data","/tmp/sandboxes","/__w/supremeai/supremeai"]}
+{"op":"workload_admit","user_id":"u1","agent_count":6}
+{"op":"workload_admit","user_id":"u1","agent_count":2,"parallelism":11}
+{"op":"workload_admit","user_id":"u1","prompt_text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","max_prompt_tokens":50}
+{"op":"workload_admit","user_id":"u1","retry_count":4}
+{"op":"workload_admit","user_id":"u1","queue_depth":51}
+{"op":"workload_admit","user_id":"u1","agent_count":0,"parallelism":-1}
+{"op":"workload_admit","user_id":"u1","agent_count":3,"parallelism":4,"prompt_text":"hello"}
+{"op":"governance_target","path":""}
+{"op":"governance_target","path":"skills/my_skill.py"}
+{"op":"governance_target","path":"./backend/brain/prompts/v1.txt"}
+{"op":"governance_target","path":"backend/core/security/ws_auth.py"}
+{"op":"governance_target","path":".env"}
+{"op":"governance_target","path":"skills/.env"}
+{"op":"governance_target","path":"skills/foo..bar.py"}
+{"op":"governance_target","path":"../etc/passwd"}
+{"op":"governance_target","path":"skills/../core/security/x.py"}
+{"op":"governance_target","path":"api/routes/chat.py"}
+{"op":"extract_api_key","x_api_key":"sk-1","authorization":"Bearer tok"}
+{"op":"extract_api_key","x_api_key":null,"authorization":"Bearer  my-token  "}
+{"op":"extract_api_key","x_api_key":null,"authorization":"bearer   "}
+{"op":"extract_api_key","x_api_key":null,"authorization":"Basic abc"}
+{"op":"extract_api_key","x_api_key":null,"authorization":null}
+{"op":"ak_reset"}
+{"op":"ak_allow","hash":"deadbeef123456789999","max_requests":2,"now":100.0}
+{"op":"ak_allow","hash":"deadbeef123456789999","max_requests":2,"now":110.0}
+{"op":"ak_allow","hash":"deadbeef123456789999","max_requests":2,"now":120.0}
+{"op":"ak_allow","hash":"deadbeef123456789999","max_requests":2,"now":161.0}
+{"op":"rate_limiter_unavailable","env":"production","limit":10}
+{"op":"rate_limiter_unavailable","env":"staging","limit":10}
+{"op":"rate_limiter_unavailable","env":"development","limit":10}
+{"op":"rate_limiter_unavailable","env":"local","limit":10}
+{"op":"ip_reset","configured":true,"redis_down":false}
+{"op":"ip_block","ip":"10.0.0.1","reason":"brute_force"}
+{"op":"ip_release","ip":"10.0.0.1"}
+{"op":"ip_reset","configured":true,"redis_down":true}
+{"op":"ip_block","ip":"10.0.0.2","reason":"abuse"}
+{"op":"ws_auth","query_token":"jwt1","verify_ok":true,"verified_role":"user","require_admin":false}
+{"op":"ws_auth","query_token":null,"cookie_token":"cjwt","verify_ok":true,"verified_role":"admin","require_admin":true}
+{"op":"ws_auth","query_token":null,"cookie_token":null,"msg_is_dict":true,"msg_type":"auth","msg_token":"mjwt","verify_ok":true,"verified_role":"user"}
+{"op":"ws_auth","query_token":null,"cookie_token":null,"msg_is_dict":true,"msg_type":"ping","msg_token":"mjwt"}
+{"op":"ws_auth","query_token":null,"cookie_token":null,"msg_is_dict":false}
+{"op":"ws_auth","query_token":"bad","verify_ok":false}
+{"op":"ws_auth","query_token":"jwt2","verify_ok":true,"verified_role":"user","require_admin":true}
+{"op":"ws_auth","query_token":"jwt3","verify_ok":true,"verified_role":" admin ","require_admin":true}
