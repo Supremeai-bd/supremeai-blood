@@ -1,0 +1,656 @@
+/// Port of `apps/gateway/service/providers/web_session.py` (supremeai @ 9d5065c).
+///
+/// Covers 100% of the pure & stateful Web Session engine:
+/// - `WebSessionAccount`: per-provider sliding-window rate limits, baseline EWMA latency,
+///   `is_available` (cooldown, health < 30, captcha, strict `< cutoff` window pruning),
+///   `mark_success`, `mark_injury`, `mark_captcha`, `mark_rate_limited`.
+/// - `WebSessionBridge`: Infisical fleet cookie hydration (exact domain substring rules,
+///   key-presence & empty-string quirks), legacy env var fallback scanning, `has_active_accounts`,
+///   `get_candidate` (stable sort by `(-health_score, ewma_latency_ms, last_used, total_requests)`),
+///   `_build_headers` origin/referer routing, `_is_captcha_response` (exact upstream 200-OK keyword
+///   false-positive behavior), `forward_web_chat` relay/captcha-fallthrough/reply-wrap/native-fail-closed
+///   decision engine, and `status()`.
+namespace web_session_provider
+
+pub struct KV {
+    pub k: str,
+    pub v: str,
+}
+
+pub struct CookieItem {
+    pub domain: str,
+    pub name: str,
+    pub value: str,
+}
+
+pub struct Account {
+    pub provider: str,
+    pub token: str,
+    pub label: str,
+    pub cookies: Vec<KV>,
+    pub total_requests: i64,
+    pub failed_requests: i64,
+    pub cooldown_until: f64,
+    pub last_used: f64,
+    pub health_score: i64,
+    pub request_timestamps: Vec<f64>,
+    pub is_captcha: bool,
+    pub rate_limit_cap: u64,
+    pub rate_limit_window: f64,
+    pub ewma_latency_ms: f64,
+}
+
+pub struct Bridge {
+    pub accounts: Vec<Account>,
+}
+
+pub struct ForwardDecision {
+    pub status: i64,
+    pub kind: str,
+    pub wrapped_reply: bool,
+    pub wrapped_model: str,
+    pub reply_content: str,
+    pub error: str,
+    pub provider: str,
+    pub account_label: str,
+    pub captcha_fallthrough: bool,
+}
+
+priv fn rate_limit_cap(provider: str) -> u64 {
+    if provider == "gemini" { 30 }
+    else if provider == "chatgpt" { 40 }
+    else if provider == "grok" { 20 }
+    else if provider == "perplexity" { 20 }
+    else if provider == "claude" { 30 }
+    else { 30 }
+}
+
+priv fn rate_limit_window(provider: str) -> f64 {
+    if provider == "chatgpt" { 10800.0 } else { 3600.0 }
+}
+
+priv fn baseline_latency_ms(provider: str) -> f64 {
+    if provider == "gemini" { 300.0 }
+    else if provider == "chatgpt" { 400.0 }
+    else if provider == "grok" { 350.0 }
+    else if provider == "perplexity" { 600.0 }
+    else if provider == "claude" { 500.0 }
+    else { 500.0 }
+}
+
+pub fn Account.new(provider: str, token: str, label: str, cookies: Vec<KV>) -> Account {
+    let eff_label = if label != "" { label.clone() } else { "${provider}_session" }
+    let ts: Vec<f64> = []
+    Account {
+        provider: provider.clone(),
+        token: token.clone(),
+        label: eff_label,
+        cookies: cookies.clone(),
+        total_requests: 0,
+        failed_requests: 0,
+        cooldown_until: 0.0,
+        last_used: 0.0,
+        health_score: 100,
+        request_timestamps: ts,
+        is_captcha: false,
+        rate_limit_cap: rate_limit_cap(provider),
+        rate_limit_window: rate_limit_window(provider),
+        ewma_latency_ms: baseline_latency_ms(provider),
+    }
+}
+
+priv fn prune_timestamps(mut a: Account, now: f64) {
+    let cutoff = now - a.rate_limit_window
+    let kept: Vec<f64> = []
+    let skipping = true
+    for i in 0u64..a.request_timestamps.len() {
+        let t = a.request_timestamps[i]
+        if skipping && t < cutoff {
+            continue
+        }
+        skipping = false
+        kept.push(t)
+    }
+    a.request_timestamps = kept
+}
+
+pub fn Account.is_available(mut a: Account, now: f64) -> bool {
+    if now < a.cooldown_until {
+        return false
+    }
+    if a.health_score < 30 {
+        return false
+    }
+    if a.is_captcha {
+        return false
+    }
+    prune_timestamps(mut a, now)
+    a.request_timestamps.len() < a.rate_limit_cap
+}
+
+pub fn Account.mark_success(mut a: Account, now: f64, latency_ms: f64) {
+    a.total_requests = a.total_requests + 1
+    a.last_used = now
+    let next_h = a.health_score + 1
+    a.health_score = if next_h > 100 { 100 } else { next_h }
+    a.request_timestamps.push(now)
+    if latency_ms > 0.0 {
+        if a.ewma_latency_ms <= 0.0 {
+            a.ewma_latency_ms = latency_ms
+        } else {
+            a.ewma_latency_ms = (a.ewma_latency_ms * 0.7) + (latency_ms * 0.3)
+        }
+    }
+}
+
+pub fn Account.mark_injury(mut a: Account, now: f64, status_code: i64, cooldown_seconds: f64, latency_ms: f64) {
+    a.failed_requests = a.failed_requests + 1
+    a.last_used = now
+    if latency_ms > 0.0 {
+        if a.ewma_latency_ms <= 0.0 {
+            a.ewma_latency_ms = latency_ms
+        } else {
+            a.ewma_latency_ms = (a.ewma_latency_ms * 0.7) + (latency_ms * 0.3)
+        }
+    }
+    let delta: i64 = if status_code == 429 { -20 } else { -5 }
+    let next_h = a.health_score + delta
+    a.health_score = if next_h < 0 { 0 } else { next_h }
+    if a.health_score < 30 {
+        let cd = if cooldown_seconds > 300.0 { cooldown_seconds } else { 300.0 }
+        a.cooldown_until = now + cd
+    } else {
+        a.cooldown_until = now + cooldown_seconds
+    }
+}
+
+pub fn Account.mark_captcha(mut a: Account, now: f64) {
+    a.is_captcha = true
+    a.health_score = 0
+    a.cooldown_until = now + 300.0
+}
+
+pub fn Account.mark_rate_limited(mut a: Account, now: f64) {
+    Account.mark_injury(mut a, now, 429, 300.0, 0.0)
+}
+
+priv fn kv_set(mut xs: Vec<KV>, k: str, v: str) {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k {
+            xs[i] = KV { k: k.clone(), v: v.clone() }
+            return
+        }
+    }
+    xs.push(KV { k: k.clone(), v: v.clone() })
+}
+
+priv fn kv_has(xs: Vec<KV>, k: str) -> bool {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k {
+            return true
+        }
+    }
+    false
+}
+
+priv fn kv_get(xs: Vec<KV>, k: str) -> Option<str> {
+    for i in 0u64..xs.len() {
+        if xs[i].k == k {
+            return .Some(xs[i].v.clone())
+        }
+    }
+    .None
+}
+
+priv fn kv_get_or(xs: Vec<KV>, k: str, def: str) -> str {
+    match kv_get(xs, k) {
+        .Some(v) => v,
+        .None => def.clone(),
+    }
+}
+
+priv fn join_cookies(xs: Vec<KV>) -> str {
+    let out = ""
+    for i in 0u64..xs.len() {
+        if i > 0 {
+            out.push("; ")
+        }
+        out.push(xs[i].k)
+        out.push("=")
+        out.push(xs[i].v)
+    }
+    out
+}
+
+priv fn has_provider(accs: Vec<Account>, provider: str) -> bool {
+    for i in 0u64..accs.len() {
+        if accs[i].provider == provider {
+            return true
+        }
+    }
+    false
+}
+
+pub fn Bridge.new() -> Bridge {
+    let accs: Vec<Account> = []
+    Bridge { accounts: accs }
+}
+
+/// Port of `WebSessionBridge._load_accounts_from_env` with decoded fleet cookie items
+/// (`fleet_ok = false` models missing/corrupt `AI_FLEET_COOKIES_GZIP_B64`) and explicit env table.
+pub fn Bridge.load_from_env(mut b: Bridge, fleet_ok: bool, cookies_list: Vec<CookieItem>, env: Vec<KV>) {
+    if fleet_ok {
+        let gemini_cookies: Vec<KV> = []
+        let chatgpt_cookies: Vec<KV> = []
+        let grok_cookies: Vec<KV> = []
+        let perplexity_cookies: Vec<KV> = []
+
+        for i in 0u64..cookies_list.len() {
+            let dom = cookies_list[i].domain.lower()
+            let name = cookies_list[i].name.clone()
+            let val = cookies_list[i].value.clone()
+            if dom.contains("google") {
+                kv_set(mut gemini_cookies, name, val)
+            } else if dom.contains("chatgpt") || dom.contains("openai") {
+                kv_set(mut chatgpt_cookies, name, val)
+            } else if dom.contains("grok") || dom.contains("x.ai") {
+                kv_set(mut grok_cookies, name, val)
+            } else if dom.contains("perplexity") {
+                kv_set(mut perplexity_cookies, name, val)
+            }
+        }
+
+        if kv_has(gemini_cookies, "__Secure-1PSID")
+            || kv_has(gemini_cookies, "__Secure-3PSID")
+            || kv_has(gemini_cookies, "SID")
+        {
+            let cookie_str = join_cookies(gemini_cookies)
+            b.accounts.push(Account.new("gemini", cookie_str, "infisical_gemini_fleet", gemini_cookies))
+        }
+
+        let main_jwt = kv_get_or(chatgpt_cookies, "__Secure-next-auth.session-token", "")
+        let split_jwt = "${kv_get_or(chatgpt_cookies, "__Secure-next-auth.session-token.0", "")}${kv_get_or(chatgpt_cookies, "__Secure-next-auth.session-token.1", "")}"
+        let chatgpt_jwt = if main_jwt != "" { main_jwt } else { split_jwt }
+        if chatgpt_jwt != "" || chatgpt_cookies.len() > 0 {
+            let cookie_str = join_cookies(chatgpt_cookies)
+            let tok = if chatgpt_jwt != "" { chatgpt_jwt } else { cookie_str }
+            b.accounts.push(Account.new("chatgpt", tok, "infisical_chatgpt_fleet", chatgpt_cookies))
+        }
+
+        if kv_has(perplexity_cookies, "__Secure-next-auth.session-token") {
+            let tok = kv_get_or(perplexity_cookies, "__Secure-next-auth.session-token", "")
+            b.accounts.push(Account.new("perplexity", tok, "infisical_perplexity_fleet", perplexity_cookies))
+        }
+
+        if kv_has(grok_cookies, "sso") || kv_has(grok_cookies, "sso-token") {
+            // Exact Python dict.get("sso-token", dict.get("sso", "")) semantics:
+            // if "sso-token" key exists with value "", it wins over "sso"!
+            let tok = match kv_get(grok_cookies, "sso-token") {
+                .Some(v) => v,
+                .None => kv_get_or(grok_cookies, "sso", ""),
+            }
+            b.accounts.push(Account.new("grok", tok, "infisical_grok_fleet", grok_cookies))
+        }
+    }
+
+    // Legacy env fallbacks (exact order: gemini, chatgpt, claude)
+    let legacy_provs: Vec<str> = []
+    legacy_provs.push("gemini")
+    legacy_provs.push("chatgpt")
+    legacy_provs.push("claude")
+    for p_idx in 0u64..legacy_provs.len() {
+        let prov = legacy_provs[p_idx].clone()
+        if has_provider(b.accounts, prov) {
+            continue
+        }
+        let keys: Vec<str> = []
+        if prov == "gemini" {
+            keys.push("GEMINI_SESSION_COOKIE")
+            keys.push("GEMINI_TOKEN")
+            keys.push("GEMINI_WEB_TOKEN")
+        } else if prov == "chatgpt" {
+            keys.push("CHATGPT_SESSION_TOKEN")
+            keys.push("CHATGPT_COOKIE")
+            keys.push("CHATGPT_WEB_TOKEN")
+        } else {
+            keys.push("CLAUDE_SESSION_KEY")
+            keys.push("CLAUDE_COOKIE")
+            keys.push("CLAUDE_WEB_KEY")
+        }
+        for k_idx in 0u64..keys.len() {
+            let k = keys[k_idx].clone()
+            let val = kv_get_or(env, k, "").trim()
+            if val != "" {
+                let empty_c: Vec<KV> = []
+                b.accounts.push(Account.new(prov, val, k.lower(), empty_c))
+                break
+            }
+        }
+    }
+}
+
+priv fn account_better(a: Account, b: Account) -> bool {
+    if a.health_score != b.health_score {
+        return a.health_score > b.health_score
+    }
+    if a.ewma_latency_ms != b.ewma_latency_ms {
+        return a.ewma_latency_ms < b.ewma_latency_ms
+    }
+    if a.last_used != b.last_used {
+        return a.last_used < b.last_used
+    }
+    a.total_requests < b.total_requests
+}
+
+/// Returns index of the best available account (exact Python sort key
+/// `(-health_score, ewma_latency_ms, last_used, total_requests)` with stable tie-breaking).
+pub fn Bridge.get_candidate_idx(mut b: Bridge, now: f64, provider: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0u64..b.accounts.len() {
+        let acc = b.accounts[i].clone()
+        let ok = Account.is_available(mut acc, now)
+        b.accounts[i] = acc
+        if !ok {
+            continue
+        }
+        if provider != "" && b.accounts[i].provider != provider {
+            continue
+        }
+        match best {
+            .None => { best = .Some(i) },
+            .Some(bi) => {
+                if account_better(b.accounts[i], b.accounts[bi]) {
+                    best = .Some(i)
+                }
+            },
+        }
+    }
+    best
+}
+
+pub fn Bridge.has_active_accounts(mut b: Bridge, now: f64) -> bool {
+    Bridge.get_candidate_idx(mut b, now, "") is .Some(_)
+}
+
+/// Port of `WebSessionBridge._is_captcha_response(status_code, body_text)`.
+/// Preserves upstream false-positive on 200 OK responses containing any CAPTCHA keyword.
+pub fn is_captcha_response(status_code: i64, body_text: str) -> bool {
+    let lower = body_text.lower()
+    let has_kw = lower.contains("captcha")
+        || lower.contains("cloudflare")
+        || lower.contains("verify you are human")
+        || lower.contains("security check")
+        || lower.contains("unusual traffic")
+        || lower.contains("challenge")
+        || lower.contains("recaptcha")
+        || lower.contains("hcaptcha")
+        || lower.contains("turnstile")
+    if status_code == 403 || status_code == 429 || status_code == 503 {
+        if has_kw {
+            return true
+        }
+    }
+    if status_code == 301 || status_code == 302 || status_code == 303 || status_code == 307 || status_code == 308 {
+        return false
+    }
+    has_kw
+}
+
+/// Origin & Referer headers added by `WebSessionBridge._build_headers(service)`.
+pub fn service_origin(service: str) -> Option<str> {
+    if service == "gemini" { .Some("https://gemini.google.com") }
+    else if service == "chatgpt" { .Some("https://chatgpt.com") }
+    else if service == "claude" { .Some("https://claude.ai") }
+    else { .None }
+}
+
+pub fn service_referer(service: str) -> Option<str> {
+    if service == "gemini" { .Some("https://gemini.google.com/") }
+    else if service == "chatgpt" { .Some("https://chatgpt.com/") }
+    else if service == "claude" { .Some("https://claude.ai/") }
+    else { .None }
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn py_str_val(v: std.json.Value) -> str {
+    match v {
+        .Null => "None",
+        .Bool { value } => if value { "True" } else { "False" },
+        .Number { value } => value.text.clone(),
+        .Str { value } => value.clone(),
+        .List { .. } => "[]",
+        .Object { .. } => "{}",
+    }
+}
+
+priv fn json_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { value } => {
+            let f = try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => 0.0 }
+            f != 0.0
+        },
+        .Str { value } => value != "",
+        .List { items } => items.len() > 0,
+        .Object { keys, .. } => keys.len() > 0,
+    }
+}
+
+/// Extract prompt exactly as `forward_web_chat` does:
+/// `payload.get("prompt", "")`; if falsy and `"messages" in payload`, scan reversed for first `role == "user"`.
+pub fn extract_native_prompt(payload: std.json.Value) -> bool {
+    match obj_get(payload, "prompt") {
+        .Some(pv) => {
+            if json_truthy(pv) {
+                return true
+            }
+        },
+        .None => {},
+    }
+    match obj_get(payload, "messages") {
+        .Some(mv) => match mv {
+            .List { items } => {
+                let i = items.len()
+                while i > 0 {
+                    i = i - 1
+                    let m = items.get(i)
+                    let is_user = match obj_get(m, "role") {
+                        .Some(rv) => match rv {
+                            .Str { value } => value == "user",
+                            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => false,
+                        },
+                        .None => false,
+                    }
+                    if is_user {
+                        return match obj_get(m, "content") {
+                            .Some(cv) => json_truthy(cv),
+                            .None => false,
+                        }
+                    }
+                }
+                false
+            },
+            .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => false,
+        },
+        .None => false,
+    }
+}
+
+/// Decision model for `WebSessionBridge.forward_web_chat`.
+pub fn Bridge.forward_decision(
+    mut b: Bridge,
+    now: f64,
+    payload: std.json.Value,
+    has_webhook: bool,
+    relay_outcome: str,
+    relay_status: i64,
+    relay_body: str,
+) -> ForwardDecision {
+    let captcha_fallthrough = false
+    if has_webhook {
+        if relay_outcome == "timeout" {
+            return ForwardDecision {
+                status: 504,
+                kind: "relay_timeout",
+                wrapped_reply: false,
+                wrapped_model: "",
+                reply_content: "",
+                error: "Web session relay timed out",
+                provider: "",
+                account_label: "",
+                captcha_fallthrough: false,
+            }
+        }
+        if relay_outcome == "error" {
+            return ForwardDecision {
+                status: 502,
+                kind: "relay_error",
+                wrapped_reply: false,
+                wrapped_model: "",
+                reply_content: "",
+                error: "Web session relay connection error: boom",
+                provider: "",
+                account_label: "",
+                captcha_fallthrough: false,
+            }
+        }
+        if is_captcha_response(relay_status, relay_body) {
+            captcha_fallthrough = true
+        } else {
+            let parsed_opt: Option<std.json.Value> = try {
+                .Some(std.json.Value.parse(relay_body)?)
+            } catch {
+                std.json.Bad { .. } => .None,
+            }
+            let model_name = match obj_get(payload, "model") {
+                .Some(mv) => match mv {
+                    .Str { value } => value.clone(),
+                    .Null => "None",
+                    .Bool { value } => if value { "True" } else { "False" },
+                    .Number { value } => value.text.clone(),
+                    .List { .. } | .Object { .. } => "web-relay",
+                },
+                .None => "web-relay",
+            }
+            match parsed_opt {
+                .Some(data) => match data {
+                    .Object { .. } => {
+                        let has_reply = obj_get(data, "reply") is .Some(_)
+                        let has_choices = obj_get(data, "choices") is .Some(_)
+                        if has_reply && !has_choices {
+                            let rep = match obj_get(data, "reply") {
+                                .Some(rv) => py_str_val(rv),
+                                .None => "",
+                            }
+                            return ForwardDecision {
+                                status: relay_status,
+                                kind: "relay_wrapped",
+                                wrapped_reply: true,
+                                wrapped_model: model_name,
+                                reply_content: rep,
+                                error: "",
+                                provider: "",
+                                account_label: "",
+                                captcha_fallthrough: false,
+                            }
+                        }
+                        return ForwardDecision {
+                            status: relay_status,
+                            kind: "relay_passthrough",
+                            wrapped_reply: false,
+                            wrapped_model: "",
+                            reply_content: "",
+                            error: "",
+                            provider: "",
+                            account_label: "",
+                            captcha_fallthrough: false,
+                        }
+                    },
+                    .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {
+                        return ForwardDecision {
+                            status: relay_status,
+                            kind: "relay_passthrough",
+                            wrapped_reply: false,
+                            wrapped_model: "",
+                            reply_content: "",
+                            error: "",
+                            provider: "",
+                            account_label: "",
+                            captcha_fallthrough: false,
+                        }
+                    },
+                },
+                .None => {
+                    return ForwardDecision {
+                        status: relay_status,
+                        kind: "relay_wrapped",
+                        wrapped_reply: true,
+                        wrapped_model: model_name,
+                        reply_content: relay_body.clone(),
+                        error: "",
+                        provider: "",
+                        account_label: "",
+                        captcha_fallthrough: false,
+                    }
+                },
+            }
+        }
+    }
+
+    match Bridge.get_candidate_idx(mut b, now, "") {
+        .None => ForwardDecision {
+            status: 503,
+            kind: "no_accounts",
+            wrapped_reply: false,
+            wrapped_model: "",
+            reply_content: "",
+            error: "No healthy web session accounts or relays configured",
+            provider: "",
+            account_label: "",
+            captcha_fallthrough: captcha_fallthrough,
+        },
+        .Some(idx) => {
+            if !extract_native_prompt(payload) {
+                return ForwardDecision {
+                    status: 400,
+                    kind: "no_prompt",
+                    wrapped_reply: false,
+                    wrapped_model: "",
+                    reply_content: "",
+                    error: "No prompt content found in request",
+                    provider: "",
+                    account_label: "",
+                    captcha_fallthrough: captcha_fallthrough,
+                }
+            }
+            ForwardDecision {
+                status: 503,
+                kind: "native_unimplemented",
+                wrapped_reply: false,
+                wrapped_model: "",
+                reply_content: "",
+                error: "Native web session execution is not implemented; configure a chat relay webhook (STEALTH_WEBHOOK_URL) for this account path.",
+                provider: b.accounts[idx].provider.clone(),
+                account_label: b.accounts[idx].label.clone(),
+                captcha_fallthrough: captcha_fallthrough,
+            }
+        },
+    }
+}

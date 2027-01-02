@@ -1,0 +1,70 @@
+{"op":"load","fleet_ok":true,"cookies":[{"domain":".google.com","name":"__Secure-1PSID","value":"g1"},{"domain":".google.com","name":"SID","value":"g2"},{"domain":".chatgpt.com","name":"__Secure-next-auth.session-token.0","value":"part0."},{"domain":".chatgpt.com","name":"__Secure-next-auth.session-token.1","value":"part1"},{"domain":".perplexity.ai","name":"__Secure-next-auth.session-token","value":"px1"},{"domain":".x.ai","name":"sso","value":"grok-sso"},{"domain":".x.ai","name":"sso-token","value":""}],"env":{"GEMINI_SESSION_COOKIE":"ignored-already-hydrated","CLAUDE_COOKIE":"  claude-tok  "}}
+{"op":"load","fleet_ok":true,"cookies":[{"domain":"platform.openai.com","name":"_ga","value":"123"},{"domain":".google.com","name":"OTHER","value":"nope"}],"env":{"GEMINI_WEB_TOKEN":"gem-legacy","CHATGPT_TOKEN":"unused"}}
+{"op":"load","fleet_ok":false,"cookies":[],"env":{"CLAUDE_WEB_KEY":"ck1","CHATGPT_WEB_TOKEN":"gt1"}}
+{"op":"new"}
+{"op":"add","provider":"gemini","token":"t1","label":"gem-a"}
+{"op":"add","provider":"chatgpt","token":"t2","label":"gpt-a"}
+{"op":"add","provider":"grok","token":"t3","label":""}
+{"op":"candidate","now":1000.0}
+{"op":"success","idx":0,"now":1000.0,"latency_ms":900.0}
+{"op":"candidate","now":1001.0}
+{"op":"candidate","now":1001.0,"provider":"chatgpt"}
+{"op":"injury","idx":2,"now":1005.0,"status_code":500,"cooldown_seconds":30.0,"latency_ms":200.0}
+{"op":"status","now":1010.0}
+{"op":"status","now":1035.0}
+{"op":"injury","idx":1,"now":2000.0,"status_code":429,"cooldown_seconds":10.0}
+{"op":"injury","idx":1,"now":2001.0,"status_code":429,"cooldown_seconds":10.0}
+{"op":"injury","idx":1,"now":2002.0,"status_code":429,"cooldown_seconds":10.0}
+{"op":"injury","idx":1,"now":2003.0,"status_code":429,"cooldown_seconds":10.0}
+{"op":"status","now":2100.0}
+{"op":"rate_limited","idx":0,"now":2100.0}
+{"op":"captcha","idx":0,"now":2200.0}
+{"op":"status","now":99999.0}
+{"op":"new"}
+{"op":"add","provider":"grok","token":"t","label":"grok-win"}
+{"op":"success","idx":0,"now":5000.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5001.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5002.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5003.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5004.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5005.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5006.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5007.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5008.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5009.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5010.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5011.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5012.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5013.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5014.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5015.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5016.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5017.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5018.0,"latency_ms":0.0}
+{"op":"success","idx":0,"now":5019.0,"latency_ms":0.0}
+{"op":"candidate","now":8600.0}
+{"op":"candidate","now":8600.1}
+{"op":"is_captcha","status_code":200,"body":"Normal assistant response"}
+{"op":"is_captcha","status_code":200,"body":"Cloudflare protects web apps"}
+{"op":"is_captcha","status_code":302,"body":"Redirect to cloudflare challenge"}
+{"op":"is_captcha","status_code":307,"body":"verify you are human"}
+{"op":"is_captcha","status_code":403,"body":"Security Check required"}
+{"op":"is_captcha","status_code":429,"body":"Too many requests"}
+{"op":"is_captcha","status_code":503,"body":"Turnstile widget"}
+{"op":"headers","service":"gemini"}
+{"op":"headers","service":"chatgpt"}
+{"op":"headers","service":"claude"}
+{"op":"headers","service":"grok"}
+{"op":"headers","service":"perplexity"}
+{"op":"headers","service":"custom"}
+{"op":"new"}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"timeout","payload":{"messages":[{"role":"user","content":"hi"}]}}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"error","payload":{"messages":[{"role":"user","content":"hi"}]}}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"ok","relay_status":200,"relay_body":"{\"reply\":\"hello from relay\"}","payload":{"model":"supreme-spark"}}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"ok","relay_status":200,"relay_body":"plain text reply","payload":{}}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"ok","relay_status":200,"relay_body":"{\"choices\":[{\"message\":{\"content\":\"openai\"}}]}","payload":{"model":"m1"}}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"ok","relay_status":403,"relay_body":"Cloudflare challenge","payload":{"messages":[{"role":"user","content":"hi"}]}}
+{"op":"add","provider":"gemini","token":"tok","label":"gem-1"}
+{"op":"forward","now":1000.0,"has_webhook":true,"relay_outcome":"ok","relay_status":200,"relay_body":"Here is how reCAPTCHA works","payload":{"messages":[{"role":"user","content":"explain"}]}}
+{"op":"forward","now":1000.0,"has_webhook":false,"payload":{"messages":[{"role":"system","content":"sys"}]}}
+{"op":"forward","now":1000.0,"has_webhook":false,"payload":{"prompt":"direct prompt"}}

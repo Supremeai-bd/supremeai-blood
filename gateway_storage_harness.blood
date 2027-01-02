@@ -1,0 +1,858 @@
+/// Parity harness for `gateway_storage` (M51).
+/// Reads JSONL requests from stdin and prints canonical JSON lines to stdout.
+namespace gateway_storage_harness
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = stdin_text()?
+        std.sys.Stdio.write_out(run(text))?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 1,
+    }
+}
+
+priv fn stdin_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {}
+    buf.to_str()?
+}
+
+priv fn obj_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            let n = if keys.len() < values.len() { keys.len() } else { values.len() }
+            let i = n
+            while i > 0 {
+                i = i - 1
+                if keys.get(i) == key {
+                    return .Some(values.get(i).clone())
+                }
+            }
+            .None
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => .None,
+    }
+}
+
+priv fn get_str(v: std.json.Value, key: str, def: str) -> str {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Str { value } => value.clone(),
+            .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => def.clone(),
+        },
+        .None => def.clone(),
+    }
+}
+
+priv fn get_bool(v: std.json.Value, key: str, def: bool) -> bool {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Bool { value } => value,
+            .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_i64(v: std.json.Value, key: str, def: i64) -> i64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_i64(value.text)? } catch { std.Malformed { .. } => def, std.Overflow { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn get_f64(v: std.json.Value, key: str, def: f64) -> f64 {
+    match obj_get(v, key) {
+        .Some(x) => match x {
+            .Number { value } => {
+                try { std.num.parse_f64(value.text)? } catch { std.Malformed { .. } => def }
+            },
+            .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => def,
+        },
+        .None => def,
+    }
+}
+
+priv fn write_raw_json_str(mut w: std.json.Writer, raw: str) {
+    let po: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(raw)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match move po {
+        .Some(v) => gateway_storage.write_json_sorted(mut w, v),
+        .None => w.null(),
+    }
+}
+
+priv fn handle_line(mut st: gateway_storage.Storage, line: str) -> str {
+    let parsed: Option<std.json.Value> = try {
+        .Some(std.json.Value.parse(line)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    let req = match move parsed {
+        .Some(v) => move v,
+        .None => return "{\"error\":\"bad_json\"}",
+    }
+    let op = get_str(req, "op", "")
+    let w = std.json.Writer.new()
+    if op == "new" {
+        let fb = get_bool(req, "mem_fallback", false)
+        gateway_storage.Storage.reset(mut st, fb)
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "save_conv" {
+        let cid = get_str(req, "conv_id", "")
+        let uid = get_str(req, "user_id", "")
+        let now = get_f64(req, "now", 1000.0)
+        let has_t = false
+        let title = ""
+        match obj_get(req, "title") {
+            .Some(tv) => match tv {
+                .Str { value } => { has_t = true; title = value.clone() },
+                .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        let has_m = false
+        let meta = "{}"
+        match obj_get(req, "metadata") {
+            .Some(mv) => match mv {
+                .Object { .. } => {
+                    has_m = true
+                    let mw = std.json.Writer.new()
+                    gateway_storage.write_json_sorted(mut mw, mv)
+                    meta = mw.finish()
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        match gateway_storage.Storage.save_conversation(mut st, cid, uid, has_t, title, has_m, meta, now) {
+            .Ok(c) => {
+                w.begin_object()
+                w.key("id")
+                w.str(c.id)
+                w.key("ok")
+                w.bool(true)
+                w.key("title")
+                w.str(c.title)
+                w.key("updated_at")
+                w.i64(c.updated_at.to_i64())
+                w.key("user_id")
+                w.str(c.user_id)
+                w.end_object()
+            },
+            .PermissionDenied(msg) => {
+                w.begin_object()
+                w.key("error")
+                w.str("PermissionError")
+                w.key("message")
+                w.str(msg)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .Unavailable(msg) => {
+                w.begin_object()
+                w.key("error")
+                w.str("RuntimeError")
+                w.key("message")
+                w.str(msg)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "add_msg" {
+        let cid = get_str(req, "conv_id", "")
+        let role = get_str(req, "role", "user")
+        let content = get_str(req, "content", "")
+        let mid = get_str(req, "msg_id", "m1")
+        let uid = get_str(req, "user_id", "")
+        let now = get_f64(req, "now", 1000.0)
+        let extra = "{}"
+        match obj_get(req, "extra") {
+            .Some(ev) => match ev {
+                .Object { .. } => {
+                    let ew = std.json.Writer.new()
+                    gateway_storage.write_json_sorted(mut ew, ev)
+                    extra = ew.finish()
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => {},
+            },
+            .None => {},
+        }
+        match gateway_storage.Storage.add_message(mut st, cid, role, content, mid, extra, uid, now) {
+            .Ok(m) => {
+                w.begin_object()
+                w.key("conversation_id")
+                w.str(m.conversation_id)
+                w.key("id")
+                w.str(m.id)
+                w.key("ok")
+                w.bool(true)
+                w.key("role")
+                w.str(m.role)
+                w.end_object()
+            },
+            .PermissionDenied(msg) => {
+                w.begin_object()
+                w.key("error")
+                w.str("PermissionError")
+                w.key("message")
+                w.str(msg)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .Unavailable(msg) => {
+                w.begin_object()
+                w.key("error")
+                w.str("RuntimeError")
+                w.key("message")
+                w.str(msg)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "get_conv" {
+        let cid = get_str(req, "conv_id", "")
+        let uid = get_str(req, "user_id", "")
+        match gateway_storage.Storage.get_conversation(st, cid, uid) {
+            .None => {
+                w.begin_object()
+                w.key("found")
+                w.bool(false)
+                w.end_object()
+            },
+            .Some(d) => {
+                w.begin_object()
+                w.key("found")
+                w.bool(true)
+                w.key("id")
+                w.str(d.conv.id)
+                w.key("message_count")
+                w.i64(d.messages.len().to_i64())
+                w.key("messages")
+                w.begin_array()
+                for i in 0u64..d.messages.len() {
+                    w.begin_object()
+                    w.key("content")
+                    w.str(d.messages[i].content)
+                    w.key("extra")
+                    write_raw_json_str(mut w, d.messages[i].extra_json)
+                    w.key("id")
+                    w.str(d.messages[i].id)
+                    w.key("role")
+                    w.str(d.messages[i].role)
+                    w.end_object()
+                }
+                w.end_array()
+                w.key("metadata")
+                write_raw_json_str(mut w, d.conv.metadata_json)
+                w.key("title")
+                w.str(d.conv.title)
+                w.key("user_id")
+                w.str(d.conv.user_id)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "list_convs" {
+        let uid = get_str(req, "user_id", "")
+        let lim = get_i64(req, "limit", 50)
+        let rows = gateway_storage.Storage.list_conversations(st, uid, lim)
+        w.begin_object()
+        w.key("items")
+        w.begin_array()
+        for i in 0u64..rows.len() {
+            w.begin_object()
+            w.key("id")
+            w.str(rows[i].conv.id)
+            w.key("message_count")
+            w.i64(rows[i].message_count)
+            w.key("title")
+            w.str(rows[i].conv.title)
+            w.key("updated_at")
+            w.i64(rows[i].conv.updated_at.to_i64())
+            w.key("user_id")
+            w.str(rows[i].conv.user_id)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "del_conv" {
+        let cid = get_str(req, "conv_id", "")
+        let uid = get_str(req, "user_id", "")
+        w.begin_object()
+        w.key("deleted")
+        w.bool(gateway_storage.Storage.delete_conversation(mut st, cid, uid))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "save_tb" {
+        gateway_storage.Storage.save_trusted_browser(
+            mut st,
+            get_str(req, "token_hash", ""),
+            get_str(req, "email", ""),
+            get_f64(req, "expires_at", 2000.0),
+            get_str(req, "user_agent", ""),
+            get_str(req, "browser_id", ""),
+            get_str(req, "uid", ""),
+            get_f64(req, "now", 1000.0),
+        )
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "get_tb" {
+        let th = get_str(req, "token_hash", "")
+        let now = get_f64(req, "now", 1000.0)
+        match gateway_storage.Storage.get_valid_trusted_browser(mut st, th, now) {
+            .None => {
+                w.begin_object()
+                w.key("found")
+                w.bool(false)
+                w.end_object()
+            },
+            .Some(r) => {
+                w.begin_object()
+                w.key("browser_id")
+                w.str(r.browser_id)
+                w.key("email")
+                w.str(r.email)
+                w.key("expires_at")
+                w.i64(r.expires_at.to_i64())
+                w.key("found")
+                w.bool(true)
+                w.key("uid")
+                w.str(r.uid)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "del_tb" {
+        w.begin_object()
+        w.key("ok")
+        w.bool(gateway_storage.Storage.delete_trusted_browser(mut st, get_str(req, "token_hash", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "revoke_tb_hash" {
+        w.begin_object()
+        w.key("ok")
+        w.bool(gateway_storage.Storage.revoke_trusted_browser_by_hash(mut st, get_str(req, "token_hash", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "revoke_tb_id" {
+        w.begin_object()
+        w.key("ok")
+        w.bool(gateway_storage.Storage.revoke_trusted_browser_by_id(mut st, get_str(req, "uid", ""), get_str(req, "browser_id", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "revoke_tb_all" {
+        w.begin_object()
+        w.key("count")
+        w.i64(gateway_storage.Storage.revoke_all_trusted_browsers_for_user(mut st, get_str(req, "uid", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "list_tb" {
+        let rows = gateway_storage.Storage.list_trusted_browsers_for_user(st, get_str(req, "uid", ""), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("items")
+        w.begin_array()
+        for i in 0u64..rows.len() {
+            w.begin_object()
+            w.key("created_at")
+            w.i64(rows[i].created_at.to_i64())
+            w.key("id")
+            w.str(rows[i].browser_id)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "purge_tb" {
+        w.begin_object()
+        w.key("purged")
+        w.i64(gateway_storage.Storage.purge_expired_trusted_browsers(mut st, get_f64(req, "now", 1000.0)))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "get_prefs" {
+        let p = gateway_storage.Storage.get_user_preferences(st, get_str(req, "user_id", "usr-admin-primary"), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("preferences")
+        write_raw_json_str(mut w, p.prefs_json)
+        w.key("user_id")
+        w.str(p.user_id)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "save_prefs" {
+        let patch: std.json.Value = match obj_get(req, "patch") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let p = gateway_storage.Storage.save_user_preferences(mut st, get_str(req, "user_id", "usr-admin-primary"), patch, get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("preferences")
+        write_raw_json_str(mut w, p.prefs_json)
+        w.key("user_id")
+        w.str(p.user_id)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "save_pk" {
+        let r = gateway_storage.Storage.save_user_passkey(
+            mut st,
+            get_str(req, "credential_id", ""),
+            get_str(req, "user_id", ""),
+            get_str(req, "role", "user"),
+            get_str(req, "public_key_spki", "spki"),
+            get_str(req, "device_name", "dev"),
+            get_i64(req, "counter", 0),
+            get_f64(req, "now", 1000.0),
+        )
+        w.begin_object()
+        w.key("credential_id")
+        w.str(r.credential_id)
+        w.key("device_name")
+        w.str(r.device_name)
+        w.key("role")
+        w.str(r.role)
+        w.key("user_id")
+        w.str(r.user_id)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "get_pk" {
+        match gateway_storage.Storage.get_user_passkey(st, get_str(req, "credential_id", "")) {
+            .None => {
+                w.begin_object()
+                w.key("found")
+                w.bool(false)
+                w.end_object()
+            },
+            .Some(r) => {
+                w.begin_object()
+                w.key("counter")
+                w.i64(r.counter)
+                w.key("credential_id")
+                w.str(r.credential_id)
+                w.key("device_name")
+                w.str(r.device_name)
+                w.key("found")
+                w.bool(true)
+                w.key("role")
+                w.str(r.role)
+                w.key("user_id")
+                w.str(r.user_id)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "upd_pk" {
+        gateway_storage.Storage.update_passkey_usage(mut st, get_str(req, "credential_id", ""), get_i64(req, "counter", 0), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "list_pk" {
+        let rows = gateway_storage.Storage.list_user_passkeys(st, get_str(req, "user_id", ""))
+        w.begin_object()
+        w.key("items")
+        w.begin_array()
+        for i in 0u64..rows.len() {
+            w.begin_object()
+            w.key("credential_id")
+            w.str(rows[i].credential_id)
+            w.key("device_name")
+            w.str(rows[i].device_name)
+            w.key("role")
+            w.str(rows[i].role)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        return w.finish()
+    }
+    if op == "revoke_pk" {
+        w.begin_object()
+        w.key("ok")
+        w.bool(gateway_storage.Storage.revoke_user_passkey(mut st, get_str(req, "credential_id", ""), get_str(req, "user_id", "")))
+        w.end_object()
+        return w.finish()
+    }
+    if op == "create_user" {
+        match gateway_storage.Storage.create_user(
+            mut st,
+            get_str(req, "email", ""),
+            get_str(req, "password", ""),
+            get_str(req, "name", ""),
+            get_str(req, "role", "user"),
+            get_str(req, "user_id", "usr-1"),
+            "hash-placeholder",
+            get_f64(req, "now", 1000.0),
+        ) {
+            .Ok(u) => {
+                w.begin_object()
+                w.key("email")
+                w.str(u.email)
+                w.key("name")
+                w.str(u.name)
+                w.key("ok")
+                w.bool(true)
+                w.key("role")
+                w.str(u.role)
+                w.key("user_id")
+                w.str(u.user_id)
+                w.end_object()
+            },
+            .ValueErr(msg) => {
+                w.begin_object()
+                w.key("error")
+                w.str("ValueError")
+                w.key("message")
+                w.str(msg)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "get_user_id" {
+        match gateway_storage.Storage.get_user_by_id(st, get_str(req, "user_id", "")) {
+            .None => {
+                w.begin_object()
+                w.key("found")
+                w.bool(false)
+                w.end_object()
+            },
+            .Some(u) => {
+                w.begin_object()
+                w.key("email")
+                w.str(u.email)
+                w.key("found")
+                w.bool(true)
+                w.key("has_pw_hash")
+                w.bool(false)
+                w.key("name")
+                w.str(u.name)
+                w.key("user_id")
+                w.str(u.user_id)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "get_user_email" {
+        match gateway_storage.Storage.get_user_by_email(st, get_str(req, "email", "")) {
+            .None => {
+                w.begin_object()
+                w.key("found")
+                w.bool(false)
+                w.end_object()
+            },
+            .Some(lu) => {
+                w.begin_object()
+                w.key("email")
+                w.str(lu.user.email)
+                w.key("found")
+                w.bool(true)
+                w.key("has_pw_hash")
+                w.bool(lu.includes_password_hash)
+                w.key("name")
+                w.str(lu.user.name)
+                w.key("user_id")
+                w.str(lu.user.user_id)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "save_guest" {
+        gateway_storage.Storage.save_guest_token(mut st, get_str(req, "user_id", ""), get_str(req, "token", ""), get_i64(req, "ttl", 300), get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "verify_guest" {
+        match gateway_storage.Storage.verify_guest_token(st, get_str(req, "token", ""), get_f64(req, "now", 1000.0)) {
+            .UserId(uid) => {
+                w.begin_object()
+                w.key("error")
+                w.null()
+                w.key("user_id")
+                w.str(uid)
+                w.end_object()
+            },
+            .NoneFound => {
+                w.begin_object()
+                w.key("error")
+                w.null()
+                w.key("user_id")
+                w.null()
+                w.end_object()
+            },
+            .SqliteRowAttributeError => {
+                w.begin_object()
+                w.key("error")
+                w.str("AttributeError")
+                w.key("user_id")
+                w.null()
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "save_store_batch" {
+        let tbl = get_str(req, "table", "")
+        let uid = get_str(req, "user_id", "")
+        let now = get_f64(req, "now", 1000.0)
+        let batch: Vec<gateway_storage.UserStoreInput> = []
+        match obj_get(req, "records") {
+            .Some(rv) => match rv {
+                .List { items } => {
+                    for i in 0u64..items.len() {
+                        let it = items.get(i)
+                        let rid = get_str(it, "id", "")
+                        let data: std.json.Value = match obj_get(it, "data") {
+                            .Some(dv) => dv.clone(),
+                            .None => std.json.Value.Null,
+                        }
+                        batch.push(gateway_storage.UserStoreInput { record_id: rid, data: move data })
+                    }
+                },
+                .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+            },
+            .None => {},
+        }
+        match gateway_storage.Storage.save_user_store_records(mut st, tbl, uid, batch, now) {
+            .Ok(ps) => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(true)
+                w.key("records")
+                w.begin_array()
+                for j in 0u64..ps.len() {
+                    write_raw_json_str(mut w, ps[j])
+                }
+                w.end_array()
+                w.end_object()
+            },
+            .ValueErr(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("ValueError")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .PermissionErr(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("PermissionError")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .Unavailable(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("UserStoreUnavailable")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "list_store" {
+        match gateway_storage.Storage.list_user_store(st, get_str(req, "table", ""), get_str(req, "user_id", "")) {
+            .Ok(ps) => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(true)
+                w.key("records")
+                w.begin_array()
+                for j in 0u64..ps.len() { write_raw_json_str(mut w, ps[j]) }
+                w.end_array()
+                w.end_object()
+            },
+            .ValueErr(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("ValueError")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .Unavailable(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("UserStoreUnavailable")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "get_store" {
+        match gateway_storage.Storage.get_user_store_record(st, get_str(req, "table", ""), get_str(req, "user_id", ""), get_str(req, "record_id", "")) {
+            .Found(jstr) => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(true)
+                w.key("record")
+                write_raw_json_str(mut w, jstr)
+                w.end_object()
+            },
+            .NotFound => {
+                w.begin_object()
+                w.key("ok")
+                w.bool(true)
+                w.key("record")
+                w.null()
+                w.end_object()
+            },
+            .ValueErr(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("ValueError")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .Unavailable(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("UserStoreUnavailable")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "del_store" {
+        match gateway_storage.Storage.delete_user_store_record(mut st, get_str(req, "table", ""), get_str(req, "user_id", ""), get_str(req, "record_id", "")) {
+            .Ok(b) => {
+                w.begin_object()
+                w.key("deleted")
+                w.bool(b)
+                w.key("ok")
+                w.bool(true)
+                w.end_object()
+            },
+            .ValueErr(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("ValueError")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+            .Unavailable(m) => {
+                w.begin_object()
+                w.key("error")
+                w.str("UserStoreUnavailable")
+                w.key("message")
+                w.str(m)
+                w.key("ok")
+                w.bool(false)
+                w.end_object()
+            },
+        }
+        return w.finish()
+    }
+    if op == "set_setting" {
+        let val: std.json.Value = match obj_get(req, "value") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        gateway_storage.Storage.set_setting(mut st, get_str(req, "key", ""), val, get_f64(req, "now", 1000.0))
+        w.begin_object()
+        w.key("ok")
+        w.bool(true)
+        w.end_object()
+        return w.finish()
+    }
+    if op == "get_setting" {
+        let def: std.json.Value = match obj_get(req, "default") {
+            .Some(v) => v.clone(),
+            .None => std.json.Value.Null,
+        }
+        let got = gateway_storage.Storage.get_setting(st, get_str(req, "key", ""), def)
+        w.begin_object()
+        w.key("value")
+        gateway_storage.write_json_sorted(mut w, got)
+        w.end_object()
+        return w.finish()
+    }
+    "{\"error\":\"unknown_op\"}"
+}
+
+priv fn run(text: str) -> str {
+    let st = gateway_storage.Storage.new(false)
+    let out = ""
+    for line in text.split("\n") {
+        let t = line.trim()
+        if t != "" {
+            out.push(handle_line(mut st, t))
+            out.push("\n")
+        }
+    }
+    out
+}
