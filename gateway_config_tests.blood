@@ -20,7 +20,7 @@ test "canonical_fixture parses, filters credentials, and resolves chains" {
             assert config.api_keys.len() == 1
             assert config.api_keys[0].owner == "pytest"
             match config.chain_for("auto") {
-                .Ok { endpoints } => assert endpoints.len() == 1 && endpoints[0].model == "llama-3.1-8b-instant",
+                .Ok { endpoints } => assert endpoints.len() == 1 && endpoints[0].model == "openai/gpt-oss-20b",
                 .Err { .. } => assert false,
             }
             match config.chain_for("unknown-model") {
